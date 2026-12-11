@@ -15,6 +15,8 @@ picking up future tasks. The other docs:
 - `DEVBLOG_systems.md`: the ecology and behaviour, as a narrative "how it works".
 - `FREEPLAY_PLAN.md`: Free Play's design and its ecology grounding.
 - `YEARS_PLAN.md`: Free Play's year structure, kea cascade and world grid (the living plan).
+- `LIVING_WORLD_PLAN.md`: the plan for an Endless mode whose four quadrants all stay alive, with
+  animals that migrate between them. Its first step, the Endless Simulation level, is built.
 - `MODULE_ENGINE_PLAN.md`: the module engine ("chapters"): its format, vocabulary and build
   plan (the living plan).
 - `MODULE_SCRIPTING.md`: how to script a module with it (the reference: every key, condition,
@@ -62,13 +64,15 @@ picking up future tasks. The other docs:
 - **URL parameters** open the game in a state: `?level=<id or family>&sketch=<label>` starts a
   level without the menu, `seed=<n>` fixes the land and, on one machine and browser, replays the whole run exactly, `bench=1`
   records from the first frame, `years=<n>` ends a recorded run, `chapter=<id>` starts a chapter
-  level there, `render=2d` uses the flat renderer.
+  level there, `render=2d` uses the flat renderer, `tilt=0.34` and `relief=1.2` set the 3D view's
+  angle and the height of the hills.
 - **Headless tools** (`tools/`, through Playwright): `validate.js` checks every level without
   playing (`--smoke` also runs each for 15 s); `batch.js` plays a level across seeds with a
   stand-in player and saves the benchmark CSV and the story log per run. `MODULE_SCRIPTING.md`
   §16 has the options.
 - **Delta-time.** Almost everything takes a `dt` and scales by it, so the sim is
-  frame-rate independent (fast-forward runs the sim twice per frame).
+  frame-rate independent (fast-forward runs the sim twice per frame, but not while the view is
+  moving to the next year's quadrant).
 - **Spatial grids** (`mauri_spatial.js`) back all "who's near me" queries so behaviour
   stays O(neighbours) not O(N²).
 - `node --check` is a good smoke test for every `.js` after an edit; a runtime typo only
@@ -197,8 +201,16 @@ picking up future tasks. The other docs:
 
 ### Rendering
 - **`mauri_projection.js`**; the plan-oblique "3D" mapping (world point + elevation →
-  screen) that the relief and every billboarded sprite share.
-- **`mauri_glterrain.js`**; the GPU terrain mesh, water and lighting.
+  screen) that the relief and every billboarded sprite share. Its angle is two numbers, tilt
+  and relief (`fromView`), which the player sets.
+- **`mauri_landview.js`**; what the eye sees that the simulation doesn't hold. `SCENERY`: the plants
+  (and, in Endless Simulation, the neighbours' real animals) past the edge of the window, which the
+  tilted view shows. `YEAR_VIEW`: the view's one long move to the next quadrant at the turn of a
+  year, and the old land easing into the new every fourth year. `LAND_PREP`: that new land, made a
+  little each frame over the half year before. `VIEW_ANGLE`: the 3D view's angle (Settings, the pause
+  card, **A**, **[** and **]**). None of it touches the simulation or its random numbers.
+- **`mauri_glterrain.js`**; the GPU terrain mesh, water and lighting. Can hold the next land's mesh
+  ready (`prepareSteps`) and blend from one land to the next (`setMorph`).
   **`mauri_glbatch.js`** + **`mauri_spriteatlas.js`**; the GL sprite layer and its atlas.
   See `GL_PORT.md`.
 
@@ -223,6 +235,10 @@ picking up future tasks. The other docs:
   `mauri_audio_context.js` pins the audio context's sample rate and latency (loads before
   p5.sound).
 - **`mauri_encyclopedia.js`**; the gamewide Field Guide (**E**).
+- **`mauri_secondscreen.js`** + **`second_screen.html`**; the second screen (**Q** in play): the whole
+  land as a working drawing in another tab, with every quadrant's animals, plants, nests, eggs,
+  tallies and notices, the ones out of view included. The page asks over a `BroadcastChannel` and the
+  game answers; closed, it costs nothing. If the game's tab is hidden, the page keeps it running.
 - Debug tools: **`mauri_lens.js`** (world-space overlays of hidden sim state, **L** in
   debug mode) and **`mauri_benchmark.js`** (population CSV recorder, armed from the level
   splash in debug mode or by `?bench=1`; each row carries the seed, level, sketch and chapter,
@@ -243,6 +259,10 @@ picking up future tasks. The other docs:
   Level 2 is the glacial-maximum level (multi-species balance, a **4-phase** structure,
   favoured plants). Most of the opt-in mechanics were first built for Level 2.
   (`level_03_alpine_lakes.js` is commented out and not registered.)
+- **`levels/level_endless_simulation.js`** (with `mauri_quadrants.js` and `mauri_crossing.js`);
+  Endless Simulation, a second endless mode on Free Play's land, on the story levels' rules: all
+  four quadrants live on off-screen (`mechanics.livingQuadrants`), a few moa go on with the view
+  each year, and herds winter at glades set into the land. Other levels don't use any of it.
 - **`levels/level_freeplay_kahurangi.js`**; Free Play (*Mutunga-kore*), the endless mode.
   A four-year loop of focus species across a 2×2 world grid, a deepening glacial climate,
   per-year toolbars. See `FREEPLAY_PLAN.md` and `YEARS_PLAN.md`.

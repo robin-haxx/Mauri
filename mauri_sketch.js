@@ -298,8 +298,9 @@ const CONFIG = {
 
   // ===== FIXED 3D VIEW (plan-oblique) =====
   // Toggled with V. When on, the terrain is re-drawn from a relief bake and the cast is
-  // billboarded onto it. view3DK + view3DLiftFrac feed Projection.configure; keep their
-  // sum ≈ 1.0 so the standing terrain fills the same rect the flat map did.
+  // billboarded onto it. view3DK + view3DLiftFrac are the angle the game starts with: the player
+  // can lean the view over more or less, and stretch the hills, from Settings or in play (A, and
+  // [ ]; VIEW_ANGLE in mauri_landview.js, Projection.fromView). Keep their sum ≈ 1.0.
   view3D: true,          // default view: fixed 3D (plan-oblique). Toggle to top-down with V.
   view3DK: 0.72,         // pitch squash (1 = top-down, lower = more tilt). Keep K + liftFrac ≈ 1.0
   view3DLiftFrac: 0.28,  // range height at elevation 1.0, as a fraction of map height
@@ -308,8 +309,9 @@ const CONFIG = {
   // World pad: the island domain extends this far beyond the play area on each side, so the
   // play area is a window into a larger island that 3D reveals. Applied at gen. 0 = whole-island.
   view3DWorldPad: 0.5,
-  // Over-scan: how much of that larger island the 3D relief bake draws beyond the play
-  // window. FAR fills the distance past the top; NEAR continues under the HUD bar. Keep ≤ view3DWorldPad.
+  // Over-scan of the old CPU relief bake: how much of that larger island it draws beyond the play
+  // window. FAR fills the distance past the top; NEAR continues under the HUD bar. Keep ≤
+  // view3DWorldPad. (The GPU terrain draws as far as any view angle can see: Projection.OVERSCAN.)
   view3DOverscan: 0.45,       // far (up-map) over-scan
   view3DOverscanNear: 0.28,   // near (down-map) over-scan; hides the near cut under the HUD
   // Aerial perspective: 0 = off (the over-scan renders as plain terrain). Raise toward ~0.5
@@ -1330,7 +1332,7 @@ class Game {
     this._flyerFocusTargets = {};
     // World-grid year transition (endless): a phased fade-out → camera pan → fade-in
     // when the year moves to a new area. Null when no transition is running. See
-    // _scrollWorldGrid / _updateWorldGridPan / _transitionEntityAlpha.
+    // _scrollWorldGrid / _updateWorldGridPan / _ownCast, and YEAR_VIEW for what is seen.
     this._yearTransition = null;
     this._fadeOutFrames = 36;     // ~0.6s cast fade-out before the pan
     this._fadeInFrames = 42;      // ~0.7s cast fade-in after the new area is populated
@@ -1540,6 +1542,12 @@ class Game {
       ? ((typeof MODULE_DIRECTORS !== 'undefined' && MODULE_DIRECTORS[story.director]) || ModuleDirector) : null;
     this.module = Director ? new Director(this, this.currentLevel) : null;
     if (this.module) this.terrain.featurePlanner = (t) => this.module.planTerrain(t);
+    // Quadrants that live on (mauri_quadrants.js): their glades are part of the land.
+    SCENERY.reset(); YEAR_VIEW.reset(); LAND_PREP.reset();   // (mauri_landview.js)
+    if (typeof QUADRANTS !== 'undefined') {
+      QUADRANTS.reset();
+      if (QUADRANTS.on()) this.terrain.featurePlanner = (t) => QUADRANTS.planGlades(t);
+    }
     // Carried on from the previous module's "Continue": the same land (seed and height fit),
     // so the area it panned to is the one this level opens on.
     const h = this.module && this.module.handoff;
@@ -1574,6 +1582,7 @@ class Game {
     if (this.tutorial) { this.tutorial.enabled = false; this.tutorial.active = false; this.tutorial.currentTip = null; }
     this.selectedPlaceable = null;
     this.movingPlaceable = null;
+    YEAR_VIEW.leavePlants(this);
     if (this.simulation && this.simulation.unloadAreaEntities) this.simulation.unloadAreaEntities();
     this.cameraTo({ zoom: 1 }, 60);
     t.panToArea(col, row);
@@ -1827,12 +1836,10 @@ class Game {
   // 3D flag onto Projection.relief (the master switch the bake + billboards read).
   _configureProjection() {
     if (typeof Projection === 'undefined' || !this.terrain) return;
-    Projection.configure({
-      K: CONFIG.view3DK,
-      liftFrac: CONFIG.view3DLiftFrac,
+    Projection.configure(Object.assign(VIEW_ANGLE.shown(), {
       mapWidth: this.terrain.mapWidth,
       mapHeight: this.terrain.mapHeight
-    });
+    }));
     // Relief (plan-oblique 3D) is GL-only: never enable it in Classic 2D, whose relief bake
     // is broken. This is the single master switch the bake, billboards and pointer maths read,
     // so gating it here keeps every consumer top-down in Classic 2D even if view3D drifts true.
@@ -1847,10 +1854,12 @@ class Game {
     const invZoom = 1 / CONFIG.viewZoom;
     const px = (mx - CONFIG.viewX) * invZoom;
     const py = (my - CONFIG.viewY) * invZoom;
+    const o = YEAR_VIEW.off;   // (the view may still be on its way to this window)
     if (CONFIG.view3D && typeof Projection !== 'undefined' && Projection.relief) {
-      return Projection.screenToWorld(px, py, (x, y) => this.terrain.getElevationAt(x, y));
+      const p = Projection.screenToWorld(px, py, (x, y) => this.terrain.paintElevationAt(x + o.x, y + o.y));
+      return { x: p.x + o.x, y: p.y + o.y };
     }
-    return { x: px, y: py };
+    return { x: px + o.x, y: py + o.y };
   }
 
   // Paint-space y for a world point: where a thing standing at (x, y) is drawn. In 2D this
@@ -1858,7 +1867,7 @@ class Game {
   // ground like the billboarded cast. Used only by previews.
   _groundPaintY(x, y) {
     if (CONFIG.view3D && typeof Projection !== 'undefined' && Projection.relief) {
-      return Projection.groundY(y, this.terrain.getElevationAt(x, y));
+      return Projection.groundY(y, this.terrain.paintElevationAt(x, y));
     }
     return y;
   }
@@ -2611,6 +2620,8 @@ class Game {
     this.simulation.update(this.mauri, dt);
     // A raid at a nest counts down to its roll (mauri_raid.js).
     if (typeof RAIDS !== 'undefined') RAIDS.update(this, dt);
+    // The quadrants out of view live on too (mauri_quadrants.js; mechanics.livingQuadrants).
+    if (typeof QUADRANTS !== 'undefined') QUADRANTS.tick(this, dt);
     // Module levels: the story moves on after the birds have moved.
     if (this.module) this.module.update(dt);
     // Chapter levels: the chapter reacts to what the birds just did, and checks its goals.
@@ -3162,6 +3173,21 @@ class Game {
     return arrangePalette(out, this.currentLevel);
   }
 
+  // A level can offer some tools by the season (level.seasonPlaceables { summer: { patotara: {} },
+  // ... }), on top of the year's own: the toolbar changes at each season's turn, as the story
+  // levels' does. No such list: the year's tools, unchanged.
+  _withSeasonTools(avail) {
+    const S = this.currentLevel && this.currentLevel.seasonPlaceables;
+    return (S && avail) ? Object.assign({}, avail, S[this.seasonManager.currentKey] || {}) : avail;
+  }
+
+  _refreshSeasonTools() {
+    if (!(this.currentLevel && this.currentLevel.seasonPlaceables) || !this._yearTools) return;
+    this.activePlaceables = this._resolvePalette(this._withSeasonTools(this._yearTools));
+    if (this.selectedPlaceable && !this.activePlaceables[this.selectedPlaceable]) this.selectedPlaceable = null;
+    if (this.ui && this.ui._calculateLayoutPositions) this.ui._calculateLayoutPositions();
+  }
+
   // Once the first winter has banned kawakawa, its toolbar slot goes to the level's
   // kawakawaReplacement (the waterhole), so the layout keeps its size.
   _kawakawaSwapped(avail) {
@@ -3521,7 +3547,12 @@ class Game {
         const floors = sim.dynamicFloors;
         if (floors) for (const k in floors) {
           const short = floors[k] - sim.getSpeciesCount(k);
-          if (short > 0) this._spawnFreeplaySpecies(k, short);
+          if (short <= 0) continue;
+          // (Where the quadrants live on, moa that join a failing herd walk in over the edge.)
+          if (typeof YEAR_CROSSING !== 'undefined' && YEAR_CROSSING.cfg() && YEAR_CROSSING.isMoa(k)) {
+            const n = YEAR_CROSSING.newcomers(sim, k, short);
+            if (n) this.addNotification(`${n} ${this._freeplaySpeciesName(k)} come in over the edge to join the last of theirs.`, 'info');
+          } else this._spawnFreeplaySpecies(k, short);
         }
       }
 
@@ -3778,8 +3809,13 @@ class Game {
     //   Computed for the area we're MOVING to (enterIdx). The zone moa then take their
     //   off-focus carry / returning shortfall (_applyZoneMoaCarry).
     const enterIdx = (t && t._quadIndexForCycle) ? t._quadIndexForCycle(this.cycle) : 0;
-    const yearPops = this._computeYearStartPops(entry, this.freeplayFocus, protectFloor, enterIdx);
-    const zoneMoaNotice = this._applyZoneMoaCarry(yearPops, moaFocus, protectFloor);
+    //   On a level whose quadrants live on (mechanics.livingQuadrants), the years after the first
+    //   hold whoever lives in the one ahead, and no fewer than its floors (mauri_crossing.js).
+    const crossCfg = (typeof YEAR_CROSSING !== 'undefined') ? YEAR_CROSSING.cfg() : null;
+    const crossing = !!crossCfg && this.cycle > 0;
+    const yearPops = crossing ? YEAR_CROSSING.startPops(this, entry, this.freeplayFocus)
+                              : this._computeYearStartPops(entry, this.freeplayFocus, protectFloor, enterIdx);
+    const zoneMoaNotice = crossing ? null : this._applyZoneMoaCarry(yearPops, moaFocus, protectFloor);
 
     // Announce this year's newcomers (species the area didn't already hold).
     const areaHistNow = (this._areaMoaBest && this._areaMoaBest[enterIdx]) || {};
@@ -3793,6 +3829,7 @@ class Game {
       // Year 1: no camera pan; the initial spawn already placed the moa/bird defaults, so
       // just top up to this year's start (adds the introduced kākā, tops focus to floor).
       this._applyYearStartTopUp(yearPops);
+      if (crossCfg) YEAR_CROSSING.openingHerds(sim);
     } else {
       // Later years: the pan regenerates the cast on the new ground; hand it the counts,
       // plus how much cultivated forest to re-grow here (forest legacy).
@@ -3812,11 +3849,12 @@ class Game {
     //    hunted to extinction ends the run (see the loss check in update()). The off-focus zone
     //    moa isn't floored either: it may die out here, and simply carries that forward.
     const focusSet = this._freeplayFocusSet();
-    const offMoa = new Set(this.freeplayOffMoa);
+    const offMoa = new Set(crossCfg ? [] : this.freeplayOffMoa);   // (where the quadrants live on it is one of the residents, floored as they are)
     const floors = {};
     for (const k in yearPops.moa)    if (yearPops.moa[k] > 0 && !focusSet.has(k) && !offMoa.has(k)) floors[k] = protectFloor;
     for (const k in yearPops.others) if (yearPops.others[k] > 0 && !focusSet.has(k)) floors[k] = protectFloor;
-    sim.dynamicFloors = floors;
+    if (crossing) QUADRANTS.yearFloors = floors;   // (for the quadrant ahead, not the one still in view)
+    else sim.dynamicFloors = floors;
 
     // 6) Highlight the focus species in the UI, and the off-focus zone moa alongside (its
     //    population stays on show, though losing it isn't a loss).
@@ -3830,8 +3868,10 @@ class Game {
     // set each year), falling back to the level's base palette. The focus moa's favoured
     // plant is added (and the other zone moa's dropped). Rebuild the toolbar layout, and drop
     // a selected tool that isn't in the new set.
-    const yearPalette = entry && entry.availablePlaceables &&
+    const yearTools = entry && entry.availablePlaceables &&
       this._kawakawaSwapped(this._yearPaletteWithMoaPlant(entry.availablePlaceables, moaFocus));
+    this._yearTools = yearTools || null;   // (before the season's own: see _refreshSeasonTools)
+    const yearPalette = this._withSeasonTools(yearTools);
     if (yearPalette) this.activePlaceables = this._resolvePalette(yearPalette);
     else if (this.currentLevel._resolvedPlaceables) this.activePlaceables = this.currentLevel._resolvedPlaceables;
     // Once the first winter has banned kawakawa, keep it out of every later year's palette.
@@ -3842,7 +3882,7 @@ class Game {
     }
 
     // 7) Eagles re-immigrate if the apex predator was lost (this ends any boom).
-    if (M.emergentEagles && sim.countAliveEagles() === 0) {
+    if (M.emergentEagles && sim.countAliveEagles() === 0 && !crossing) {
       sim.spawnEagle(); sim.spawnEagle();
       sim.boomSpecies = null;
     }
@@ -3868,10 +3908,12 @@ class Game {
     for (const k of this.freeplayFocus) {
       if (moaGoalsWithheld && k === moaFocus) continue;
       let target = targets[k] || defaultTarget;
+      // Where the quadrants live on, the goal is more of them than lived there (mauri_crossing.js).
+      if (crossCfg) target = YEAR_CROSSING.goalTarget(k, yearPops.moa[k] ?? yearPops.others[k] ?? 0);
       // Flighted-bird ramp: each time a flighted focus species returns, its goal climbs at least
       // +2 over the last time it was focus (capped at the species' breeding cap so it stays
       // reachable). Kākāpō is flightless — in FLYER_TYPES only for egg routing — so it's excluded.
-      if (typeof FLYER_TYPES !== 'undefined' && FLYER_TYPES.has(k) && k !== 'kakapo') {
+      if (!crossCfg && typeof FLYER_TYPES !== 'undefined' && FLYER_TYPES.has(k) && k !== 'kakapo') {
         const last = this._flyerFocusTargets[k];
         if (last != null && target < last + 2) target = last + 2;
         const cap = this._flyerGoalCap(k);
@@ -3900,8 +3942,8 @@ class Game {
     // population goal. Added here when kākāpō aren't already this year's focus (that path
     // already sets their goal) and some exist to grow, so the goal is always meetable.
     if (this._isMastYear() && this._speciesUsable('kakapo') &&
-        !this.freeplayFocus.includes('kakapo') && sim.getSpeciesCount('kakapo') > 0) {
-      const kt = targets['kakapo'] || defaultTarget;
+        !this.freeplayFocus.includes('kakapo') && (crossing ? yearPops.others.kakapo || 0 : sim.getSpeciesCount('kakapo')) > 0) {
+      const kt = crossCfg ? YEAR_CROSSING.goalTarget('kakapo', yearPops.others.kakapo || 0) : (targets['kakapo'] || defaultTarget);
       goals.push({
         name: `${this._freeplaySpeciesName('kakapo')} ≥ ${kt}`,
         condition: () => this.simulation.getSpeciesCount('kakapo') >= kt,
@@ -3930,7 +3972,7 @@ class Game {
       this.addNotification('Mast year! The podocarp forest blooms; the fruit-birds will boom.', 'success');
       // Seed a few extra forest fruit-birds to the feast (kererū is retired from Free Play,
       // so the boom is carried by the kākā and kōkako). Only species active this level.
-      if (sim._spawnOtherEntities) {
+      if (sim._spawnOtherEntities && !crossing) {
         const active = (this.activeSpecies && this.activeSpecies.other) || [];
         if (active.includes('kaka')) sim._spawnOtherEntities('kaka', 2);
         if (active.includes('kokako')) sim._spawnOtherEntities('kokako', 1);
@@ -3945,8 +3987,12 @@ class Game {
     // The off-focus zone moa can't found nests this year (only the focus moa's favoured plant is
     // on the toolbar), so it starts the year with a designated nest of its own, set among its
     // herd once the year's cast is on the ground (Simulation._placeDesignatedNest).
-    sim._designatedNestSpecies = this.freeplayOffMoa.slice();
-    if (this.cycle === 0) sim._seedNestingSites();
+    // (Where the quadrants live on, every kind has its own nests there: mauri_quadrants.js.)
+    sim._designatedNestSpecies = crossCfg ? [] : this.freeplayOffMoa.slice();
+    if (this.cycle === 0) {
+      sim._seedNestingSites();
+      if (crossCfg) QUADRANTS.begin(this);
+    }
 
     // World grid: LAST, once this year's populations are settled, pan the camera to the
     // year's area of the continuous land and regenerate the cast there (a no-op on year 1 /
@@ -3958,10 +4004,11 @@ class Game {
   }
 
   // World grid (endless years): at each year boundary, move to this year's area of the one
-  // continuous landmass via a staged transition. The cast FADES OUT, the camera PANS
-  // (unloading the old area's cast), then the new area's cast is computed and FADES IN. Kicks
-  // off the transition here; _updateWorldGridPan drives its phases. Year 1 opens on the start
-  // area with no move.
+  // continuous landmass via a staged transition: fadeOut (the old cast's last moments), pan (it is
+  // unloaded), fadeIn (the new area's cast is there). Kicks off the transition here;
+  // _updateWorldGridPan drives its phases. Those are the simulation's times. What is SEEN is one
+  // long move of the view across the land, on its own clock: YEAR_VIEW (mauri_landview.js). Year 1
+  // opens on the start area with no move.
   _scrollWorldGrid() {
     const t = this.terrain;
     if (!t || !t.hasWorldGrid) return;
@@ -3973,6 +4020,9 @@ class Game {
     // Begin the transition on the still-living area; nothing is unloaded until the
     // fade-out completes (see _updateWorldGridPan).
     const fromCol = t.activeCol;
+    // (A level with the player's camera: it backs out to the whole area along the move.)
+    this._huntCam = null;
+    if (this.camera) this.camera.tween = null;
     this._yearTransition = { phase: 'fadeOut', timer: 0, col: q[0], row: q[1] };
 
     const dir = q[0] < fromCol ? 'downslope to the west (toward the shore)'
@@ -3983,24 +4033,37 @@ class Game {
 
   // Glacial deepening: once per full loop (returning to the tour's start), reshape the
   // SAME land colder so glacial habitats climb higher over the run, and widen the play
-  // window to the loop's zoom (worldGrid.zoomByLoop). Heavy (rebakes the world), so it's run
-  // during the faded pan window where the hitch is hidden.
+  // window to the loop's zoom (worldGrid.zoomByLoop). The land is made ahead of time over the
+  // half year before (LAND_PREP), or here if it isn't ready; the view eases from the old ground
+  // to the new as it moves (YEAR_VIEW).
   _maybeGlacialDeepen() {
+    const t = this.terrain, want = this._landChangeAt(this.cycle);
+    if (!want) return;
+    YEAR_VIEW.beforeLand(this);
+    const ready = LAND_PREP.take(this, want);
+    if (want.zoom != null) {
+      CONFIG.zoom = want.zoom;
+      if (!ready) { t.glacialAdvance = want.advance; t.resizeWindow(want.zoom); }   // one regeneration covers both changes
+      this._fitPlayWindow();
+    } else if (!ready) {
+      t.setGlacialAdvance(want.advance);
+    }
+    // (Eagle & plant pressure now ramps every year in _applyFreeplayYearPressure, not here.)
+  }
+
+  // How the land will change as `cycle` begins: { advance, zoom } (zoom null if the window stays
+  // as it is), or null if it won't.
+  _landChangeAt(cycle) {
     const t = this.terrain;
-    if (!t || !t._quadIndexForCycle || t._quadIndexForCycle(this.cycle) !== 0) return;  // tour start only
-    const loops = Math.floor(this.cycle / t._quadOrder.length);
+    if (!t || !t._quadIndexForCycle || cycle < 1 || t._quadIndexForCycle(cycle) !== 0) return null;  // tour start only
+    const loops = Math.floor(cycle / t._quadOrder.length);
     const wg = (this.currentLevel && this.currentLevel.worldGrid) || {};
     const perLoop = (wg.glacialPerLoop != null) ? wg.glacialPerLoop : 0;
     const cap = (wg.glacialCap != null) ? wg.glacialCap : 0.6;
     const advance = (perLoop > 0) ? Math.min(cap, loops * perLoop) : t.glacialAdvance;
-    const zoom = this._zoomForLoop(loops);
-    if (zoom != null && Math.abs(zoom - CONFIG.zoom) > 1e-4) {
-      t.glacialAdvance = advance;   // one regeneration covers both changes
-      this._resizePlayWindow(zoom);
-    } else if (perLoop > 0) {
-      t.setGlacialAdvance(advance);
-    }
-    // (Eagle & plant pressure now ramps every year in _applyFreeplayYearPressure, not here.)
+    const z = this._zoomForLoop(loops), zoom = z != null && Math.abs(z - CONFIG.zoom) > 1e-4 ? z : null;
+    if (zoom == null && Math.abs((t.glacialAdvance || 0) - advance) < 1e-4) return null;
+    return { advance, zoom };
   }
 
   // A loop's view zoom from worldGrid.zoomByLoop (the last entry holds); null when the
@@ -4011,44 +4074,39 @@ class Game {
     return zl[Math.min(Math.max(0, loop), zl.length - 1)];
   }
 
-  // Re-size the play window to a new view zoom mid-run: regenerate the land at the new
-  // extent, then re-fit everything sized to the window (projection, spatial grids, view).
-  // Runs inside a year transition with the cast unloaded. The camera starts at the old scale
-  // and eases out to the new one, so the wider country reads as a zoom-out.
-  _resizePlayWindow(zoom) {
-    const fromViewZoom = CONFIG.viewZoom;
-    CONFIG.zoom = zoom;
-    this.terrain.resizeWindow(zoom);
+  // The play window has changed size mid-run (the land made again at a new view zoom): re-fit
+  // everything sized to it (projection, spatial grids, view). Runs inside a year transition with
+  // the cast unloaded; YEAR_VIEW then draws the view back from the old scale to the new one.
+  _fitPlayWindow() {
     this._configureProjection();
     this.simulation.resizeWorld(this.terrain.mapWidth, this.terrain.mapHeight);
     this._resetCamera();
     this._updateViewTransform();
-    const ratio = fromViewZoom / CONFIG.viewZoom;
-    if (ratio > 1.0001) {
-      Object.assign(this.camera, { zoom: ratio, cx: this.terrain.mapWidth / 2,
-                                   cy: this.terrain.mapHeight / 2, ax: 0.5, ay: 0.5 });
-      this._updateViewTransform();
-      this.cameraTo({ zoom: 1 }, 150);
-    }
   }
 
-  // Per-frame: drive the year transition. fadeOut → (unload + pan) → fadeIn. The cast's
-  // render alpha comes from _transitionEntityAlpha; the loss checks are held while a
-  // transition runs (the empty pan window is not a wipe).
+  // Per-frame: drive the year transition. fadeOut → (unload + pan) → fadeIn. How much of the cast
+  // shows comes from _ownCast; the loss checks are held while a transition runs (the empty pan
+  // window is not a wipe).
   _updateWorldGridPan(dt) {
     const t = this.terrain;
     if (!t || !t.hasWorldGrid) return;
-    const tr = this._yearTransition;
-    if (!tr) return;
+    if (this._yearTransition) this._stepYearTransition(dt);
+    YEAR_VIEW.step(this, dt);
+  }
+
+  _stepYearTransition(dt) {
+    const t = this.terrain, tr = this._yearTransition;
 
     if (tr.phase === 'fadeOut') {
       tr.timer += dt;
       if (tr.timer >= this._fadeOutFrames) {
-        // Faded out: snapshot + unload the old area's cast and clear placed items, deepen
-        // the glacial if this loop is due (rebake hidden by the fade), then start the pan.
+        // Snapshot + unload the old area's cast and clear placed items, deepen the glacial if
+        // this loop is due, then start the pan.
+        YEAR_VIEW.beforeUnload(this);
         if (this.simulation && this.simulation.unloadAreaEntities) this.simulation.unloadAreaEntities();
         this._maybeGlacialDeepen();
         t.panToArea(tr.col, tr.row);
+        YEAR_VIEW.start(this);
         tr.phase = 'pan';
       }
     } else if (tr.phase === 'pan') {
@@ -4065,22 +4123,31 @@ class Game {
     }
   }
 
-  // Render alpha [0..1] for the whole cast (plants + placed items + fauna) during a year
-  // transition: fades out before the pan, is 0 across the (empty) pan, fades in after.
-  _transitionEntityAlpha() {
-    const tr = this._yearTransition;
-    if (!tr) return 1;
-    if (tr.phase === 'fadeOut') return Math.max(0, 1 - tr.timer / this._fadeOutFrames);
-    if (tr.phase === 'fadeIn')  return Math.min(1, tr.timer / this._fadeInFrames);
-    return 0;   // pan phase: the cast is unloaded
+  // How much of the simulation's own cast shows [0..1] during a year transition: its animals and
+  // placed items (`cast`) and its plants (`plants`). Where the next quadrant is peopled afresh, the
+  // animals fade out before the move and the new ones in after; the old plants stay behind as the
+  // view leaves them, and the new ones take over from the scenery there. Where the quadrants live
+  // on (mauri_quadrants.js) everything simply stays, but for the years the land changes.
+  _ownCast() {
+    const tr = this._yearTransition, o = this._own || (this._own = { cast: 1, plants: 1 });
+    const lives = typeof QUADRANTS !== 'undefined' && QUADRANTS.on();
+    o.cast = o.plants = 1;
+    if (tr && !lives) {
+      if (tr.phase === 'fadeOut') o.cast = Math.max(0, 1 - tr.timer / this._fadeOutFrames);
+      else o.cast = o.plants = tr.phase === 'fadeIn' ? Math.min(1, tr.timer / this._fadeInFrames) : 0;
+    } else if (lives) o.cast = YEAR_VIEW.animals();
+    o.plants = Math.min(o.plants, YEAR_VIEW.newPlants());
+    return o;
   }
 
-  // Combined render alpha [0..1] for the whole cast: the smaller of the year-transition
-  // fade (above) and the one-shot level-start fade-in. frameCount-based so the intro
-  // fade plays even while the opening tutorial tip holds the sim paused. Multiplies
+  // Whether the view is on its way to the next quadrant (fast-forward waits for it).
+  viewMoving() { return !!this._yearTransition || YEAR_VIEW.on; }
+
+  // Render alpha [0..1] for the whole cast: the one-shot level-start fade-in. frameCount-based so
+  // it plays even while the opening tutorial tip holds the sim paused. Multiplies
   // drawingContext.globalAlpha in render(), which GL honours too (tryCapture reads it).
   _castRenderAlpha() {
-    let a = this._transitionEntityAlpha();
+    let a = 1;
     if (this._castFadeStartFrame != null) {
       const f = (frameCount - this._castFadeStartFrame) / this._castFadeFrames;
       if (f >= 1) { this._castFadeStartFrame = null; }
@@ -4095,6 +4162,7 @@ class Game {
   _updateEagleBoom() {
     const sim = this.simulation;
     if (!(typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.emergentEagles)) return;
+    if (LEVEL_MECHANICS.yearCrossing) return;   // (there the calendar paces breeding: no surge)
     if (sim.countAliveEagles() === 0) {
       if (!sim.boomSpecies) {
         const dom = this._dominantNonFocusSpecies();
@@ -4422,6 +4490,7 @@ class Game {
   }
 
   addNotification(text, type = 'info') {
+    if (typeof QUADRANTS !== 'undefined') QUADRANTS.note(text);   // (for the second screen's list)
     this.notifications.push({
       text, type,
       life: 600,
@@ -4448,6 +4517,7 @@ class Game {
     if (audioManager) audioManager.playSeasonChange(seasonKey);
     if (this.simulation) this.simulation.seasonTurns = (this.simulation.seasonTurns || 0) + 1;
     this._seasonalArrivals();
+    this._refreshSeasonTools();   // (level.seasonPlaceables)
 
     // Module levels: the story moves into the new season (its goals, moves and prompts).
     if (this.module) this.module.onSeasonChange(seasonKey);
@@ -4463,7 +4533,8 @@ class Game {
     // established (stripped from the palette for good), and any standing groves wither out
     // over that winter. One-shot per run; the year opens on summer, so this ban still falls
     // within Year 1. See _banKawakawa.
-    if (this.currentLevel && this.currentLevel.endless && seasonKey === 'winter' && !this._kawakawaBanned) {
+    if (this.currentLevel && this.currentLevel.endless && seasonKey === 'winter' && !this._kawakawaBanned &&
+        this.currentLevel.kawakawaReplacement) {   // (only where the level has kawakawa to lose)
       this._banKawakawa();
     }
     if (this.tutorial) {
@@ -4851,6 +4922,7 @@ class Game {
   // lifted item there. (mx, my) in canvas px.
   handleRelease(mx, my) {
     if (this._detailSliderDrag) { this._endDetailSliderDrag(mx); return; }
+    if (VIEW_ANGLE.release()) return;
     const tool = this._toolDrag, lift = this._moveDrag;
     this._toolDrag = null;
     this._moveDrag = null;
@@ -5488,6 +5560,9 @@ class Game {
       return;
     }
 
+    VIEW_ANGLE.clear();
+    LAND_PREP.update(this);      // (the next land, a little each frame: mauri_landview.js)
+    VIEW_ANGLE.update(this);
     this._updateUserCamera();   // the player's drag, follow and hunt view (userCamera levels)
     this._updateCamera();   // advance any camera ease (real frames, so it runs while paused)
     if (!CONFIG.fullscreen) this.ui.renderPanels();
@@ -5495,6 +5570,7 @@ class Game {
     // In 3D (windowed) the terrain is allowed to fill DOWN under the bottom HUD
     // bar so the near over-scan continues off-frame instead of ending in a hard
     // cut at the game-area edge; the bar is redrawn opaque over it after the world.
+    SCENERY.update(this);       // what stands beyond the window
     const _clip3D = CONFIG.view3D && !CONFIG.fullscreen && this.terrain;
     const _clip = this._worldClip(!!_clip3D);
 
@@ -5539,6 +5615,9 @@ class Game {
 
     translate(CONFIG.viewX, CONFIG.viewY);
     scale(CONFIG.viewZoom);
+    // (The view on its way to this window: everything in it is that far off yet.)
+    const _far = YEAR_VIEW.off;
+    if (_far.x || _far.y) translate(-_far.x, -_far.y * (Projection.relief ? Projection.K : 1));
 
     // Winter frost: a single cool haze laid over the ground (under the animals), fading in
     // through late autumn and out into spring. One rect, no perf cost. In GL mode this ground
@@ -5554,9 +5633,9 @@ class Game {
       pop();
     }
 
-    // Year transition: fade the whole cast (plants + placed items + fauna) out/in around
-    // the camera pan. globalAlpha multiplies every fill AND image the sim draws, so the
-    // fade is uniform; the terrain (drawn above) stays opaque and pans underneath.
+    // A level's opening: the whole cast (plants + placed items + fauna) fades in. globalAlpha
+    // multiplies every fill AND image the sim draws, so the fade is uniform over the opaque
+    // terrain. (A year's change fades by kind, inside simulation.render: _ownCast.)
     const _castAlpha = this._castRenderAlpha();
     if (_castAlpha < 1) drawingContext.globalAlpha = _castAlpha;
     // GL_PORT.md Phase 2: open a batch span so the sprite image()/ellipse() calls in
@@ -5667,6 +5746,9 @@ class Game {
 
     // The pause card over a tip (Esc while a tip is up), so the tip can't cover its buttons.
     if (this._pauseCardUp() && this._tipOnScreen()) this._renderPauseCard();
+
+    VIEW_ANGLE.renderPanel(this);
+    SECOND_SCREEN.renderLine();
 
     // A module hand-off waits for the end of this frame, so its still shows this frame whole.
     if (this._handoffPending) this._beginPendingHandoff();
@@ -5785,12 +5867,14 @@ class Game {
 
   // The PAUSED card: a pause the player asked for (see _pauseCardUp).
   _renderPauseCard() {
+    if (VIEW_ANGLE.open) return;   // (stepped aside for the view's sliders, so the land can be seen)
     // Free Play: an "End Run" button ends the run to the final-stats screen (with export).
     const _endless = !!(this.currentLevel && this.currentLevel.endless);
     // Every action is a button (touch has no keyboard); the keys stay as a small hint.
     const _pauseButtons = [
       { label: "Resume", action: () => this.togglePause() },
       ...this._restartButtons(),
+      ...(CONFIG.view3D && Projection.relief ? [{ label: "View Angle", action: () => VIEW_ANGLE.toggle(this, true) }] : []),
       { label: "Exit to Menu", action: () => this._exitToMenu() }
     ];
     if (_endless) _pauseButtons.splice(_pauseButtons.length - 1, 0, { label: "End Run", action: () => this._endFreeplayRun() });
@@ -6403,7 +6487,8 @@ class Game {
     this._startLoading();
   }
 
-  // Render settings on the gamemode-select screen: the terrain-resolution slider. Sets
+  // Render settings on the gamemode-select screen: the terrain-resolution slider, the 3D view's
+  // two (VIEW_ANGLE), performance mode and the save's buttons. Sets
   // _detailSliderBounds (handled in handleClick's LEVEL_SELECT branch). Returns bottom Y.
   _renderRenderSettings(cx, topY, w) {
     const opts = TERRAIN_DETAIL_OPTIONS;
@@ -6441,6 +6526,9 @@ class Game {
     const hd = dragT != null ? 20 : 16;
     fill(CACHED_COLORS.btnNormal); stroke(200, 240, 210); strokeWeight(2); ellipse(hx, trackY, hd, hd); noStroke();
 
+    // How the 3D view leans (mauri_landview.js): its two sliders.
+    const anglesEnd = VIEW_ANGLE.drawSliders(cx, trackY + 40, w);
+
     // The Classic-2D / Enhanced-3D graphics toggle was removed: GL is the sole path, renders
     // at native 1080p, and the 2D renderer survives only as an automatic fallback when WebGL
     // is unavailable (setRenderGL). `?render=2d` still forces it for debugging.
@@ -6449,7 +6537,7 @@ class Game {
     // Performance mode switch (see setPerfMode): a pill with an on/off switch, and a line
     // under it saying what it does. Sets _perfToggleBounds for _handleRenderSettingsClick.
     const on = !!CONFIG.perfMode;
-    const tgW = Math.max(w, 300), tgH = 40, tgX = cx - tgW / 2, tgY = trackY + 44;
+    const tgW = Math.max(w, 300), tgH = 40, tgX = cx - tgW / 2, tgY = anglesEnd + 6;
     const tgHover = mouseX > tgX && mouseX < tgX + tgW && mouseY > tgY && mouseY < tgY + tgH;
     fill(on ? [38, 68, 48] : [30, 44, 36]);
     stroke(tgHover ? [200, 240, 210] : CACHED_COLORS.btnStroke);
@@ -6620,6 +6708,7 @@ class Game {
     this._menuHeaderBounds = [];
     // (Settings' controls only take clicks while showing; see _renderRenderSettings.)
     this._detailSliderBounds = this._perfToggleBounds = this._saveBtnBounds = null;
+    VIEW_ANGLE.clear();
 
     // Each section: a stone slab (its header) standing `depth` px up off the ground at most,
     // over a recessed tray its contents slide open in.
@@ -6688,7 +6777,7 @@ class Game {
           draw: (top) => this._renderModuleCards(entries, boxMid, top + 25, innerW, withSketches) });
       }
     }
-    sections.push({ key: 'settings', label: "Settings", bodyH: 250,
+    sections.push({ key: 'settings', label: "Settings", bodyH: 352,
       draw: (top) => this._renderRenderSettings(boxMid, top + 28, 300) });
     // Per-section springs: `open` (0 shut … 1 open, with a little overshoot as the tray lands)
     // and `lift` (the slab's height off the ground: up under the pointer, flat while pressed,
@@ -6753,7 +6842,7 @@ class Game {
         if (k < 0.98) {   // still sliding: nothing in it takes a click yet
           this._levelCardBounds.length = cards;
           if (s.key === 'journey') this._journeyBtnBounds = [];
-          if (s.key === 'settings') this._detailSliderBounds = this._perfToggleBounds = this._saveBtnBounds = null;
+          if (s.key === 'settings') { this._detailSliderBounds = this._perfToggleBounds = this._saveBtnBounds = null; VIEW_ANGLE.clear(); }
         }
       }
       y += headH + depth + bodyH + gap;
@@ -7870,9 +7959,11 @@ class Game {
 
     const cast = runner ? Object.values(runner.castEnts || {}).filter(e => e && e.alive && e.pos) : [];
     const watch = new Set(cast);
+    // (An Endless level has no chapters: its year's focus species stand in for the chapter's.)
+    const isFocus = (key) => runner ? runner.isFocus(key) : (this.freeplayFocus || []).includes(key);
     for (const m of sim.moas) {
       if (!m.alive) continue;
-      if (hunted.has(m) || inNew(m.pos.x, m.pos.y) || (runner && runner.isFocus(m.speciesKey))) watch.add(m);
+      if (hunted.has(m) || inNew(m.pos.x, m.pos.y) || isFocus(m.speciesKey)) watch.add(m);
     }
     const title = (m) => (runner && m.castName && runner.castDefs[m.castName]) ? runner.castDefs[m.castName].title : null;
 
@@ -7888,7 +7979,7 @@ class Game {
     const cfg = typeof stormAttractCfg === 'function' ? stormAttractCfg() : null;
     const groups = new Map();
     for (const m of watch) {
-      if (!title(m) && !(runner && runner.isFocus(m.speciesKey))) continue;
+      if (!title(m) && !isFocus(m.speciesKey)) continue;
       const d = m.walkDestination ? m.walkDestination() : (m._boundFor || (m.isMigrating ? m.migrationTarget : null));
       if (!d) continue;
       const key = `${Math.round(d.x / 40)},${Math.round(d.y / 40)}`;
@@ -7972,6 +8063,7 @@ class Game {
   // performance mode). The graphics-mode toggle was removed; GL is the sole path (see
   // _renderRenderSettings).
   _handleRenderSettingsClick(mx, my) {
+    if (VIEW_ANGLE.press(mx, my)) return true;
     for (const b of (this._saveBtnBounds || [])) {
       if (mx > b.x && mx < b.x + b.w && my > b.y && my < b.y + b.h) { this._saveAction(b.act); return true; }
     }
@@ -8100,6 +8192,8 @@ class Game {
       return;
     }
 
+    if (VIEW_ANGLE.press(mx, my)) return;
+
     // Pause / game-over overlay buttons (e.g. "End Run", "Exit to Menu") take precedence.
     if (this._overlayBtns) {
       for (const btn of this._overlayBtns) {
@@ -8174,7 +8268,7 @@ class Game {
       // (a wild unsprouted plant can only be sprouted). See _sproutTap.
       const wild = sproutAt && !sproutPatch ? sproutAt : null;
       const held = sproutPatch || (!wild && sim &&
-        (sim.getClosestPlaceable(tx, ty, 26, (pl) => pl.alive) || sim.stormAt(tx, ty, 0, 0.5)));
+        (sim.getClosestPlaceable(tx, ty, 26, (pl) => pl.alive && !pl.scenery) || sim.stormAt(tx, ty, 0, 0.5)));
       if (sproutAt) this._armSproutTap(sproutAt, mx, my, tx, ty);
       if (held) this._holdCandidate = { p: held, heldFrames: 0, startMX: mx, startMY: my };
       // A tap on a plant rustles it (as well as arming a move above), unless it's one being
@@ -8251,6 +8345,9 @@ class Game {
       if (key === '0') { if (this._zoomGoal() > 1.01) touchSound('tick'); this._huntCam = null; this.cameraTo({ zoom: 1 }, 30); return; }
     }
 
+    // The 3D view's angle: A for its sliders, [ and ] to step it.
+    if ((this.state === GAME_STATE.PLAYING || this.state === GAME_STATE.PAUSED) && VIEW_ANGLE.key(this, key)) return;
+
     // The pause card is up: Esc / Space / P / Enter close it (back to play, or to the tip that
     // paused the game) rather than reaching the tip or the world behind it.
     if (this._pauseCardUp() &&
@@ -8283,6 +8380,12 @@ class Game {
         if (this.currentLevel) touchSound('confirm');
         this._restartLevel();
       }
+      return;
+    }
+
+    // The second screen: the whole land as a working drawing, in a tab of its own.
+    if ((key === 'q' || key === 'Q') && (this.state === GAME_STATE.PLAYING || this.state === GAME_STATE.PAUSED)) {
+      SECOND_SCREEN.open();
       return;
     }
 
@@ -8423,6 +8526,7 @@ function setup() {
   // Performance mode from the saved choice / URL / device (no write: an untouched choice keeps
   // following the device default).
   setPerfMode(resolvePerfModePreference(), false);
+  VIEW_ANGLE.load();
   setRandomSeedOnRestart(resolveRestartSeedPreference(), false);
 
   // WebGL port (GL_PORT.md), Phase 1: consolidate every loaded sprite PNG into
@@ -8436,6 +8540,7 @@ function setup() {
 
   game = new Game();
   game.autoStartFromURL();
+  SECOND_SCREEN.init();
 
   document.addEventListener('visibilitychange', () => {
     if (game) game.handleVisibilityChange(!document.hidden);
@@ -8653,6 +8758,9 @@ function initializeRegistry() {
 }
 
 function draw() {
+  // (This tab is hidden, and the second screen is keeping the game going: mauri_secondscreen.js.)
+  if (SECOND_SCREEN.driving) { SECOND_SCREEN.step(game); return; }
+
   // On first frame, re-check dimensions in case setup() got stale values
   if (_needsInitialResize) {
     _needsInitialResize = false;
@@ -8697,8 +8805,9 @@ function draw() {
   game.update(deltaMultiplier);
   // Fast-forward: advance the sim a second time this frame (2× progression). A second normal
   // step keeps each tick the usual size — steadier for the stochastic behaviours than one
-  // double-length step. Only while actually playing, so it never fights pause.
-  if (game.fastForward && game.state === GAME_STATE.PLAYING) game.update(deltaMultiplier);
+  // double-length step. Only while actually playing, so it never fights pause, and not while the
+  // view is crossing to the next year's quadrant: that keeps its own pace.
+  if (game.fastForward && game.state === GAME_STATE.PLAYING && !game.viewMoving()) game.update(deltaMultiplier);
   const t1 = _dbg ? performance.now() : 0;
 
   // Split-resolution: a single scale(SS) lets every drawer keep authoring in 1080-space

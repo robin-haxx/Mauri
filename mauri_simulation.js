@@ -230,6 +230,8 @@ class Simulation {
 
   // Snapshot the living populations, then clear every spatial entity. Called as the pan begins.
   unloadAreaEntities() {
+    // (mechanics.livingQuadrants: the area isn't cleared but set aside, and lives on.)
+    if (typeof QUADRANTS !== 'undefined' && QUADRANTS.on()) { QUADRANTS.leave(this); return; }
     const snap = { moa: {}, eagles: 0, others: {} };
     for (const m of this.moas) if (m.alive) snap.moa[m.speciesKey] = (snap.moa[m.speciesKey] || 0) + 1;
     for (const e of this.eagles) if (e.alive) snap.eagles++;
@@ -260,6 +262,7 @@ class Simulation {
   // Regenerate the cast for the newly-framed area: fresh trees for its terrain, and the
   // snapshot populations re-placed on the new ground. Called when the pan settles.
   spawnAreaEntities() {
+    if (typeof QUADRANTS !== 'undefined' && QUADRANTS.on()) { QUADRANTS.arrive(this); return; }
     const snap = this._areaSnapshot;
     this.spawnPlants();
     this._restoreForestLegacy();   // partly re-grow the forest you cultivated here last visit
@@ -701,10 +704,12 @@ class Simulation {
   
   updateViewport() {
     const invZoom = 1 / this.config.zoom;
-    this._viewLeft = 0;
-    this._viewTop = 0;
-    this._viewRight = this.config.gameAreaWidth * invZoom;
-    this._viewBottom = this.config.gameAreaHeight * invZoom;
+    // (`off`: how far the view still is from this window, on its way here: YEAR_VIEW.)
+    const off = YEAR_VIEW.off, deep = off.x || off.y ? Projection.LIFT * 2 : 0;
+    this._viewLeft = off.x;
+    this._viewTop = off.y - deep;
+    this._viewRight = this.config.gameAreaWidth * invZoom + off.x;
+    this._viewBottom = this.config.gameAreaHeight * invZoom + off.y + deep;
   }
   
   // ============================================
@@ -1514,6 +1519,7 @@ class Simulation {
   // Single entry point for adding a plant: keeps the master list, render partition and
   // grid in sync. Use this instead of pushing to `this.plants` directly.
   addPlant(plant) {
+    if (this._openGround && this._openGround(plant)) return;   // (a glade stays open: mauri_quadrants.js)
     this.plants.push(plant);
     if (FOREST_TREES.has(plant.type)) this.treePlants.push(plant);
     else this.groundPlants.push(plant);
@@ -2329,13 +2335,19 @@ class Simulation {
       return;
     }
 
+    // What isn't in this window but is on screen while the view moves from one quadrant to the next
+    // (mauri_landview.js), and how much of this window's own cast shows meanwhile.
+    this._renderBeyondFlat();
+    const _own = this.game._ownCast(), _ga = drawingContext.globalAlpha;
+    if (_own.cast < 1) drawingContext.globalAlpha = _ga * _own.cast;
+
     // DRAW ORDER Z INDEX
 
     // Layer 0: Nesting sites (ground scrapes, under everything else).
     if (this.nestingSites.length) this._renderFiltered(this.nestingSites, 0, null, true, inView);
 
     // Layer 1: Ground plants (pre-partitioned; no per-plant type filter)
-    this._renderFiltered(this.groundPlants, 0, null, true, inView);
+    this._renderOwnPlants(this.groundPlants, 0, inView, _own, _ga);
 
     // Layer 2: Placeables (not Storms)
     this._renderFiltered(placeables, 50, p => p.type !== 'Storm', true, inView);
@@ -2356,9 +2368,9 @@ class Simulation {
     }
 
     // Layer 5: Trees (rimu, beech, fern; pre-partitioned)
-    this._renderFiltered(this.treePlants, 30, null, true, inView);
+    this._renderOwnPlants(this.treePlants, 30, inView, _own, _ga);
     // Layer 5b: plants outlined over the foliage (PLANT_OVER_OUTLINE: wharariki).
-    this._renderFiltered(this.groundPlants, 0, Simulation._overOutline, false, inView, 'renderOverOutline');
+    if (_own.plants >= 1) this._renderFiltered(this.groundPlants, 0, Simulation._overOutline, false, inView, 'renderOverOutline');
 
     // Layer 6: Eagles, over the trees in flight (aliveCheck true so a just-starved bird stops
     // drawing immediately instead of lingering until the next cleanup pass). One about to take
@@ -2388,6 +2400,7 @@ class Simulation {
 
     // Layer 9: Nest-raid hover overlay (tint + success%); on TOP so foliage never hides it.
     this._renderFiltered(this.nestingSites, 100, s => s._raidHover, true, inView, 'renderRaidOverlay');
+    drawingContext.globalAlpha = _ga;
 
     if (CONFIG.debugMode && CONFIG.showGridStats) this.renderGridStats();
   }
@@ -2406,6 +2419,22 @@ class Simulation {
     }
   }
 
+  // This window's plants, seen from above: all of them, or as many as have come in yet while the
+  // view moves here (Game._ownCast). `full` is the alpha they would have then.
+  _renderOwnPlants(list, extraMargin, inView, own, full) {
+    const dc = drawingContext, was = dc.globalAlpha;
+    dc.globalAlpha = full;
+    if (own.plants >= 1) this._renderFiltered(list, extraMargin, null, true, inView);
+    else {
+      const t = this.terrain, part = this._beyondLow || (this._beyondLow = []);
+      part.length = 0;
+      SCENERY.alpha = full;
+      SCENERY.collect(this.game, { ox: t._activeOriginX, oy: t._activeOriginY }, list, part, own.plants, true);
+      for (let i = 0; i < part.length; i++) SCENERY.draw(part[i]);
+    }
+    dc.globalAlpha = was;
+  }
+
   // ============================================
   // FIXED-3D RENDER
   // ============================================
@@ -2418,14 +2447,34 @@ class Simulation {
     // Far entities lift UP into the frame by up to LIFT, so widen the cull test.
     const lift = P.LIFT;
 
+    // What stands beyond the window (mauri_landview.js), drawn in with this window's own: the same
+    // passes, the same sorting. `own`: how much of this window's own animals and plants shows (all
+    // of them, but as the view comes to a new year's quadrant).
+    const game = this.game, dc = drawingContext, full = SCENERY.alpha = dc.globalAlpha;
+    const own = game._ownCast(), beyond = SCENERY.groups(game), low = this._beyondLow || (this._beyondLow = []);
+    const part = own.plants < 1 ? { ox: this.terrain._activeOriginX, oy: this.terrain._activeOriginY } : null;
+
     // Ground detail sits under the cast, billboarded but not depth-sorted (it is
     // low and dense; sorting ~1000 tussocks each frame buys nothing visible).
+    low.length = 0;
+    for (const g of beyond) { SCENERY.collect(game, g, g.nests, low, g.cast01); SCENERY.collect(game, g, g.low, low, g.shown, true); }
+    for (let i = 0; i < low.length; i++) SCENERY.draw(low[i]);
+    dc.globalAlpha = full * own.cast;
     if (this.nestingSites.length) this._billboardList(this.nestingSites, 0, null, inView, lift, 'render');
-    this._billboardList(this.groundPlants, 0, null, inView, lift, 'render');
+    dc.globalAlpha = full;
+    if (part) {
+      low.length = 0;
+      SCENERY.collect(game, part, this.groundPlants, low, own.plants, true);
+      for (let i = 0; i < low.length; i++) SCENERY.draw(low[i]);
+    } else this._billboardList(this.groundPlants, 0, null, inView, lift, 'render');
 
     // The depth-sorted cast: everything with real height, back-to-front.
     const cast = this._cast || (this._cast = []);
     cast.length = 0;
+    for (const g of beyond) {
+      for (const l of g.cast || []) SCENERY.collect(game, g, l, cast, g.cast01);
+      SCENERY.collect(game, g, g.trees, cast, g.shown, true);
+    }
     this._collectCast(this.placeables, cast, inView, lift, p => p.type !== 'Storm');
     this._collectCast(this.eggs, cast, inView, lift, null);
     if (this.shells && this.shells.length) this._collectCast(this.shells, cast, inView, lift, null);
@@ -2433,14 +2482,18 @@ class Simulation {
     for (const type in this.otherEntities) {
       this._collectCast(this.otherEntities[type], cast, inView, lift, null);
     }
-    this._collectCast(this.treePlants, cast, inView, lift, null);
+    if (part) SCENERY.collect(game, part, this.treePlants, cast, own.plants, true);
+    else this._collectCast(this.treePlants, cast, inView, lift, null);
     // (A Pouākai about to take its prey is down among the trees: sorted with them and the bird.)
     this._collectCast(this.eagles, cast, inView, lift, Simulation._eagleLow);
     cast.sort(Simulation._castCmp);
     for (let i = 0; i < cast.length; i++) {
       const e = cast[i];
+      if (e.beyond) { SCENERY.draw(e); continue; }
+      if (own.cast < 1) dc.globalAlpha = e instanceof Plant ? full : full * own.cast;
       this._drawLifted(e, e._py - e.pos.y, 'render');
     }
+    dc.globalAlpha = full;
 
     // A tarn's water, half-seen through the trees standing up in front of it (GL terrain only).
     if (typeof GLTerrain !== 'undefined' && typeof GLBatch !== 'undefined' && GLBatch._open) {
@@ -2448,15 +2501,21 @@ class Simulation {
     }
 
     // Plants outlined over the foliage (PLANT_OVER_OUTLINE: wharariki), over the trees and water.
-    this._billboardList(this.groundPlants, 0, Simulation._overOutline, inView, lift, 'renderOverOutline');
+    if (!part) this._billboardList(this.groundPlants, 0, Simulation._overOutline, inView, lift, 'renderOverOutline');
 
     // The Pouākai in flight, over the trees (and the water), back-to-front among themselves. One
     // about to strike was in the cast above (HaastsEagle.isStriking).
     const high = this._eagleScratch || (this._eagleScratch = []);
     high.length = 0;
     this._collectCast(this.eagles, high, inView, lift, Simulation._eagleHigh);
+    for (const g of beyond) SCENERY.collect(game, g, g.high, high, g.cast01);
     if (high.length > 1) high.sort(Simulation._castCmp);
-    for (let i = 0; i < high.length; i++) this._drawLifted(high[i], high[i]._py - high[i].pos.y, 'render');
+    for (let i = 0; i < high.length; i++) {
+      if (high[i].beyond) { SCENERY.draw(high[i]); continue; }
+      dc.globalAlpha = full * own.cast;
+      this._drawLifted(high[i], high[i]._py - high[i].pos.y, 'render');
+    }
+    dc.globalAlpha = full * own.cast;
 
     // Overlays on top: storms, then moa indicators (hunger bars / halos), then the
     // nest-raid hover cue (tint + success%) so it reads above the foliage.
@@ -2464,6 +2523,23 @@ class Simulation {
     this._renderOverStorms(inView, lift);
     this._billboardList(this.moas, 0, null, inView, lift, 'renderIndicators');
     this._billboardList(this.nestingSites, 100, s => s._raidHover, inView, lift, 'renderRaidOverlay');
+    dc.globalAlpha = full;
+  }
+
+  // The same for the top-down view, where only the view's moves show anything beyond the window.
+  _renderBeyondFlat() {
+    if (!YEAR_VIEW.on && !YEAR_VIEW.left) return;
+    const game = this.game, list = this._beyondLow || (this._beyondLow = []);
+    SCENERY.alpha = drawingContext.globalAlpha;
+    for (const g of SCENERY.groups(game)) {
+      list.length = 0;
+      SCENERY.collect(game, g, g.nests, list, g.cast01);
+      SCENERY.collect(game, g, g.low, list, g.shown, true);
+      for (const l of g.cast || []) SCENERY.collect(game, g, l, list, g.cast01);
+      SCENERY.collect(game, g, g.trees, list, g.shown, true);
+      SCENERY.collect(game, g, g.high, list, g.cast01);
+      for (let i = 0; i < list.length; i++) SCENERY.draw(list[i]);
+    }
   }
 
   // Moa under a storm's clouds get their outline drawn over the storms (Moa.renderOverStorm):
@@ -2489,7 +2565,7 @@ class Simulation {
       if (!under) continue;
       if (relief) {
         // (No 2D clip in the 3D view: the storm's circle isn't where it's drawn on the relief.)
-        const elev = this.terrain.getElevationAt(m.pos.x, m.pos.y);
+        const elev = this.terrain.paintElevationAt(m.pos.x, m.pos.y);
         this._drawLifted(m, Projection.groundY(m.pos.y, elev) - m.pos.y, 'renderOverStorm');
       } else {
         m.renderOverStorm(under);
@@ -2506,7 +2582,7 @@ class Simulation {
       if (filter && !filter(e)) continue;
       const q = e._dragPos || e.pos;   // a storm being moved draws under the pointer
       if (!inView(q.x, q.y, extraMargin + lift)) continue;
-      const elev = this.terrain.getElevationAt(q.x, q.y);
+      const elev = this.terrain.paintElevationAt(q.x, q.y);
       this._drawLifted(e, P.groundY(q.y, elev) - q.y, method);
     }
   }
@@ -2534,7 +2610,7 @@ class Simulation {
       if (!e.alive) continue;
       if (filter && !filter(e)) continue;
       if (!inView(e.pos.x, e.pos.y, 30 + lift)) continue;
-      const elev = this.terrain.getElevationAt(e.pos.x, e.pos.y);
+      const elev = this.terrain.paintElevationAt(e.pos.x, e.pos.y);
       e._py = P.groundY(e.pos.y, elev);
       cast.push(e);
     }

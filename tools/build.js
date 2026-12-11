@@ -260,6 +260,7 @@ function dirBytes(dir) {
   for (const c of chunks) lines.push(await buildChunk(c));
   writePage(page, tags, chunks, libOut);
   copyLinked(page);
+  copy('second_screen.html');   // the second screen (Q in play) is a page of its own; it needs no other file
   const assets = copyAssets();
   if (fs.existsSync(path.join(ROOT, 'CREDITS.md'))) copy('CREDITS.md');   // where the sounds came from ships with the game
 

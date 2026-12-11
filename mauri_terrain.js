@@ -27,6 +27,10 @@ function releasePixels(g) {
 // shows as one.
 const TERRAIN_REGION_STEP = 4;
 
+// The last share of a land's depth, at its north and south edges, where the ground as drawn
+// parts from the ground as played (TerrainGenerator.drawnElevation).
+const LAND_EDGE = 0.02;
+
 // Label the connected stretches of `walk` (a cols x rows grid of 1 = walkable): a 4-way flood
 // fill, so ground that only touches diagonally doesn't count as a way through. Returns { ids
 // (Int32Array: each cell's region, -1 where unwalkable), sizes (cells in each region), count,
@@ -421,7 +425,7 @@ class TerrainGenerator {
     return 1 - Math.abs(n * 2 - 1);
   }
   
-  getIslandFalloff(x, y) {
+  getIslandFalloff(x, y, drawn = false) {
     // nx/ny normalise over the FULL land (worldW/worldH). On a classic level worldW ==
     // mapWidth and worldH == mapHeight, so this is unchanged; on a world grid the
     // falloff spans all cols×rows windows, making ONE continuous alps→shore descent
@@ -467,14 +471,18 @@ class TerrainGenerator {
     
     // Clamp ny into [0,1] for the edge-softness term: the 3D relief bake samples rows above
     // the map (ny < 0) where pow(sin(neg),0.3) = NaN. Saturating keeps the over-scan low.
-    const nyC = ny < 0 ? 0 : (ny > 1 ? 1 : ny);
+    // The term also drops off a cliff in its last 2%, right at the land's north and south edges.
+    // The game keeps that ground, but the land as DRAWN (`drawn`: see drawnElevation) holds the
+    // height it had just before, so the ground runs on past the edge with no step in it.
+    const e0 = drawn ? LAND_EDGE : 0;
+    const nyC = ny < e0 ? e0 : (ny > 1 - e0 ? 1 - e0 : ny);
     const edgeSoftness = Math.pow(Math.sin(nyC * Math.PI), 0.3);
     falloff *= 0.6 + edgeSoftness * 0.4;
 
     return Math.max(0, Math.min(1, falloff));
   }
   
-  getElevation(x, y) {
+  getElevation(x, y, drawn = false) {
     // A level made in the Engine editor brings its own land (see _engineElevation).
     if (this._engineLand) return this._engineElevation(x, y);
     // (x, y) are full-world coordinates. The whole land is one continuous noise field, so
@@ -488,10 +496,10 @@ class TerrainGenerator {
 
     if (this.config.useLakes) {
       // Inland terrain: no coastal falloff; instead depress low areas into lake basins.
-      elevation = this._applyLakeBasins(x, y, elevation);
+      elevation = this._applyLakeBasins(x, y, elevation, drawn);
     } else {
       // Original coastal island behavior
-      const falloff = this.getIslandFalloff(lx, ly);
+      const falloff = this.getIslandFalloff(lx, ly, drawn);
       elevation *= falloff;
     }
     // Gentle alps + broad forest at the opening; glacial habitats spread over the years.
@@ -500,6 +508,25 @@ class TerrainGenerator {
     if (this._elevFit) elevation = this._elevFit.a * elevation + this._elevFit.b;
     if (this.features.length) elevation = this._applyFeatureHeights(x, y, elevation);
     return Math.max(0, Math.min(1, elevation));
+  }
+
+  // The height of the ground as the 3D view draws it, at any world point, on the land or past its
+  // edge. The same as getElevation but for the last few rows at the north and south edges of a
+  // world grid (see getIslandFalloff).
+  drawnElevation(x, y) { return this.getElevation(x, y, true); }
+
+  // How far in from the land's north and south edges (world units) the drawn ground differs from
+  // the game's: nothing on a classic level, whose edges are far outside the window.
+  drawnEdgeDepth() { return this.hasWorldGrid && !this.config.useLakes && !this._engineLand ? LAND_EDGE * this._landH : 0; }
+
+  // The height to stand something at (x, y) (window coords) when drawing it: the ground there,
+  // or, while a new land is easing in over the old (`_morph`: see YEAR_VIEW), what is on screen.
+  // Something a step off the map stands on the ground drawn there.
+  paintElevationAt(x, y) {
+    const M = this._morph, wx = x + this._activeOriginX, wy = y + this._activeOriginY;
+    const on = wx >= 0 && wy >= 0 && wx < this.gridCols * this.scale && wy < this.gridRows * this.scale;
+    const now = on ? this.getElevationAt(x, y) : this.drawnElevation(wx, wy);
+    return M ? this._lerp(M.from(wx, wy), now, M.m) : now;
   }
 
   // The height at world point (x, y) of a land made in the Engine editor. The editor's map is
@@ -570,7 +597,7 @@ class TerrainGenerator {
     this._elevFit = { a, b: fit.lo - a * eLo };
   }
 
-  _applyLakeBasins(x, y, elevation) {
+  _applyLakeBasins(x, y, elevation, drawn = false) {
     const lakeNoiseScale = this.config.lakeNoiseScale || 0.008;
     const lakeThreshold = this.config.lakeThreshold || 0.12;
     
@@ -599,7 +626,8 @@ class TerrainGenerator {
     const pad = this.worldPadY || 0;
     const nx = x / this.worldW;
     const ny = (y + pad) / (this.worldH + 2 * pad);
-    const edgeDist = Math.min(nx, 1 - nx, ny, 1 - ny);
+    // (As drawn, the land runs on past the far and near edges instead of sinking.)
+    const edgeDist = drawn ? Math.min(nx, 1 - nx) : Math.min(nx, 1 - nx, ny, 1 - ny);
     const edgeFalloff = Math.min(1, edgeDist * 12);
     elevation *= 0.3 + edgeFalloff * 0.7;
     
@@ -842,7 +870,24 @@ class TerrainGenerator {
 
   // Allocate + fill the coarse gameplay height map. Split out of generate() so the
   // stepped loader (generateSteps) can run it as its own frame.
-  _genHeightMap() {
+  // (The land-making passes are generators that stop after every row, so the next land of an
+  // endless run can be made a little each frame while this one is played: LAND_PREP. The plain
+  // methods run them through in one go.)
+  _genHeightMap() { for (const _ of this._heightSteps()); }
+  _genBiomeMap() { for (const _ of this._biomeSteps()); }
+  _buildRenderMaps() { for (const _ of this._renderMapSteps()); }
+  _computeBaseCellColors() { for (const _ of this._baseColorSteps()); }
+
+  // All of generate() but the flat 2D bakes, a row at a time.
+  *landSteps() {
+    yield* this._heightSteps();
+    yield* this._biomeSteps();
+    yield* this._renderMapSteps();
+    this._initSnowColors();
+    yield* this._baseColorSteps();
+  }
+
+  *_heightSteps() {
     // A level made in the Engine editor: build its land first, since everything below reads
     // heights. (this.seed is this attempt's own, so a level with no fixed seed of its own
     // gets a new land each attempt and the same land on a replay.)
@@ -864,12 +909,13 @@ class TerrainGenerator {
         this.heightMap[idx] = this.getElevation(col * scale, y);
         idx++;
       }
+      yield;
     }
   }
 
   // Classify each coarse cell into a biome (depends on the height map). Split out of
   // generate() for the stepped loader.
-  _genBiomeMap() {
+  *_biomeSteps() {
     const gridCols = this.gridCols;
     const gridRows = this.gridRows;
     this.biomeIndexMap = new Uint8Array(gridCols * gridRows);
@@ -892,6 +938,7 @@ class TerrainGenerator {
         this.biomeIndexMap[idx] = this.biomeIndexByKey[biome.key];
         idx++;
       }
+      yield;
     }
   }
 
@@ -940,7 +987,7 @@ class TerrainGenerator {
 
   // Build render-resolution height/biome maps (detail × the gameplay grid), used only for
   // baking terrain buffers. Gameplay lookups stay on the coarse maps.
-  _buildRenderMaps() {
+  *_renderMapSteps() {
     const detail = this.detail;
 
     if (detail === 1) {
@@ -992,11 +1039,12 @@ class TerrainGenerator {
         this.renderBiomeIndexMap[idx] = this.biomeIndexByKey[biome.key];
         idx++;
       }
+      yield;
     }
   }
 
   // Compute base terrain colors once (reused for all seasons).
-  _computeBaseCellColors() {
+  *_baseColorSteps() {
     const gridCols = this.renderCols;
     const gridRows = this.renderRows;
     const totalCells = gridCols * gridRows;
@@ -1049,6 +1097,7 @@ class TerrainGenerator {
           this._baseCellColors[colorIdx + 3] = 0;
         }
       }
+      yield;
     }
     this._stampTrails();
   }
@@ -1129,6 +1178,12 @@ class TerrainGenerator {
    * the buffer simply covers more render cells.
    */
   _bakeSeasonBuffer(seasonKey) {
+    const it = this._bakeSeasonBufferSteps(seasonKey);
+    for (;;) { const s = it.next(); if (s.done) return s.value; }
+  }
+
+  // (In slices, for a land made ahead of time: LAND_PREP.)
+  *_bakeSeasonBufferSteps(seasonKey) {
     const detail = this.detail;
     const buf = createGraphics(Math.ceil(this.worldW * detail),
                                Math.ceil(this.worldH * detail));
@@ -1138,7 +1193,11 @@ class TerrainGenerator {
     const d = buf.pixelDensity();
     const gridCols = this.renderCols;
     const gridRows = this.renderRows;
-    const cellColors = this._computeSeasonCellColors(seasonKey);
+    const cellColors = new Uint8Array(gridCols * gridRows * 3);
+    for (let r0 = 0; r0 < gridRows; r0 += 64) {
+      this._computeSeasonCellColors(seasonKey, null, { r0, r1: Math.min(gridRows, r0 + 64), out: cellColors });
+      yield;
+    }
 
     // Fill buffer pixels. Buffer is (mapWidth*detail) wide; px→cell mapping is px * invScale / d.
     const fullWidth = buf.width * d;
@@ -1148,6 +1207,7 @@ class TerrainGenerator {
     const maxRow = gridRows - 1;
 
     for (let py = 0; py < fullHeight; py++) {
+      if (py % 64 === 63) yield;
       const gridRow = Math.min(maxRow, (py * invScaleD) | 0);
       const rowOffset = gridRow * gridCols;
 
@@ -1177,7 +1237,8 @@ class TerrainGenerator {
    */
   // `src` overrides the source maps (used by the fixed-3D relief bake, which works
   // over an over-scanned domain). Defaults to the render maps → the flat bake path.
-  _computeSeasonCellColors(seasonKey, src) {
+  // `part` ({ r0, r1, out }) colours only those rows, into `out`: the same work in slices.
+  _computeSeasonCellColors(seasonKey, src, part) {
     const gridCols = src ? src.cols : this.renderCols;
     const gridRows = src ? src.rows : this.renderRows;
     const heightMap = src ? src.heightMap : this.renderHeightMap;
@@ -1201,7 +1262,8 @@ class TerrainGenerator {
       ? this.config.contourStrength : 1.0;
 
     // Pre-compute cell colors with snow for this season
-    const cellColors = new Uint8Array(gridCols * gridRows * 3);
+    const cellColors = (part && part.out) || new Uint8Array(gridCols * gridRows * 3);
+    const firstRow = part ? part.r0 : 0, endRow = part ? part.r1 : gridRows;
 
     // Each biome's contour colour, resolved on its first contour cell and reused (the same
     // red()/green()/blue() values as before, so the output is unchanged). Resolving it on
@@ -1212,7 +1274,7 @@ class TerrainGenerator {
     const trailAmount = this._trailAmount(seasonKey);
     const TRAIL_RGB = [246, 236, 196];
 
-    for (let row = 0; row < gridRows; row++) {
+    for (let row = firstRow; row < endRow; row++) {
       for (let col = 0; col < gridCols; col++) {
         const cellIdx = row * gridCols + col;
         const elevation = heightMap[cellIdx];
@@ -1699,6 +1761,19 @@ class TerrainGenerator {
 
     const tp = this.seasonManager ? this.seasonManager.transitionProgress : 0;
     blit(cur, null);
+    // The land before this one, going as this one comes (YEAR_VIEW).
+    const was = !isRelief && this._morph && this._morph.flat;
+    if (was && this._morph.m < 1) {
+      const _ga = _dc.globalAlpha;
+      _dc.globalAlpha = 1 - this._morph.m;
+      R.image(was.img, -sx, -sy, was.w, was.h);
+      // (The new land is the larger: past the old one's edges, its last cells carry on.)
+      const gx = this.worldW - was.w, gy = this.worldH - was.h, iw = was.img.width, ih = was.img.height;
+      if (gx > 0) R.image(was.img, was.w - sx, -sy, gx, was.h, iw - 1, 0, 1, ih);
+      if (gy > 0) R.image(was.img, -sx, was.h - sy, was.w, gy, 0, ih - 1, iw, 1);
+      if (gx > 0 && gy > 0) R.image(was.img, was.w - sx, was.h - sy, gx, gy, iw - 1, ih - 1, 1, 1);
+      _dc.globalAlpha = _ga;
+    }
     if (tp >= 0.01) {
       const nxt = set[this.seasonManager.nextKey];
       if (nxt) blit(nxt, tp * 255);

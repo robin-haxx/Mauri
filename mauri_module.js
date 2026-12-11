@@ -1910,6 +1910,7 @@ class ModuleDirector {
           family: this._living().map(m => ({ role: m.lifeScript.role, female: m.isFemale })),
           mauri: g.mauri ? g.mauri.mauri : null
         };
+        YEAR_VIEW.leavePlants(g);   // (they stay standing as the view leaves them)
         g.simulation.unloadAreaEntities();
         const [col, row] = this.cfg.nextArea;
         t.panToArea(col, row);

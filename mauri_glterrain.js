@@ -6,6 +6,7 @@
 //   • real normal-based hillshading from the heightmap (sun + ambient + distance haze).
 //   • continuous N–S scroll: the mesh re-projects from the world heightmap every frame,
 //     so a year pan just moves the camera window (the old per-row bake had to crossfade).
+//   • one land can ease into the next (an endless run's new land every four years): see morph.
 //   • same plan-oblique projection as Projection.groundY, so terrain and cast line up.
 // No depth buffer: the height-field is drawn far→near (painter's algorithm); sprites draw
 // after, on top. Only runs when Terrain-GL and GLBatch are active and relief is on.
@@ -14,10 +15,11 @@ const GLTerrain = {
   requested: false,     // ?terrain=gl on the URL
   enabled: false,       // requested AND GLBatch has a live context
   _prog: null,
-  _buffers: null,       // { pos, nrm, colCur, colNext, idx, count }
-  _dims: null,          // { cols, rows, worldW, worldH, key }  (rebuild trigger)
-  _buildSerial: 0,      // last build id stamped on a terrain (see build's key)
-  _colKeyCur: null, _colKeyNext: null,
+  _mesh: null,          // the land on screen (see _meshSteps): its GL buffers, size, rows and blocks
+  _ready: null,         // ...and the next one, made ahead of time (prepareSteps)
+  _buffers: null,       // _mesh.buffers: { pos, nrm, idx, colByKey (per season), old… (see morph) }
+  _dims: null,          // _mesh.dims: { cols, rows, worldW, worldH, key }  (rebuild trigger)
+  _buildSerial: 0,      // last build id stamped on a terrain (see _keyOf)
   _loc: {},
 
   // ---- visibility culling ------------------------------------------------------
@@ -27,9 +29,6 @@ const GLTerrain = {
   // frame (see _drawVisible). Set cull = false to draw the whole mesh (for comparisons).
   BLOCK_COLS: 64,
   cull: true,
-  _blocks: null,        // [{ first, perRow }] per column block, in index-buffer order
-  _blockEMin: null, _blockEMax: null,   // per block × ext row: lowest / highest vertex elevation
-  _rowWorldY: null,     // per ext row: its world y (the vertex shader's aWorld.y)
 
   // ---- terrain-resolution cap (offscreen) ------------------------------------
   // A smooth shaded height-field gains far less from supersampling than pixel-art
@@ -75,18 +74,22 @@ const GLTerrain = {
   _buildProgram(gl) {
     const vs =
       'attribute vec4 aWorld;attribute vec3 aNormal;attribute vec3 aColCur;attribute vec3 aColNext;' +
+      // The land this one is easing in over (uMorph 0 → 1): its height, whether it was water, and
+      // when that changes; its slope and colour. Switched off (uMorph 1) the rest of the time.
+      'attribute vec3 aOld;attribute vec3 aOldN;attribute vec3 aOldCol;uniform float uMorph,uBASE;' +
       'uniform float uK,uLIFT,uScrollX,uScrollY,uViewX,uViewY,uViewZoom,uSS,uW,uH,uSeasonBlend,uWorldH;' +
       'varying vec3 vN;varying vec3 vCol;varying float vHaze;varying float vWater;varying vec2 vWorld;varying vec2 vPaint;varying float vElev;varying float vDown;' +
       'void main(){' +
       '  float lx=aWorld.x-uScrollX; float ly=aWorld.y-uScrollY;' +
-      '  float paintX=lx; float paintY=ly*uK - aWorld.z*uLIFT + uLIFT;' +   // Projection.groundY, relief on
+      '  float elev=mix(aOld.x,aWorld.z,uMorph);' +
+      '  float paintX=lx; float paintY=ly*uK - elev*uLIFT + uBASE;' +   // Projection.groundY, relief on
       '  float sx=uSS*(uViewX+paintX*uViewZoom);' +
       '  float sy=uSS*(uViewY+paintY*uViewZoom);' +
       '  gl_Position=vec4(sx/uW*2.0-1.0, 1.0 - sy/uH*2.0, 0.0, 1.0);' +
-      '  vN=aNormal; vCol=mix(aColCur,aColNext,uSeasonBlend);' +
+      '  vN=mix(aOldN,aNormal,uMorph); vCol=mix(aOldCol,mix(aColCur,aColNext,uSeasonBlend),uMorph);' +
       '  vHaze=clamp(1.0 - aWorld.y/uWorldH, 0.0, 1.0);' +               // far (small worldY) → 1
       '  vDown=clamp(0.5 - 0.5*gl_Position.y, 0.0, 1.0);' +             // SCREEN Y: 0 at top (far), 1 at bottom (near)
-      '  vWater=aWorld.w; vWorld=aWorld.xy; vPaint=vec2(paintX,paintY); vElev=aWorld.z;' +
+      '  vWater=uMorph<aOld.z ? aOld.y : aWorld.w; vWorld=aWorld.xy; vPaint=vec2(paintX,paintY); vElev=elev;' +
       '}';
     // Lighting: two-tone daylight; a warm sun key + a cool sky fill for the ambient.
     // Water (vWater=1) rides the same light with a ripple normal. Then, in order:
@@ -165,7 +168,7 @@ const GLTerrain = {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
     this._prog = p;
     this._progWaterSteps = this.waterSteps;
-    const U = ['uK','uLIFT','uScrollX','uScrollY','uViewX','uViewY','uViewZoom','uSS','uW','uH',
+    const U = ['uK','uLIFT','uBASE','uMorph','uScrollX','uScrollY','uViewX','uViewY','uViewZoom','uSS','uW','uH',
                'uSeasonBlend','uWorldH','uSun','uAmbient','uFrost','uFrostCol','uHazeCol','uHazeAmt',
                'uTime','uWaterCol','uSunCol','uSkyCol','uCold','uColdTint','uSnowLine','uSnowCol',
                'uAlpha','uWaterOnly'];
@@ -175,152 +178,167 @@ const GLTerrain = {
     this._aNormal = gl.getAttribLocation(p, 'aNormal');
     this._aColCur = gl.getAttribLocation(p, 'aColCur');
     this._aColNext = gl.getAttribLocation(p, 'aColNext');
+    this._aOld = gl.getAttribLocation(p, 'aOld');
+    this._aOldN = gl.getAttribLocation(p, 'aOldN');
+    this._aOldCol = gl.getAttribLocation(p, 'aOldCol');
   },
 
   // ---- geometry (static; rebuilt only when the terrain grid changes) -----------
+  // The name of this land's mesh. Keyed on the terrain OBJECT too (a build id stamped on it),
+  // not just its size and seed: every level load makes a new TerrainGenerator, and a journey
+  // tile carried on from the one before keeps the same seed and size but fits the heights to
+  // its own area (and plans its own tarns), so a key of size + seed alone kept the last tile's
+  // mesh: its heights and its sea, drawn as water over the new tile's lowland (the "sea bug").
+  _keyOf(terrain) {
+    if (!terrain._glBuildId) terrain._glBuildId = ++this._buildSerial;
+    return terrain.renderCols + 'x' + terrain.renderRows + '@' + terrain.worldW + 'x' + terrain.worldH + '#' +
+      (terrain.glacialAdvance || 0) + ':' + (terrain.seed || 0) + '/' + this._meshStride(terrain) + '~' + terrain._glBuildId;
+  },
+
+  // Make the mesh for this land, if it isn't the one in hand already: the one prepared for it
+  // ahead of time (prepareSteps), or a new one, all in one go.
   build(terrain) {
     if (!this.available() || !terrain || !terrain.renderHeightMap) return false;
+    const key = this._keyOf(terrain);
+    if (this._mesh && this._mesh.dims.key === key) return true;   // already built for this land
+    let mesh = this._ready && this._ready.dims.key === key ? this._ready : null;
+    if (!mesh) {
+      const out = {};
+      for (const _ of this._meshSteps(terrain, null, out)) { /* straight through */ }
+      mesh = out.mesh;
+    }
+    if (!mesh) return false;
+    this._free(this._mesh);   // (or the per-season colour buffers leak a full set each time)
+    if (this._ready && this._ready !== mesh) this._free(this._ready);
+    this._ready = null;
+    this._mesh = mesh;
+    this._buffers = mesh.buffers; this._dims = mesh.dims;
+    return true;
+  },
+
+  // The mesh for a land that isn't on screen yet, a little at a time (a generator that stops
+  // every few rows): the next build() for that land takes it up at once. `from`, the land on
+  // screen now, adds what the new mesh needs to ease in over it (see `morph`). LAND_PREP runs this.
+  *prepareSteps(terrain, from, season) {
+    const out = {};
+    this.dropReady();
+    yield* this._meshSteps(terrain, from ? { terrain: from, season } : null, out);
+    this._ready = out.mesh || null;
+  },
+  dropReady() { this._free(this._ready); this._ready = null; },
+
+  _free(mesh) {
+    if (!mesh || !GLBatch.gl) return;
+    const gl = GLBatch.gl, b = mesh.buffers;
+    [b.pos, b.nrm, b.idx, b.old, b.oldNrm, b.oldCol].forEach(x => x && gl.deleteBuffer(x));
+    for (const k in b.colByKey) gl.deleteBuffer(b.colByKey[k]);
+  },
+
+  // Whether the mesh for this land is one that can ease in over the land before it.
+  easesIn(terrain) {
+    const key = this.available() && terrain.renderHeightMap ? this._keyOf(terrain) : null;
+    return !!key && [this._ready, this._mesh].some(m => m && m.dims.key === key && m.buffers.old);
+  },
+
+  // How far the land on screen has turned into the new one, 0..1 (YEAR_VIEW). Only a mesh
+  // prepared `from` another land can show less than 1; once it is there the old land is let go.
+  morph: 1,
+  setMorph(m) {
+    this.morph = m;
+    const b = this._mesh && this._mesh.buffers;
+    if (m < 1 || !b || !b.old) return;
     const gl = GLBatch.gl;
+    for (const k of ['old', 'oldNrm', 'oldCol']) { gl.deleteBuffer(b[k]); b[k] = null; }
+  },
+
+  // The mesh's build. Stops after each row of each pass.
+  *_meshSteps(terrain, from, out) {
+    const gl = GLBatch.gl, key = this._keyOf(terrain);
     const cols = terrain.renderCols, rows = terrain.renderRows;
     const worldW = terrain.worldW, worldH = terrain.worldH;
-    const H = terrain.renderHeightMap;
     const stride = this._meshStride(terrain);
-    // Keyed on the terrain OBJECT too (a build id stamped on it), not just its size and seed:
-    // every level load makes a new TerrainGenerator, and a journey tile carried on from the one
-    // before keeps the same seed and size but fits the heights to its own area (and plans its
-    // own tarns), so a key of size + seed alone kept the last tile's mesh: its heights and its
-    // sea, drawn as water over the new tile's lowland (the "sea bug").
-    if (!terrain._glBuildId) terrain._glBuildId = ++this._buildSerial;
-    const key = cols + 'x' + rows + '@' + worldW + 'x' + worldH + '#' + (terrain.glacialAdvance || 0) +
-                ':' + (terrain.seed || 0) + '/' + stride + '~' + terrain._glBuildId;
-    if (this._dims && this._dims.key === key && this._buffers) return true;   // already built for this land
-
     this._ensureProgram(gl);
 
     // FAR/NEAR over-scan skirt; real receding terrain past the world's edges, so the tilted
     // plane fills the frame. Sample fresh terrain for a band of rows above (worldY<0) and
-    // below (worldY>worldH) the world, sized off the visible window depth.
-    const _cfg = (typeof CONFIG !== 'undefined') ? CONFIG : {};
-    const overFar = Math.max(0, _cfg.view3DOverscan != null ? _cfg.view3DOverscan : 0.45);
-    const overNear = Math.max(0, _cfg.view3DOverscanNear != null ? _cfg.view3DOverscanNear : 0.28);
+    // below (worldY>worldH) the world, as deep as the steepest view can show.
     // (A larger land's areas are a set size, not a window: the window depth is the view's.)
     const winWorldH = (terrain.hasWorldGrid && terrain._landCfg) ? terrain.viewH
       : (terrain.hasWorldGrid && terrain.worldGridRows) ? worldH / terrain.worldGridRows : worldH;
-    const marginFar = overFar * winWorldH, marginNear = overNear * winWorldH;
+    const margin = Projection.OVERSCAN * winWorldH;
     const dyMesh = worldH / Math.max(1, rows - 1);        // world units between world mesh rows
     // Skirt rows at the world's row pitch, coarsened by SKIRT_STEP (invisible in the hazed
     // distance, keeps the added mesh modest). Full column width, so no side seam.
     const SKIRT_STEP = 2;
-    const farRows  = marginFar  > 0 ? Math.max(1, Math.round(marginFar  / (dyMesh * SKIRT_STEP))) : 0;
-    const nearRows = marginNear > 0 ? Math.max(1, Math.round(marginNear / (dyMesh * SKIRT_STEP))) : 0;
-    const extRows = farRows + rows + nearRows;
-
-    // Build an extended source (world rows verbatim + sampled skirt rows) at render
-    // resolution. Per-season vertex colours come from terrain._computeSeasonCellColors, the
-    // same logic the 2D relief uses.
-    const B = terrain.renderBiomeIndexMap;
-    const base = terrain._baseCellColors;
-    const extHeight = new Float32Array(cols * extRows);
-    const extBiome  = new Uint8Array(cols * extRows);
-    const extBase   = new Uint8Array(cols * extRows * 4);
-    const worldYs   = new Float32Array(extRows);
-    const _tc = terrain.config || {};
-    const showContours = _tc.showContours;
-    const contourInterval = _tc.contourInterval || 1;
-    const contourWidth = (_tc.contourWidth != null) ? _tc.contourWidth : 0.008;
-    // Skirt rows sample the noise only every `kx` render columns (the gameplay grid's pitch: at
-    // the default 2× detail the world rows are themselves interpolated from that grid) and
-    // interpolate between. The noise is the slowest part of the build, so this halves it.
-    const kx = this.skirtStep || Math.max(1, Math.round(terrain.detail || 1));
-    const skirtElev = new Float32Array(cols);
-    const rgb = [0, 0, 0];
-
+    const skirt = Math.max(1, Math.round(margin / (dyMesh * SKIRT_STEP)));
+    const extRows = skirt + rows + skirt;
+    // ext-row → world render-row (may be <0 far or >=rows near) and its world Y.
+    const worldYs = new Float32Array(extRows);
     for (let er = 0; er < extRows; er++) {
-      // ext-row → world render-row (may be <0 far or >=rows near) and its world Y.
-      let worldRow, worldY;
-      if (er < farRows) {                 // far skirt: -marginFar (farthest) → toward 0
-        worldRow = -1;
-        worldY = -marginFar * (farRows - er) / farRows;
-      } else if (er >= farRows + rows) {  // near skirt: worldH → worldH+marginNear
-        worldRow = rows;
-        worldY = worldH + marginNear * (er - farRows - rows + 1) / nearRows;
-      } else {                            // in-world row (copied verbatim)
-        worldRow = er - farRows;
-        worldY = (worldRow / Math.max(1, rows - 1)) * worldH;
-      }
-      worldYs[er] = worldY;
-      const dst = er * cols;
-      if (worldRow >= 0 && worldRow < rows) {
-        const srcRow = worldRow * cols;
-        for (let c = 0; c < cols; c++) {
-          extHeight[dst + c] = H[srcRow + c];
-          extBiome[dst + c] = B ? B[srcRow + c] : 0;
-          const s4 = (srcRow + c) * 4, d4 = (dst + c) * 4;
-          extBase[d4] = base[s4]; extBase[d4 + 1] = base[s4 + 1];
-          extBase[d4 + 2] = base[s4 + 2]; extBase[d4 + 3] = base[s4 + 3];
-        }
-      } else {
-        // Fresh samples past the edge, every kx columns (and the last), then interpolated.
-        const lastC = cols - 1, spanC = Math.max(1, lastC);
-        for (let c = 0; c < cols; c += kx) skirtElev[c] = terrain.getElevation((c / spanC) * worldW, worldY);
-        if (lastC % kx) skirtElev[lastC] = terrain.getElevation((lastC / spanC) * worldW, worldY);
-        for (let c = 0; c < cols; c++) {
-          let elev = skirtElev[c];
-          const r = c % kx;
-          if (r && c !== lastC) {
-            const c0 = c - r, c1 = Math.min(lastC, c0 + kx);
-            elev = skirtElev[c0] + (skirtElev[c1] - skirtElev[c0]) * ((c - c0) / (c1 - c0));
-          }
-          const biome = terrain.getBiomeFromElevation(elev);
-          this._groundColor(terrain, elev, biome, rgb);
-          const d4 = (dst + c) * 4;
-          extHeight[dst + c] = elev;
-          extBiome[dst + c] = terrain.biomeIndexByKey[biome.key];
-          extBase[d4] = rgb[0]; extBase[d4 + 1] = rgb[1]; extBase[d4 + 2] = rgb[2];
-          let isC = 0;
-          if (showContours) { const m = elev % contourInterval; isC = (m < contourWidth || m > contourInterval - contourWidth) ? 1 : 0; }
-          extBase[d4 + 3] = isC;
-        }
-      }
+      worldYs[er] = er < skirt ? -margin * (skirt - er) / skirt
+        : er >= skirt + rows ? worldH + margin * (er - skirt - rows + 1) / skirt
+          : ((er - skirt) / Math.max(1, rows - 1)) * worldH;
     }
-    this._extSrc = { cols, rows: extRows, heightMap: extHeight, biomeMap: extBiome, baseColors: extBase };
+    const geom = { cols, rows, skirt, extRows, worldYs, worldW, worldH };
+
+    // The extended source (world rows verbatim + sampled skirt rows) at render resolution.
+    const src = {};
+    yield* this._sourceSteps(terrain, geom, null, src);
+    // ...and, to ease in over the land on screen, that land's ground at the same points.
+    const old = from ? {} : null;
+    if (from) yield* this._sourceSteps(from.terrain, geom, from.terrain, old);
 
     // Mesh vertices: every render cell, or (decimated) every `stride` cells. The world's first
     // and last rows and columns are always kept, so the mesh still spans exactly the same land.
     const colIdx = this._strideIndices(0, cols - 1, stride);
     const rowIdx = this._concatIndices(
-      farRows ? this._strideIndices(0, farRows - 1, stride) : [],
-      this._strideIndices(farRows, farRows + rows - 1, stride),
-      nearRows ? this._strideIndices(farRows + rows, extRows - 1, stride) : []);
+      this._strideIndices(0, skirt - 1, stride),
+      this._strideIndices(skirt, skirt + rows - 1, stride),
+      this._strideIndices(skirt + rows, extRows - 1, stride));
     const mCols = colIdx.length, mRows = rowIdx.length;
-    this._extRows = mRows;
 
     const n = mCols * mRows;
     const pos = new Float32Array(n * 4);   // x, y, elev, waterFlag
-    const nrm = new Float32Array(n * 3);
+    const nrm = new Int16Array(n * 4);     // (normalised; the 4th is padding)
+    const oldE = old ? new Uint16Array(n * 4) : null, oldN = old ? new Int16Array(n * 4) : null;
     // Sea cells (biome index 0 / _waterBiome) get the animated water path in the shader.
     const waterIdx = (terrain._waterBiome && terrain.biomeIndexByKey)
       ? terrain.biomeIndexByKey[terrain._waterBiome.key] : -1;
+    const sea = terrain._waterBiome ? terrain._waterBiome.maxElevation : 0;
     // Hillshade contrast: heights are 0..1; scale their gradient up so slopes read. A
     // decimated mesh takes its gradient across `stride`× the distance, so scale that back.
+    // Central differences between neighbouring mesh vertices (continuous across the skirt).
     const SLOPE = 6.5 / stride;
-    for (let r = 0; r < mRows; r++) {
-      const er = rowIdx[r], row = er * cols;
+    const normals = (H, r, row, into) => {
       const rowU = rowIdx[r > 0 ? r - 1 : 0] * cols, rowD = rowIdx[r < mRows - 1 ? r + 1 : mRows - 1] * cols;
       for (let c = 0; c < mCols; c++) {
-        const ec = colIdx[c];
-        const i = r * mCols + c, o = i * 4, o3 = i * 3, ei = row + ec;
+        const ec = colIdx[c], o = (r * mCols + c) * 4;
+        const hl = H[row + colIdx[c > 0 ? c - 1 : 0]], hr = H[row + colIdx[c < mCols - 1 ? c + 1 : mCols - 1]];
+        const nx = -(hr - hl) * SLOPE, ny = -(H[rowD + ec] - H[rowU + ec]) * SLOPE;
+        const inv = 32767 / Math.sqrt(nx * nx + ny * ny + 1);
+        into[o] = nx * inv; into[o + 1] = ny * inv; into[o + 2] = inv;
+      }
+    };
+    for (let r = 0; r < mRows; r++) {
+      const er = rowIdx[r], row = er * cols;
+      for (let c = 0; c < mCols; c++) {
+        const ec = colIdx[c], o = (r * mCols + c) * 4, ei = row + ec;
         pos[o] = (ec / Math.max(1, cols - 1)) * worldW;
         pos[o + 1] = worldYs[er];
-        pos[o + 2] = extHeight[ei];                          // elevation 0..1
-        pos[o + 3] = (extBiome[ei] === waterIdx) ? 1 : 0;    // water flag
-        // central-difference normal between neighbouring mesh vertices (continuous across the skirt)
-        const hl = extHeight[row + colIdx[c > 0 ? c - 1 : 0]], hr = extHeight[row + colIdx[c < mCols - 1 ? c + 1 : mCols - 1]];
-        const hu = extHeight[rowU + ec], hd = extHeight[rowD + ec];
-        const nx = -(hr - hl) * SLOPE, ny = -(hd - hu) * SLOPE;
-        const inv = 1 / Math.sqrt(nx * nx + ny * ny + 1);
-        nrm[o3] = nx * inv; nrm[o3 + 1] = ny * inv; nrm[o3 + 2] = inv;
+        pos[o + 2] = src.heightMap[ei];                          // elevation 0..1
+        pos[o + 3] = (src.biomeMap[ei] === waterIdx) ? 1 : 0;    // water flag
+        if (!old) continue;
+        // The old ground here, and when along the way (0..1) a point that was water and now
+        // isn't, or the other way round, turns: as the rising or sinking ground passes sea level,
+        // so a shore creeps. (A lake among the hills goes in patches.)
+        const e0 = old.heightMap[ei], e1 = pos[o + 2], w0 = old.biomeMap[ei] === waterIdx ? 1 : 0;
+        let when = 0.5 + 0.22 * Math.sin(pos[o] * 0.11) + 0.22 * Math.sin(pos[o + 1] * 0.13 + 1);
+        if ((e0 < sea) !== (e1 < sea)) when = (sea - e0) / (e1 - e0);
+        oldE[o] = e0 * 65535; oldE[o + 1] = w0 * 65535; oldE[o + 2] = Math.max(0.02, Math.min(0.98, when)) * 65535;
       }
+      normals(src.heightMap, r, row, nrm);
+      if (old) normals(old.heightMap, r, row, oldN);
+      yield;
     }
     // Indices: one quad per cell over the mesh rows, in COLUMN BLOCKS of BLOCK_COLS quads,
     // each block holding its rows FAR→NEAR (row ascending) for painter's occlusion, so draw() can
@@ -331,20 +349,20 @@ const GLTerrain = {
     const qCols = mCols - 1, qRows = mRows - 1;
     const quads = qCols * qRows;
     const idx = (n > 65535) ? new Uint32Array(quads * 6) : new Uint16Array(quads * 6);
-    this._idxType = (n > 65535) ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
-    this._idxBytes = (n > 65535) ? 4 : 2;
+    const idxType = (n > 65535) ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
     // 32-bit indices are core in WebGL2; only WebGL1 needs OES_element_index_uint.
     const uintOK = (typeof GLBatch !== 'undefined' && GLBatch._gl2) || gl.getExtension('OES_element_index_uint');
-    if (this._idxType === gl.UNSIGNED_INT && !uintOK) {
+    if (idxType === gl.UNSIGNED_INT && !uintOK) {
       // No 32-bit indices available; fall back so we never draw garbage.
       console.warn('[glterrain] mesh too large for 16-bit indices and no uint index ext; disabling');
-      this.enabled = false; return false;
+      this.enabled = false; return;
     }
     const BLOCK = this.BLOCK_COLS;
     const nBlocks = Math.ceil(qCols / BLOCK);
     const blocks = [];
-    // Per block and mesh row, the lowest and highest elevation among the block's vertices:
-    // bounds each quad row's on-screen extent under the relief lift (see _drawVisible).
+    // Per block and mesh row, the lowest and highest elevation among the block's vertices (on
+    // the old ground too, while there is one): bounds each quad row's on-screen extent under the
+    // relief lift (see _drawVisible).
     const eMin = new Float32Array(nBlocks * mRows), eMax = new Float32Array(nBlocks * mRows);
     let k = 0;
     for (let bi = 0; bi < nBlocks; bi++) {
@@ -364,56 +382,154 @@ const GLTerrain = {
           const h = pos[(row + c) * 4 + 2];
           if (h < lo) lo = h;
           if (h > hi) hi = h;
+          if (oldE) { const g = oldE[(row + c) * 4] / 65535; if (g < lo) lo = g; if (g > hi) hi = g; }
         }
         eMin[bi * mRows + r] = lo; eMax[bi * mRows + r] = hi;
       }
+      yield;
     }
-    this._blocks = blocks;
-    this._blockEMin = eMin; this._blockEMax = eMax;
     const rowWorldY = new Float32Array(mRows);
     for (let r = 0; r < mRows; r++) rowWorldY[r] = worldYs[rowIdx[r]];
-    this._rowWorldY = rowWorldY;
-    this._meshCols = mCols; this._meshWorldW = worldW;
-    // Each mesh column's world x (for picking out a tarn's quads; see _tarnBuffer).
-    this._meshColX = Float32Array.from(colIdx, (ec) => (ec / Math.max(1, cols - 1)) * worldW);
-    // World width of one mesh column (the last may be narrower when decimating; the cull's
-    // ±1-column margin covers it).
-    this._meshColW = worldW * stride / Math.max(1, cols - 1);
 
-    const mk = (data, drawType) => { const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-      gl.bufferData(gl.ARRAY_BUFFER, data, drawType || gl.STATIC_DRAW); return buf; };
-    const posB = mk(pos), nrmB = mk(nrm);
-    const idxB = gl.createBuffer();
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxB);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
-
-    // Free the previous land's GL buffers (runs only on an actual rebuild) so the per-season
-    // colour buffers don't leak a full set each year.
-    if (this._buffers) { const ob = this._buffers;
-      [ob.pos, ob.nrm, ob.idx].forEach(x => x && gl.deleteBuffer(x));
-      if (ob.colByKey) for (const kk in ob.colByKey) gl.deleteBuffer(ob.colByKey[kk]);
-    }
-
-    this._buffers = { pos: posB, nrm: nrmB, idx: idxB, count: k, colByKey: {} };
-    this._dims = { cols, rows, worldW, worldH, key };
+    const buffers = { pos: null, nrm: null, idx: null, old: null, oldNrm: null, oldCol: null, count: k, colByKey: {} };
+    const mesh = { buffers, dims: { cols, rows, worldW, worldH, key }, idxType, idxBytes: (n > 65535) ? 4 : 2,
+      extRows: mRows, blocks, eMin, eMax, rowWorldY, cols: mCols, worldW,
+      // Each mesh column's world x (for picking out a tarn's quads; see _tarnBuffer).
+      colX: Float32Array.from(colIdx, (ec) => (ec / Math.max(1, cols - 1)) * worldW),
+      // World width of one mesh column (the last may be narrower when decimating; the cull's
+      // ±1-column margin covers it).
+      colW: worldW * stride / Math.max(1, cols - 1) };
+    // Up to the card in pieces, so a big buffer doesn't hold a frame up.
+    const PIECE = 2 << 20, self = this;
+    const upload = function* (name, target, data) {
+      const buf = gl.createBuffer();
+      gl.bindBuffer(target, buf);
+      gl.bufferData(target, data.byteLength, gl.STATIC_DRAW);
+      const step = PIECE / data.BYTES_PER_ELEMENT;
+      for (let i = 0; i < data.length; i += step) {
+        gl.bindBuffer(target, buf);   // (the frame between may have bound others)
+        gl.bufferSubData(target, i * data.BYTES_PER_ELEMENT, data.subarray(i, i + step));
+        yield;
+      }
+      return buf;
+    };
+    buffers.pos = yield* upload('pos', gl.ARRAY_BUFFER, pos);
+    buffers.nrm = yield* upload('nrm', gl.ARRAY_BUFFER, nrm);
+    buffers.idx = yield* upload('idx', gl.ELEMENT_ARRAY_BUFFER, idx);
 
     // Per-season vertex colours: compute each season once and upload it to its own static GPU
     // buffer, so a season change is just a buffer bind in draw() (no re-upload). Computed at
-    // render resolution; a decimated mesh takes a weighted average, so thin contour lines
-    // fade a little instead of breaking up.
-    this._seasonColorCache = null;
-    for (const _k of ['summer', 'autumn', 'winter', 'spring']) {
-      try {
-        let c3 = this._seasonColors(terrain, _k);
-        if (stride > 1) c3 = this._downsampleColors(c3, cols, extRows, colIdx, rowIdx, stride);
-        const cb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, cb);
-        gl.bufferData(gl.ARRAY_BUFFER, c3, gl.STATIC_DRAW);
-        this._buffers.colByKey[_k] = cb;
-      } catch (_) {}
+    // render resolution by the same _computeSeasonCellColors the 2D relief uses; a decimated
+    // mesh takes a weighted average, so thin contour lines fade a little instead of breaking up.
+    const colours = function* (land, source, season) {
+      const full = new Uint8Array(cols * extRows * 3);
+      for (let r = 0; r < extRows; r += 8) {
+        land._computeSeasonCellColors(season, source, { r0: r, r1: Math.min(extRows, r + 8), out: full });
+        yield;
+      }
+      const rgba = new Uint8Array(n * 4);
+      if (stride > 1) yield* self._downsampleSteps(full, cols, extRows, colIdx, rowIdx, stride, rgba);
+      else for (let i = 0, j = 0; i < full.length; i += 3, j += 4) { rgba[j] = full[i]; rgba[j + 1] = full[i + 1]; rgba[j + 2] = full[i + 2]; }
+      return yield* upload('col', gl.ARRAY_BUFFER, rgba);
+    };
+    for (const s of ['summer', 'autumn', 'winter', 'spring']) buffers.colByKey[s] = yield* colours(terrain, src, s);
+    if (old) {
+      buffers.old = yield* upload('old', gl.ARRAY_BUFFER, oldE);
+      buffers.oldNrm = yield* upload('oldNrm', gl.ARRAY_BUFFER, oldN);
+      buffers.oldCol = yield* colours(from.terrain, old, from.season || 'summer');
     }
-    this._seasonColorCache = null;   // GPU holds the colours now; free the JS Float32 copies
-    this._extSrc = null;             // ...and the extended source they were computed from
-    return true;
+    out.mesh = mesh;
+  },
+
+  // The ground under the mesh: { cols, rows, heightMap, biomeMap, baseColors } for `terrain` at
+  // the points of `geom`, into `out`. Normally its own (the world's rows copied, the skirts
+  // sampled); with `land`, another land's ground at those points (the one on screen, for the
+  // new land to ease in over: the two share their noise, so a place in one is the same place in
+  // the other, higher or lower).
+  *_sourceSteps(terrain, geom, land, out) {
+    const { cols, rows, skirt, extRows, worldYs, worldW, worldH } = geom;
+    const heightMap = out.heightMap = new Float32Array(cols * extRows);
+    const biomeMap = out.biomeMap = new Uint8Array(cols * extRows);
+    const baseColors = out.baseColors = new Uint8Array(cols * extRows * 4);
+    out.cols = cols; out.rows = extRows;
+    const H = terrain.renderHeightMap, B = terrain.renderBiomeIndexMap, base = terrain._baseCellColors;
+    const tc = terrain.config || {};
+    const interval = tc.contourInterval || 1, width = (tc.contourWidth != null) ? tc.contourWidth : 0.008;
+    // Skirt rows sample the noise only every `kx` render columns (the gameplay grid's pitch: at
+    // the default 2× detail the world rows are themselves interpolated from that grid) and
+    // interpolate between. The noise is the slowest part of the build, so this halves it.
+    const kx = this.skirtStep || Math.max(1, Math.round(terrain.detail || 1));
+    const lastC = cols - 1, spanC = Math.max(1, lastC);
+    const some = new Float32Array(cols), rgb = [0, 0, 0];
+    const edge = terrain.drawnEdgeDepth ? terrain.drawnEdgeDepth() : 0;
+    const beach = terrain.biomeList[1], waterMax = terrain._waterBiome ? terrain._waterBiome.maxElevation : 0;
+
+    // Heights: each row as it lies, from the noise (`sampled`) or from the maps in hand.
+    const sampled = new Uint8Array(extRows);
+    for (let er = 0; er < extRows; er++) {
+      const y = worldYs[er], dst = er * cols, wr = er - skirt;
+      const inside = y >= edge && y <= terrain.worldH - edge;   // (on this land, clear of its drawn-smooth edges)
+      const reach = !land ? cols : inside ? Math.min(cols, Math.floor(terrain.worldW / worldW * spanC) + 1) : 0;
+      if (inside && !land) {
+        heightMap.set(H.subarray(wr * cols, wr * cols + cols), dst);
+        biomeMap.set(B.subarray(wr * cols, wr * cols + cols), dst);
+        baseColors.set(base.subarray(wr * cols * 4, (wr + 1) * cols * 4), dst * 4);
+        yield;
+        continue;
+      }
+      sampled[er] = 1;
+      if (inside) this._readRow(terrain, y, worldW, spanC, reach, heightMap, dst);
+      const from = inside ? Math.floor(reach / kx) * kx : 0;
+      if (from < cols) {
+        const at = (c) => { const x = (c / spanC) * worldW; return terrain.drawnElevation ? terrain.drawnElevation(x, y) : terrain.getElevation(x, y); };
+        for (let c = from; c < cols; c += kx) some[c] = at(c);
+        if (lastC % kx) some[lastC] = at(lastC);
+        for (let c = Math.max(from, inside ? reach : 0); c < cols; c++) {
+          const r = c % kx;
+          if (!r || c === lastC) { heightMap[dst + c] = some[c]; continue; }
+          const c0 = c - r, c1 = Math.min(lastC, c0 + kx);
+          heightMap[dst + c] = some[c0] + (some[c1] - some[c0]) * ((c - c0) / (c1 - c0));
+        }
+      }
+      yield;
+    }
+    // What grows on the sampled rows, and its colour: as TerrainGenerator works it out, a strip of
+    // beach with no water by it being ordinary ground, and a tarn's water being water.
+    const features = terrain.features && terrain.features.length ? terrain : null;
+    for (let er = 0; er < extRows; er++) {
+      if (!sampled[er]) continue;
+      const dst = er * cols, up = Math.max(0, er - kx) * cols, down = Math.min(extRows - 1, er + kx) * cols;
+      for (let c = 0; c < cols; c++) {
+        const elev = heightMap[dst + c];
+        let biome = terrain.getBiomeFromElevation(elev);
+        if (biome === beach && terrain._waterBiome) {
+          const l = Math.max(0, c - kx), r = Math.min(lastC, c + kx);
+          if (!(heightMap[dst + l] < waterMax || heightMap[dst + r] < waterMax || heightMap[up + l] < waterMax ||
+                heightMap[up + c] < waterMax || heightMap[up + r] < waterMax || heightMap[down + l] < waterMax ||
+                heightMap[down + c] < waterMax || heightMap[down + r] < waterMax)) biome = terrain._fallbackBiome;
+        }
+        if (features && features._inFeatureWater((c / spanC) * worldW, worldYs[er])) biome = terrain._waterBiome || biome;
+        this._groundColor(terrain, elev, biome, rgb);
+        const d4 = (dst + c) * 4;
+        biomeMap[dst + c] = terrain.biomeIndexByKey[biome.key];
+        baseColors[d4] = rgb[0]; baseColors[d4 + 1] = rgb[1]; baseColors[d4 + 2] = rgb[2];
+        if (tc.showContours) { const m = elev % interval; baseColors[d4 + 3] = (m < width || m > interval - width) ? 1 : 0; }
+      }
+      yield;
+    }
+  },
+
+  // One row of a land's own height map (at world y, columns spread over `worldW`), where its
+  // mesh draws those heights.
+  _readRow(land, y, worldW, spanC, reach, into, dst) {
+    const H = land.renderHeightMap, lc = land.renderCols, lr = land.renderRows;
+    const v = Math.max(0, Math.min(lr - 1, y / land.worldH * (lr - 1))), r0 = v | 0, r1 = Math.min(lr - 1, r0 + 1), fy = v - r0;
+    for (let c = 0; c < reach; c++) {
+      const u = Math.max(0, Math.min(lc - 1, (c / spanC) * worldW / land.worldW * (lc - 1))), c0 = u | 0, c1 = Math.min(lc - 1, c0 + 1), fx = u - c0;
+      const top = H[r0 * lc + c0] + (H[r0 * lc + c1] - H[r0 * lc + c0]) * fx;
+      const bot = H[r1 * lc + c0] + (H[r1 * lc + c1] - H[r1 * lc + c0]) * fx;
+      into[dst + c] = top + (bot - top) * fy;
+    }
   },
 
   // [first, first+step, …] up to and always including `last` (inclusive range).
@@ -463,9 +579,8 @@ const GLTerrain = {
 
   // Average render-resolution vertex colours (cols × extRows × 3) down to the decimated
   // mesh: each kept vertex takes the tent-weighted average of the cells within `stride` of it.
-  _downsampleColors(full, cols, extRows, colIdx, rowIdx, stride) {
+  *_downsampleSteps(full, cols, extRows, colIdx, rowIdx, stride, out) {
     const mCols = colIdx.length, mRows = rowIdx.length;
-    const out = new Float32Array(mCols * mRows * 3);
     const R = stride - 1;
     for (let r = 0; r < mRows; r++) {
       const er = rowIdx[r];
@@ -484,24 +599,11 @@ const GLTerrain = {
             sr += full[q] * w; sg += full[q + 1] * w; sb += full[q + 2] * w; sw += w;
           }
         }
-        const o = (r * mCols + c) * 3;
-        out[o] = sr / sw; out[o + 1] = sg / sw; out[o + 2] = sb / sw;
+        const o = (r * mCols + c) * 4;
+        out[o] = sr / sw + 0.5; out[o + 1] = sg / sw + 0.5; out[o + 2] = sb / sw + 0.5;
       }
+      yield;
     }
-    return out;
-  },
-
-  // Per-vertex RGB (0..1) for a season, over the extended source via the same
-  // _computeSeasonCellColors the 2D relief uses. Cached per season key (colours are static
-  // per season), removing an ~80ms-per-season-change hitch.
-  _seasonColors(terrain, seasonKey) {
-    const cache = this._seasonColorCache || (this._seasonColorCache = {});
-    if (cache[seasonKey]) return cache[seasonKey];
-    const rgb = terrain._computeSeasonCellColors(seasonKey, this._extSrc);   // Uint8, cols*extRows*3
-    const out = new Float32Array(rgb.length);
-    for (let i = 0; i < rgb.length; i++) out[i] = rgb[i] / 255;
-    cache[seasonKey] = out;
-    return out;
   },
 
   // ---- draw (called each frame in GL mode, after GLBatch.begin() clears) --------
@@ -596,6 +698,7 @@ const GLTerrain = {
     gl.uniform1f(L.uWaterOnly, 0);
     gl.uniform1f(L.uK, P.K);
     gl.uniform1f(L.uLIFT, P.LIFT);
+    gl.uniform1f(L.uBASE, P.BASE);
     gl.uniform1f(L.uScrollX, t.scrollX || 0);
     gl.uniform1f(L.uScrollY, t.scrollY || 0);
     gl.uniform1f(L.uViewX, CONFIG.viewX);
@@ -604,7 +707,7 @@ const GLTerrain = {
     gl.uniform1f(L.uSS, ss);
     gl.uniform1f(L.uW, GLBatch.W);
     gl.uniform1f(L.uH, GLBatch.H);
-    gl.uniform1f(L.uWorldH, t.worldH || t.mapHeight || 1);
+    gl.uniform1f(L.uWorldH, t._drawnWorldH || t.worldH || t.mapHeight || 1);
     gl.uniform1f(L.uSeasonBlend, game.seasonManager ? (game.seasonManager.transitionProgress || 0) : 0);
     // Sun from the upper-left on a grazing angle so slope faces separate into lit/shadow.
     gl.uniform3f(L.uSun, -0.48, -0.62, 0.54);
@@ -627,18 +730,25 @@ const GLTerrain = {
     gl.uniform3f(L.uSnowCol, 0.93, 0.96, 1.0);
 
     const b = this._buffers;
-    const bindAttr = (buf, loc, size) => { gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-      gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0); };
+    const bindAttr = (buf, loc, size, type = gl.FLOAT, stride = 0) => { gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, type, type !== gl.FLOAT, stride, 0); };
     bindAttr(b.pos, this._aWorld, 4);
-    bindAttr(b.nrm, this._aNormal, 3);
+    bindAttr(b.nrm, this._aNormal, 3, gl.SHORT, 8);
+    const morphing = this.morph < 1 && !!b.old;
+    gl.uniform1f(L.uMorph, morphing ? this.morph : 1);
+    if (morphing) {
+      bindAttr(b.old, this._aOld, 3, gl.UNSIGNED_SHORT, 8);
+      bindAttr(b.oldNrm, this._aOldN, 3, gl.SHORT, 8);
+      bindAttr(b.oldCol, this._aOldCol, 3, gl.UNSIGNED_BYTE, 4);
+    } else for (const a of [this._aOld, this._aOldN, this._aOldCol]) { gl.disableVertexAttribArray(a); gl.vertexAttrib3f(a, 0, 0, 0); }
     // Seasonal colour = bind the persistent per-season buffers for the current/next pair;
     // uSeasonBlend crossfades them. No per-season upload (see build()).
     const _sm2 = game.seasonManager;
     const curKey = _sm2 ? _sm2.currentKey : 'summer';
     const nextKey = _sm2 ? (_sm2.nextKey || curKey) : curKey;
     const ck = b.colByKey || {};
-    bindAttr(ck[curKey] || ck.summer, this._aColCur, 3);
-    bindAttr(ck[nextKey] || ck[curKey] || ck.summer, this._aColNext, 3);
+    bindAttr(ck[curKey] || ck.summer, this._aColCur, 3, gl.UNSIGNED_BYTE, 4);
+    bindAttr(ck[nextKey] || ck[curKey] || ck.summer, this._aColNext, 3, gl.UNSIGNED_BYTE, 4);
   },
 
   _unbindScene(gl) {
@@ -646,6 +756,7 @@ const GLTerrain = {
     gl.disableVertexAttribArray(this._aNormal);
     gl.disableVertexAttribArray(this._aColCur);
     gl.disableVertexAttribArray(this._aColNext);
+    for (const a of [this._aOld, this._aOldN, this._aOldCol]) gl.disableVertexAttribArray(a);
   },
 
   // ---- water over the trees ------------------------------------------------------
@@ -676,7 +787,7 @@ const GLTerrain = {
     gl.uniform1f(this._loc.uWaterOnly, 1);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, tb.buf);
-    gl.drawElements(gl.TRIANGLES, tb.count, this._idxType, 0);
+    gl.drawElements(gl.TRIANGLES, tb.count, this._mesh.idxType, 0);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.disable(gl.SCISSOR_TEST);
     this._unbindScene(gl);
@@ -687,13 +798,14 @@ const GLTerrain = {
   // the mesh or the tarns change.
   _tarnBuffer(terrain) {
     const tarns = (terrain.features || []).filter(f => f.type === 'tarn');
-    if (!tarns.length || !this._meshColX) return null;
+    const M = this._mesh;
+    if (!tarns.length || !M) return null;
     const key = this._dims.key + '|' + tarns.map(f => f.x.toFixed(1) + ',' + f.y.toFixed(1) + ',' + f.r).join(';');
     if (this._tarn && this._tarn.key === key) return this._tarn;
-    const gl = GLBatch.gl, X = this._meshColX, Y = this._rowWorldY, mCols = X.length, mRows = Y.length;
+    const gl = GLBatch.gl, X = M.colX, Y = M.rowWorldY, mCols = X.length, mRows = Y.length;
     const list = [];
     for (const f of tarns) {
-      const R = f.r + 2 * (this._meshColW || 2);   // a quad or two past the shore
+      const R = f.r + 2 * (M.colW || 2);   // a quad or two past the shore
       for (let r = 0; r < mRows - 1; r++) {
         if (Y[r + 1] < f.y - R || Y[r] > f.y + R) continue;
         for (let c = 0; c < mCols - 1; c++) {
@@ -705,7 +817,7 @@ const GLTerrain = {
         }
       }
     }
-    const idx = (this._idxType === gl.UNSIGNED_INT) ? new Uint32Array(list) : new Uint16Array(list);
+    const idx = (M.idxType === gl.UNSIGNED_INT) ? new Uint32Array(list) : new Uint16Array(list);
     if (this._tarn && this._tarn.buf) gl.deleteBuffer(this._tarn.buf);
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buf);
@@ -720,8 +832,8 @@ const GLTerrain = {
   // elevation under the relief lift, so every culled triangle lies wholly off screen and the
   // image is unchanged. A little padding and a row/column of margin absorb float rounding.
   _drawVisible(gl, game, clipX, clipY, clipW, clipH) {
-    const blocks = this._blocks, type = this._idxType, bytes = this._idxBytes;
-    const extRows = this._extRows, qRows = extRows - 1;
+    const M = this._mesh, blocks = M.blocks, type = M.idxType, bytes = M.idxBytes;
+    const extRows = M.extRows, qRows = extRows - 1;
     if (!this.cull) {
       for (const blk of blocks) gl.drawElements(gl.TRIANGLES, qRows * blk.perRow, type, blk.first * bytes);
       return;
@@ -733,28 +845,28 @@ const GLTerrain = {
     if (x1 <= x0 || y1 <= y0) return;
 
     // Invert the vertex shader's view transform: screen x → world x (columns), screen y →
-    // paint y (paintY = (worldY − scrollY)·K − elev·LIFT + LIFT).
+    // paint y (paintY = (worldY − scrollY)·K − elev·LIFT + BASE).
     const t = game.terrain, P = Projection;
-    const zoom = CONFIG.viewZoom, K = P.K, LIFT = P.LIFT;
+    const zoom = CONFIG.viewZoom, K = P.K, LIFT = P.LIFT, BASE = P.BASE;
     const scrollX = t.scrollX || 0, scrollY = t.scrollY || 0;
     const wx0 = (x0 - CONFIG.viewX) / zoom + scrollX, wx1 = (x1 - CONFIG.viewX) / zoom + scrollX;
     const py0 = (y0 - CONFIG.viewY) / zoom, py1 = (y1 - CONFIG.viewY) / zoom;
 
-    const qCols = this._meshCols - 1, colW = this._meshColW || (this._meshWorldW / Math.max(1, qCols));
+    const qCols = M.cols - 1, colW = M.colW || (M.worldW / Math.max(1, qCols));
     const cMin = Math.max(0, Math.floor(wx0 / colW) - 1);
     const cMax = Math.min(qCols - 1, Math.ceil(wx1 / colW) + 1);
     if (cMax < cMin) return;
 
-    const BLOCK = this.BLOCK_COLS, rowY = this._rowWorldY;
-    const eMin = this._blockEMin, eMax = this._blockEMax;
+    const BLOCK = this.BLOCK_COLS, rowY = M.rowWorldY;
+    const eMin = M.eMin, eMax = M.eMax;
     for (let bi = Math.floor(cMin / BLOCK), bEnd = Math.floor(cMax / BLOCK); bi <= bEnd; bi++) {
       const base = bi * extRows;
       let r0 = -1, r1 = -1;
       for (let er = 0; er < qRows; er++) {
         const hi = Math.max(eMax[base + er], eMax[base + er + 1]);
         const lo = Math.min(eMin[base + er], eMin[base + er + 1]);
-        const top = (rowY[er] - scrollY) * K - hi * LIFT + LIFT;          // highest it can reach
-        const bottom = (rowY[er + 1] - scrollY) * K - lo * LIFT + LIFT;   // lowest it can reach
+        const top = (rowY[er] - scrollY) * K - hi * LIFT + BASE;          // highest it can reach
+        const bottom = (rowY[er + 1] - scrollY) * K - lo * LIFT + BASE;   // lowest it can reach
         if (bottom >= py0 && top <= py1) { if (r0 < 0) r0 = er; r1 = er; }
       }
       if (r0 < 0) continue;

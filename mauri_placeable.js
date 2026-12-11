@@ -605,7 +605,7 @@ class PlaceableObject {
   // ============================================
   
   render() {
-    if (!this.alive) return;
+    if (!this.alive || this.scenery) return;   // (scenery: part of the land, drawn with it: mauri_quadrants.js)
     if (this._swell) this._applySwell();
 
     push();

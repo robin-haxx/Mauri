@@ -328,6 +328,8 @@ class Moa extends Boid {
   _calendarAllows() {
     const cal = this._calendar();
     if (!cal) return true;
+    // (Where hens settle a nest before they breed: mauri_quadrants.js.)
+    if (this.isFemale && LEVEL_MECHANICS.livingQuadrants && !(this._homeNest && this._homeNest.alive)) return false;
     const sm = this._sim && this._sim.seasonManager;
     if (!sm || sm.currentKey !== cal.lay) return false;
     const prog = sm.progress ?? 0;
@@ -720,6 +722,11 @@ class Moa extends Boid {
     let mult = 1;
     if (this._nearPlacedPlant) mult = 1.5;
     if (this._nearFavouredPlant) mult = 2;
+    // mateCallRadius (a level's rule, for levels whose moa keep a breeding year): a moa ready to
+    // breed calls, and is heard this far off, so a pair can find each other in the few weeks
+    // they have. (IMAGINED in part: the long looped windpipes of some moa suggest a far call.)
+    const call = (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.mateCallRadius) || 0;
+    if (call && this.isReadyToMate()) return Math.max(this.matingSearchRadius * mult, call);
     return this.matingSearchRadius * mult;
   }
 
@@ -927,7 +934,7 @@ class Moa extends Boid {
       e => e.alive && !e.hatched && e.offspringType !== 'eagle');
 
     // Lay at the nearest established nesting site if one is close, so eggs cluster. Else in place.
-    let ex = this.pos.x, ey = this.pos.y, nestBonus = 1;
+    let ex = this.pos.x, ey = this.pos.y, nestBonus = 1, founded = null;
     if (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.nestingSites && simulation.getNearestNestingSite) {
       const snap = LEVEL_MECHANICS.nestingSites.laySnapRadius ?? 160;
       const site = simulation.getNearestNestingSite(this.pos.x, this.pos.y, snap, this.speciesKey, this);
@@ -935,6 +942,7 @@ class Moa extends Boid {
         ex = site.pos.x + random(-site.radius * 0.5, site.radius * 0.5);
         ey = site.pos.y + random(-site.radius * 0.4, site.radius * 0.4);
         nestBonus = LEVEL_MECHANICS.nestingSites.eggSpeedBonus ?? 1;   // a nest's clutch hatches sooner
+        if (!site.reservedFor) founded = LEVEL_MECHANICS.nestingSites.founded || null;
       }
     }
     const egg = simulation.addEgg(ex, ey);
@@ -945,6 +953,18 @@ class Moa extends Boid {
     // On the calendar, her next clutch is a year or more away.
     const _cal = this._calendar();
     if (_cal) { const ev = _cal.every || [1, 1]; this._nextClutchYear = this._yearNow() + ev[0] + Math.floor(random(ev[1] - ev[0] + 1)); }
+    // nestingSites.founded { secondEgg, restYears } (a level's rule): what a nest the player
+    // founded is worth to a hen who keeps the calendar. She may lay a second egg there, and she
+    // rests no longer than restYears before her next clutch.
+    if (_cal && founded) {
+      if (founded.restYears != null) this._nextClutchYear = Math.min(this._nextClutchYear, this._yearNow() + founded.restYears);
+      if (founded.secondEgg && random() < founded.secondEgg && simulation.getSpeciesCount(this.speciesKey) + 1 < _cap) {
+        const two = simulation.addEgg(ex + random(-8, 8), ey + random(-5, 5));
+        two.speedBonus = egg.speedBonus;
+        two.parentSpecies = egg.parentSpecies;
+        two.mother = this; two.father = egg.father;
+      }
+    }
 
     if (simulation.game?.tutorial) {
       if (aliveMoaEggs.length === 0) simulation.game.tutorial.fireEvent(TUTORIAL_EVENTS.FIRST_EGG, { egg });
@@ -1543,7 +1563,13 @@ class Moa extends Boid {
     // seconds of walking and no nearer, and it gives the walk up. Time spent feeding or hiding
     // on the way is not counted. The place is still its home, and draws it.)
     if (b.best == null || dSq < b.best - 400) { b.best = dSq; b.stuck = 0; }
-    else if (this.currentState === MOA_STATE.MIGRATING && ++b.stuck > 720) { this._boundFor = null; this.isMigrating = false; this.migrationTarget = null; return; }
+    else if (this.currentState === MOA_STATE.MIGRATING && ++b.stuck > 720) {
+      // (b.tries: a walk begun again from where a chase or a meal has taken the bird, this many
+      // times, since the way back to where it left off reads as no progress: mauri_crossing.js.)
+      if (b.tries > 0) { b.tries--; b.best = dSq; b.stuck = 0; return; }
+      this._boundFor = null; this.isMigrating = false; this.migrationTarget = null;
+      return;
+    }
     if (!this.isMigrating || !this.migrationTarget) {
       if (!this._boundVec) this._boundVec = createVector(b.x, b.y); else this._boundVec.set(b.x, b.y);
       this.migrationTarget = this._boundVec;
@@ -1572,6 +1598,7 @@ class Moa extends Boid {
     this.applyForce(avoid);
     const dx = L.x - this.pos.x, dy = L.y - this.pos.y;
     if (dx * dx + dy * dy < 16 * 16 || L.t > 2400) {
+      if (L.onEdge) { L.onEdge(this); return; }   // (it goes on somewhere: mauri_quadrants.js)
       this.alive = false;
       this.causeOfDeath = 'dispersed';
     }
@@ -1591,7 +1618,9 @@ class Moa extends Boid {
     const name = title(this);
     const fed = this.hunger > this.criticalHunger ? 'starving'
       : (this.hunger > this.hungerThreshold + 20 ? 'hungry' : (this.hunger > this.hungerThreshold ? 'peckish' : 'well fed'));
-    const doing = this._leaving ? 'leaving for the pass'
+    const doing = this._follow ? 'waiting at the edge, to go on with you'
+      : this._boundFor && this._boundFor.why ? (this._boundFor.why === 'glade' ? 'walking to the glade' : 'walking home')
+      : this._leaving ? 'leaving for the pass'
       : ({ fleeing: 'fleeing', mating: 'courting', seeking_mate: 'courting', foraging: 'looking for food',
            feeding: 'feeding', migrating: 'on the move', idle: 'resting' }[this.currentState] || '');
     const state = [fed, doing, this.inShelter ? 'under cover' : '', this.isPregnant ? 'about to lay' : ''].filter(Boolean).join(' · ');

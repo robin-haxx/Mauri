@@ -5960,6 +5960,7 @@ class Game {
       { label: "Resume", action: () => this.togglePause() },
       ...this._restartButtons(),
       ...(CONFIG.view3D && Projection.relief ? [{ label: "View Angle", action: () => VIEW_ANGLE.toggle(this, true) }] : []),
+      ...(CONFIG.view3D && this._lookRowShown() ? [{ label: `Look: ${GLStyle.current.name}`, action: () => this._cycleLook(1) }] : []),
       { label: "Exit to Menu", action: () => this._exitToMenu() }
     ];
     if (_endless) _pauseButtons.splice(_pauseButtons.length - 1, 0, { label: "End Run", action: () => this._endFreeplayRun() });
@@ -6692,10 +6693,36 @@ class Game {
     // is unavailable (setRenderGL). `?render=2d` still forces it for debugging.
     this._glToggleBounds = null;
 
+    // The 3D land's look (GLStyle, mauri_glstyles.js): a pill of choices, one tap each (G / Shift+G
+    // in play). Only where the looks can run (WebGL2). Sets _lookBounds for _handleRenderSettingsClick.
+    this._lookBounds = null;
+    let lookEnd = null;
+    if (this._lookRowShown()) {
+      const looks = GLStyle.choices();
+      const lW = Math.max(w, 300), lH = 40, lX = cx - lW / 2, lY = anglesEnd + 6;
+      fill(30, 44, 36); stroke(CACHED_COLORS.btnStroke); strokeWeight(1.5);
+      rect(lX, lY, lW, lH, lH / 2);
+      noStroke(); fill(CACHED_COLORS.menuText); smallTextSize(12); textAlign(LEFT, CENTER);
+      text("LOOK", lX + 20, lY + lH / 2);
+      const segX = lX + 70, segW = (lW - 70 - 6) / looks.length, segH = lH - 10, segY = lY + 5;
+      this._lookBounds = [];
+      textAlign(CENTER, CENTER);
+      looks.forEach((s, i) => {
+        const x = segX + i * segW, sel = GLStyle.current === s;
+        const hov = mouseX > x && mouseX < x + segW && mouseY > segY && mouseY < segY + segH;
+        fill(sel ? [90, 170, 110] : hov ? [46, 80, 58] : [38, 54, 45]);
+        rect(x + 2, segY, segW - 4, segH, segH / 2);
+        fill(sel ? [235, 245, 238] : CACHED_COLORS.menuText); smallTextSize(11);
+        text(s.name.toUpperCase(), x + segW / 2, segY + segH / 2);
+        this._lookBounds.push({ x, y: segY, w: segW, h: segH, id: s.id });
+      });
+      lookEnd = lY + lH;
+    }
+
     // Performance mode switch (see setPerfMode): a pill with an on/off switch, and a line
     // under it saying what it does. Sets _perfToggleBounds for _handleRenderSettingsClick.
     const on = !!CONFIG.perfMode;
-    const tgW = Math.max(w, 300), tgH = 40, tgX = cx - tgW / 2, tgY = anglesEnd + 6;
+    const tgW = Math.max(w, 300), tgH = 40, tgX = cx - tgW / 2, tgY = lookEnd != null ? lookEnd + 10 : anglesEnd + 6;
     const tgHover = mouseX > tgX && mouseX < tgX + tgW && mouseY > tgY && mouseY < tgY + tgH;
     fill(on ? [38, 68, 48] : [30, 44, 36]);
     stroke(tgHover ? [200, 240, 210] : CACHED_COLORS.btnStroke);
@@ -6746,6 +6773,23 @@ class Game {
          cx - 240, sbY + sbH + 8, 480, 40);
     pop();
     return sbY + sbH + 48;
+  }
+
+  // Settings shows the look row only where the other looks can run (GLStyle.available: WebGL2).
+  _lookRowShown() {
+    return typeof GLStyle !== 'undefined' && GLStyle.available();
+  }
+
+  // The pause card's look button: the next look, said in a notification as G says it.
+  _cycleLook(dir = 1) {
+    const s = GLStyle.cycle(dir);
+    if (s) {
+      touchSound('tick');
+      const flat = !CONFIG.view3D ? ' (shows in the 3D view: V)' : '';
+      this.addNotification(`Look: ${s.name}, ${s.blurb}${flat}`, 'info');
+    } else {
+      this.addNotification('Other looks need WebGL2; staying Classic', 'info');
+    }
   }
 
   // Settings' save buttons (mauri_save.js). An import opens the browser's file picker, so this
@@ -6865,7 +6909,7 @@ class Game {
     this._levelCardBounds = [];
     this._menuHeaderBounds = [];
     // (Settings' controls only take clicks while showing; see _renderRenderSettings.)
-    this._detailSliderBounds = this._perfToggleBounds = this._saveBtnBounds = null;
+    this._detailSliderBounds = this._perfToggleBounds = this._saveBtnBounds = this._lookBounds = null;
     VIEW_ANGLE.clear();
 
     // Each section: a stone slab (its header) standing `depth` px up off the ground at most,
@@ -6935,7 +6979,7 @@ class Game {
           draw: (top) => this._renderModuleCards(entries, boxMid, top + 25, innerW, withSketches) });
       }
     }
-    sections.push({ key: 'settings', label: "Settings", bodyH: 352,
+    sections.push({ key: 'settings', label: "Settings", bodyH: 352 + (this._lookRowShown() ? 50 : 0),
       draw: (top) => this._renderRenderSettings(boxMid, top + 28, 300) });
     // Per-section springs: `open` (0 shut … 1 open, with a little overshoot as the tray lands)
     // and `lift` (the slab's height off the ground: up under the pointer, flat while pressed,
@@ -7000,7 +7044,7 @@ class Game {
         if (k < 0.98) {   // still sliding: nothing in it takes a click yet
           this._levelCardBounds.length = cards;
           if (s.key === 'journey') this._journeyBtnBounds = [];
-          if (s.key === 'settings') { this._detailSliderBounds = this._perfToggleBounds = this._saveBtnBounds = null; VIEW_ANGLE.clear(); }
+          if (s.key === 'settings') { this._detailSliderBounds = this._perfToggleBounds = this._saveBtnBounds = this._lookBounds = null; VIEW_ANGLE.clear(); }
         }
       }
       y += headH + depth + bodyH + gap;
@@ -8223,6 +8267,9 @@ class Game {
   // _renderRenderSettings).
   _handleRenderSettingsClick(mx, my) {
     if (VIEW_ANGLE.press(mx, my)) return true;
+    for (const b of (this._lookBounds || [])) {
+      if (mx > b.x && mx < b.x + b.w && my > b.y && my < b.y + b.h) { GLStyle.set(b.id); touchSound('tick'); return true; }
+    }
     for (const b of (this._saveBtnBounds || [])) {
       if (mx > b.x && mx < b.x + b.w && my > b.y && my < b.y + b.h) { this._saveAction(b.act); return true; }
     }
@@ -8590,6 +8637,13 @@ class Game {
       return;
     }
 
+    // The 3D land's look (mauri_glstyles.js): G for the next, Shift+G for the one before.
+    if ((key === 'g' || key === 'G') && typeof GLStyle !== 'undefined' &&
+        (this.state === GAME_STATE.PLAYING || this.state === GAME_STATE.PAUSED)) {
+      this._cycleLook(key === 'G' ? -1 : 1);
+      return;
+    }
+
     if (this.state === GAME_STATE.PLAYING || this.state === GAME_STATE.PAUSED) {
       const palette = this.activePlaceables || PLACEABLES;
       const paletteKeys = Object.keys(palette);
@@ -8686,6 +8740,8 @@ function setup() {
   // it's WebGL2 and alpha-bleed its pages for mipmapping. If GL is unavailable this falls back
   // to the 2D path.
   setRenderGL(resolveUseGLPreference(), false);
+  // The 3D land's look (?style= or the saved choice; Classic without WebGL2). mauri_glstyles.js
+  if (typeof GLStyle !== 'undefined') GLStyle.load();
   // Performance mode from the saved choice / URL / device (no write: an untouched choice keeps
   // following the device default).
   setPerfMode(resolvePerfModePreference(), false);

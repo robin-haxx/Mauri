@@ -21,8 +21,12 @@ remaining perf work are in `PERF_ASSESSMENT.md`.
   the 2D fallback is always top-down.
 - **Gamemode-select screen:** the terrain-resolution slider (`CONFIG.terrainDetail`, default
   2×) and the **Performance mode** switch (`setPerfMode`; see `PERF_ASSESSMENT.md`).
+- **Look:** Classic, Seasons (the light turns with the year) or Tuhi (ink on paper); WebGL2
+  only, else Classic. Chosen in Settings (the LOOK row), with the pause card's Look button, or
+  **G** / **Shift+G** while playing. Remembered in `localStorage` (`mauri_terrainStyle`). See
+  `TERRAIN_STYLES.md`.
 - Dev URL flags: `?render=2d`, `?sprites=1..3` (sprite supersample), `?perf=0|1`,
-  `?hudcache=0`.
+  `?hudcache=0`, `?style=<id>`.
 
 ## 2. Architecture: DOM-stacked layers
 
@@ -57,6 +61,10 @@ indicators and HUD then draw on the main canvas. Entity draw code never learns G
   a year pan just animates `terrain.scrollX/Y`, so both axes scroll smoothly. No depth buffer:
   rows draw far → near. Built under the loading bar ("Raising the mountains"), with a receding
   **skirt** of freshly sampled rows past the world's edges so the distance never streaks.
+- **`mauri_glstyles.js`**: the terrain looks beside Classic: ES 3.00 terrain programs, a GPU
+  light bake (cast shadow, occlusion, valleys, ridges), a full-screen atmosphere pass and a
+  sprite-shader variant. The terrain keeps a program per look (`_ensureProgram`) and restyles a
+  land without rebuilding it.
 - **`mauri_projection.js`**: the one world → screen mapping everything shares.
 
 ## 4. What the GPU draws (all in `mauri_glterrain.js` unless noted)

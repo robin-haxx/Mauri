@@ -27,6 +27,9 @@ picking up future tasks. The other docs:
   years), in plain language: what each teaches, what the simulation does on its own, what is
   guaranteed, the two sketches, and what the game records for the research.
 - `GL_PORT.md` / `PERF_ASSESSMENT.md`: the GPU renderer, and where frame time goes.
+- `TERRAIN_STYLES.md`: the other looks for the 3D land: Seasons (Mārama, Ahiahi, a moonlit
+  winter and a showery spring, easing into one another) and Tuhi. How each works, what it
+  costs, and what is open (the living plan).
 - `MISTAKES.md`: things that went wrong, and the rule that stops a repeat.
 - `ENGINE_ASSESSMENT.md`: the module / endless split, a proposed grammar (substrate, direction,
   presentation) to reconcile the teaching build with the research build, and how that weighs
@@ -213,6 +216,9 @@ picking up future tasks. The other docs:
   card, **A**, **[** and **]**). None of it touches the simulation or its random numbers.
 - **`mauri_glterrain.js`**; the GPU terrain mesh, water and lighting. Can hold the next land's mesh
   ready (`prepareSteps`) and blend from one land to the next (`setMorph`).
+  **`mauri_glstyles.js`**; the other looks over that same mesh (Settings' LOOK row, the pause
+  card, **G** / **Shift+G**, `?style=`), with their light bakes, overlay pass and sprite-shader
+  variant. See `TERRAIN_STYLES.md`.
   **`mauri_glbatch.js`** + **`mauri_spriteatlas.js`**; the GL sprite layer and its atlas.
   See `GL_PORT.md`.
 

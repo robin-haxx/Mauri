@@ -38,6 +38,11 @@ const LEVEL_CLOCK = {
 // canvas and blitted, and redrawn only when its signature (a string of everything that
 // changes how it looks) changes. ?hudcache=0 draws everything live, for comparisons.
 // ============================================
+// The toolbar's morph (UI._morphToolbar): the time constant of its easing, in ms (about 95% of
+// the way in three of these), and the size a button grows in from or shrinks away to.
+const UI_MORPH_MS = 120;
+const UI_MORPH_SMALL = 0.55;
+
 const HudCache = {
   enabled: !(typeof location !== 'undefined' && /[?&]hudcache=0(&|$)/.test(location.search)),
   _entries: new Map(),
@@ -457,6 +462,8 @@ class GameUI {
   handleClick(mx, my) {
     // The zoom pair and the following chip sit in the same spot docked or fullscreen.
     if (this.handleZoomClick(mx, my)) return true;
+    // So do the panels over the land: the mast bar and who goes on next summer.
+    if (this._overHudExtra(mx, my)) return true;
 
     // Fullscreen overlay HUD gets its own hit-testing
     if (this.config.fullscreen) {
@@ -495,6 +502,118 @@ class GameUI {
     return mx > x && mx < x + w && my > y && my < y + h;
   }
 
+  _overHudExtra(mx, my) {
+    for (const r of this._hudExtra || []) if (this._inRect(mx, my, r.x, r.y, r.w, r.h)) return true;
+    return false;
+  }
+
+  // ==========================================
+  // MAST YEAR: a bar centred above the Mauri dial and the tools, on a backing in the dial's colours
+  // ==========================================
+  renderMastBar() {
+    const L = this.layout, full = this.config.fullscreen, fs = L.fs;
+    const ringCX = this._morphValue(full ? 'ringX:fs' : 'ringX:dock', full ? fs.mauriRingCX : L.mauriRingCX), ringCY = full ? fs.mauriRingCY : L.mauriRingCY, r = L.mauriRingR;
+    const rowX = this._morphValue(full ? 'rowX:fs' : 'rowX:dock', full ? fs.toolbarStartX : L.toolbarStartX), rowY = full ? fs.toolbarY : this.toolbarY;
+    const left = ringCX - r, right = rowX + L.toolbarTotalWidth;
+    let top = Math.min(ringCY - r, rowY);
+    if (!full && this.bottomBar) top = Math.min(top, this.bottomBar.y);
+    const w = Math.round(Math.max(300, Math.min(460, (right - left) * 0.5))), h = 56;
+    const x = Math.round((left + right) / 2 - w / 2), y = Math.round(top - 12 - h);
+    this.game._renderMastGoalPanel(x, y, w, h);
+    this._hudExtra.push({ x, y, w, h });
+  }
+
+  // ==========================================
+  // MIGRATING NEXT SUMMER (Endless Simulation): the moa who will go on with the view at the turn
+  // of the year, in the style of the "following" chip. Before they set off, who would go if the
+  // year ended now, dimmer. Returns the y below it (or `none` when there is nothing to show).
+  // ==========================================
+  renderMigrationPanel(x, y, w, none) {
+    const M = (typeof QUADRANTS !== 'undefined' && QUADRANTS.migrants) ? QUADRANTS.migrants() : null;
+    if (!M) return none;
+    const bump = typeof SMALL_TEXT_BUMP !== 'undefined' ? SMALL_TEXT_BUMP : 0;   // (added to text sizes)
+    const rowH = 18 + bump * 2, headH = 28 + bump * 2;
+    const fit = (s, room) => { if (textWidth(s) <= room) return s; while (s.length > 8 && textWidth(s + '…') > room) s = s.slice(0, -1); return s.trimEnd() + '…'; };
+    const rows = M.list.length ? M.list : [null];
+    const foot = M.want < M.max ? `${M.perGoal === 1 ? 'One more' : M.perGoal + ' more'} for each goal you meet` : '';
+    const h = headH + rows.length * rowH + (foot ? rowH : 0) + 8;
+    push();
+    fill(35, 55, 40, 225); stroke(120, 150, 110); strokeWeight(1);
+    rect(x, y, w, h, 10);
+    noStroke();
+    textAlign(LEFT, CENTER);
+    fill(255, 240, 170);
+    smallTextSize(13);
+    const set = M.list.some(o => o.set);
+    text(fit(`Migrating next summer${set ? '' : ' (so far)'}`, w - 24), x + 12, y + headH / 2 + 1);
+    smallTextSize(11);
+    let ry = y + headH;
+    for (const o of rows) {
+      let line, c;
+      if (!o) { line = 'No moa can be spared to go on with you yet'; c = [170, 185, 170]; }
+      else {
+        const m = o.m, d = [].concat(m.describe ? m.describe(this.game) : [])[0] || 'Moa';
+        const y0 = m._calYears ? m._calYears() : null;
+        line = `${String(d).split(' · ')[0]}${String(d).includes(' · ') ? ' (' + String(d).split(' · ')[1] + ')' : ''}, ${m.isFemale ? 'hen' : 'cock'}` +
+               (y0 != null ? `, ${Math.floor(y0)} yr` : '') + (o.kids ? ` + ${o.kids} chick${o.kids === 1 ? '' : 's'}` : '') +
+               (o.set ? ' · at the edge' : '');
+        c = o.set ? [235, 245, 225] : [175, 195, 175];
+        // A dot for one at the edge already, a ring for one who would go.
+        if (o.set) { fill(255, 240, 170); circle(x + 17, ry + rowH / 2, 8); }
+        else { noFill(); stroke(175, 195, 175); strokeWeight(1.5); circle(x + 17, ry + rowH / 2, 7); noStroke(); }
+      }
+      fill(c[0], c[1], c[2]);
+      text(fit(line, w - 40), x + 28, ry + rowH / 2);
+      ry += rowH;
+    }
+    if (foot) { fill(150, 175, 155); text(fit(foot, w - 40), x + 28, ry + rowH / 2); ry += rowH; }
+    pop();
+    this._hudExtra.push({ x, y, w, h });
+    return y + h;
+  }
+
+  // ==========================================
+  // GONE FROM THIS PATCH (Endless Simulation): a kind that has died out or left the quadrant in
+  // view, in red under the migration list, for QUADRANTS.GONE_SEC. Returns the y below it.
+  // ==========================================
+  renderGonePanel(x, y, w, none) {
+    const list = (typeof QUADRANTS !== 'undefined' && QUADRANTS.departures) ? QUADRANTS.departures(this.game) : [];
+    if (!list.length) return none;
+    const bump = typeof SMALL_TEXT_BUMP !== 'undefined' ? SMALL_TEXT_BUMP : 0;
+    const lineH = 16 + bump * 2, pad = 6;
+    push();
+    smallTextSize(12);
+    // (Each message wrapped to the panel, not cut short: a long kind's name still reads whole.)
+    const wrap = (s, room) => {
+      const out = [];
+      let line = '';
+      for (const word of s.split(' ')) {
+        const next = line ? line + ' ' + word : word;
+        if (line && textWidth(next) > room) { out.push(line); line = word; } else line = next;
+      }
+      if (line) out.push(line);
+      return out;
+    };
+    const rows = list.map(g => ({ g, lines: wrap(g.text, w - 36) }));
+    const h = rows.reduce((n, r) => n + r.lines.length * lineH + pad, 0) + pad;
+    const a = Math.min(1, Math.max(...list.map(g => g.left)) * 8);   // (fades out in its last moments)
+    fill(95, 28, 26, 230 * a); stroke(215, 95, 80, 255 * a); strokeWeight(1);
+    rect(x, y, w, h, 10);
+    noStroke();
+    textAlign(LEFT, CENTER);
+    let ry = y + pad;
+    for (const { g, lines } of rows) {
+      const k = Math.min(1, g.left * 8);
+      fill(255, 120, 100, 255 * k); circle(x + 15, ry + lineH / 2 + pad / 2, 8);
+      fill(255, 215, 205, 255 * k);
+      for (const l of lines) { text(l, x + 26, ry + lineH / 2 + pad / 2); ry += lineH; }
+      ry += pad;
+    }
+    pop();
+    this._hudExtra.push({ x, y, w, h });
+    return y + h;
+  }
+
   // Whether (mx, my) is over HUD chrome a click would hit (buttons, dials, panels, the
   // toolbar) rather than the map beneath it. No side effects: a tool dragged off the toolbar
   // and released here is not placed (see Game.handleRelease). Mirrors the regions the click
@@ -504,6 +623,7 @@ class GameUI {
     const enc = this.game.encyclopedia;
     if (enc && enc.open && enc.pointerOverPanel(mx, my)) return true;
     if (this._overZoomControls(mx, my)) return true;
+    if (this._overHudExtra(mx, my)) return true;
     if (!this.config.fullscreen) return false;
 
     const fs = this.layout.fs, bs = fs.btnSize;
@@ -753,6 +873,8 @@ class GameUI {
   // ==========================================
 
   render() {
+    this._hudExtra = [];   // (panels over the land that eat clicks: renderMastBar, renderMigrationPanel)
+
     // Top bar content
     this.renderTopBar();
 
@@ -866,8 +988,9 @@ class GameUI {
 
   renderFullscreenOverlay() {
     const fs = this.layout.fs;
+    this._hudExtra = [];
 
-    this.renderMauriRing(fs.mauriRingCX, fs.mauriRingCY, fs.mauriRingR);
+    this.renderMauriRing(this._morphValue('ringX:fs', fs.mauriRingCX), fs.mauriRingCY, fs.mauriRingR);
     this.renderSeasonRing(fs.ringCX, fs.ringCY, fs.ringR);
     if (this.game.currentLevel && this.game.currentLevel.endless) {
       this.renderPopDial(fs.popDialCX, fs.popDialCY, fs.popDialR);
@@ -891,20 +1014,16 @@ class GameUI {
     // Focus-species population toggles sit directly below the goals panel.
     this.renderFocusSpeciesButtons();
 
-    // Right-column bottom so far (below the focus row); the raid panel + field guide
-    // stack under it in order.
+    // Right-column bottom so far (below the focus row); the migration panel, raid panel and
+    // field guide stack under it in order.
     let colBottom = this._fsFocusBottomY || (fs.goalsY + goalsH + 24);
+    colBottom = this.renderMigrationPanel(fs.goalsX, colBottom + 10, this.layout.sidebarPanelWidth, colBottom);
+    colBottom = this.renderGonePanel(fs.goalsX, colBottom + 8, this.layout.sidebarPanelWidth, colBottom);
 
-    // Mast Year: a bare progress bar centred UNDER the circular dial cluster (not in the
-    // right column). It replaces the nest-raid slot that year, so the two never both apply.
+    // Mast Year: a bar centred above the Mauri dial and the tools (renderMastBar). It replaces
+    // the nest-raid panel that year, so the two never both apply.
     if (this.game._mastGoalPanelActive && this.game._mastGoalPanelActive()) {
-      const endless = !!(this.game.currentLevel && this.game.currentLevel.endless);
-      const clusterLeft = fs.ringCX - fs.ringR;
-      const clusterRight = endless ? (fs.popDialCX + fs.popDialR) : (fs.ringCX + fs.ringR);
-      const barW = Math.max(240, clusterRight - clusterLeft);
-      const barX = Math.round((clusterLeft + clusterRight) / 2 - barW / 2);
-      const dialsBottom = Math.max(fs.ringCY + fs.ringR, endless ? (fs.popDialCY + fs.popDialR) : 0);
-      this.game._renderMastGoalPanel(barX, Math.round(dialsBottom + 16), barW, 58);
+      this.renderMastBar();
     } else if (this.game._raidPanelActive && this.game._raidPanelActive()) {
       const rh = Math.round(this.layout.eventLogHeight / 2);
       const ry = colBottom + 12;
@@ -922,9 +1041,8 @@ class GameUI {
     }
 
     this.renderToolbar(fs.toolbarStartX, fs.toolbarY);
-    if (this.game.selectedPlaceable) {
-      this.renderSelectedToolInfo(fs.toolbarStartX + this.layout.toolbarTotalWidth + 32, fs.toolbarY);
-    }
+    const infoX = this._morphValue('toolInfoX:fs', fs.toolbarStartX + this.layout.toolbarTotalWidth + 32);   // (eased whether shown or not)
+    if (this.game.selectedPlaceable) this.renderSelectedToolInfo(infoX, fs.toolbarY);
   }
 
   // Fullscreen-only quick toggles for the level's focus species (directly
@@ -1299,11 +1417,14 @@ class GameUI {
       arc(cx, cy, ringD, ringD, a0, a1);
     }
 
-    // Endless: inner four-year tour ring (≈ terrain quadrants), current year lit. Year 1
-    // lights the bottom-right quadrant, then advances clockwise (hence the +1 offset).
+    // Endless: inner four-year tour ring, the quadrant of the land the year is in lit, where it
+    // lies on the map (row 0 is the top of the land): the terrain's own tour order, so year 1
+    // lights the top right and the tour runs round as the land's does.
     if (endless) {
       const iD = (R - RW * 2.1) * 2;
-      const tourIdx = (((cycle % 4) + 4) % 4 + 1) % 4;
+      const T = this.game.terrain, ord = T && T._quadOrder && T._quadOrder.length === 4 ? T._quadOrder : [[1, 0], [0, 0], [0, 1], [1, 1]];
+      const q = ord[((cycle % 4) + 4) % 4];
+      const tourIdx = q[1] === 0 ? (q[0] === 1 ? 0 : 3) : (q[0] === 1 ? 1 : 2);   // arcs: TR, BR, BL, TL
       strokeWeight(R * 0.09);
       for (let i = 0; i < 4; i++) {
         noFill();
@@ -1846,12 +1967,73 @@ class GameUI {
 
   renderBottomBar() {
     // Mauri dial at the left of the bar, beside the tools it pays for.
-    this.renderMauriRing(this.layout.mauriRingCX, this.layout.mauriRingCY, this.layout.mauriRingR);
+    // (Its x, and the selected tool's panel, follow the toolbar's morph: _morphValue.)
+    this.renderMauriRing(this._morphValue('ringX:dock', this.layout.mauriRingCX), this.layout.mauriRingCY, this.layout.mauriRingR);
+    if (this.game._mastGoalPanelActive && this.game._mastGoalPanelActive()) this.renderMastBar();
     this.renderToolbar();
 
-    if (this.game.selectedPlaceable) {
-      this.renderSelectedToolInfo();
+    const infoX = this._morphValue('toolInfoX:dock', this.layout.selectedToolX);   // (eased whether shown or not)
+    if (this.game.selectedPlaceable) this.renderSelectedToolInfo(infoX);
+  }
+
+  // ---- The toolbar's morph: when the tools on offer change (a season's turn, a new year), the
+  // buttons that stay slide to their new places, new ones grow in where they belong and those
+  // going shrink away where they were, and the Mauri dial slides with the row. Each button eases
+  // toward its place (UI_MORPH_MS, the time constant, on real time so it reads the same at any
+  // frame rate); the row draws live while anything moves, and from its cache once all is still.
+  // Docked and full-screen rows keep their own (`mode`), so switching between them doesn't slide.
+  _morphToolbar(mode, startX, slots, palette) {
+    const M = this._morph || (this._morph = {}), g = this.game;
+    let st = M[mode];
+    // (A new level, or the same one started again: the row is simply there.)
+    if (st && (st.level !== g.currentLevel || g.playTime < st.at)) st = null;
+    const fresh = !st;
+    if (!st) st = M[mode] = { items: new Map(), f: -1, level: g.currentLevel, at: 0 };
+    st.at = g.playTime || 0;
+    const step = st.f === frameCount ? 0 : this._morphStep();
+    st.f = frameCount;
+    const seen = new Set();
+    let i = 0;
+    for (const type in palette) {
+      const tx = startX + slots[i];
+      let it = st.items.get(type);
+      if (!it) { it = { x: tx, a: fresh ? 1 : 0, s: fresh ? 1 : UI_MORPH_SMALL }; st.items.set(type, it); }
+      Object.assign(it, { def: palette[type], i, tx, ta: 1, ts: 1 });
+      seen.add(type);
+      i++;
     }
+    let moving = false;
+    for (const [type, it] of st.items) {
+      if (!seen.has(type)) Object.assign(it, { i: -1, ta: 0, ts: UI_MORPH_SMALL });
+      it.x += (it.tx - it.x) * step; it.a += (it.ta - it.a) * step; it.s += (it.ts - it.s) * step;
+      if (Math.abs(it.tx - it.x) < 0.3) it.x = it.tx;
+      if (Math.abs(it.ta - it.a) < 0.01) it.a = it.ta;
+      if (Math.abs(it.ts - it.s) < 0.004) it.s = it.ts;
+      if (it.i < 0 && it.a <= 0) { st.items.delete(type); continue; }
+      if (it.x !== it.tx || it.a !== it.ta || it.s !== it.ts) moving = true;
+    }
+    st.moving = moving;
+    return st;
+  }
+
+  // This frame's share of the way to a morph's target (real time: deltaTime, capped so a stall
+  // doesn't jump).
+  _morphStep() {
+    const dt = (typeof deltaTime === 'number' && deltaTime > 0) ? Math.min(100, deltaTime) : 16.7;
+    return 1 - Math.exp(-dt / UI_MORPH_MS);
+  }
+
+  // A HUD value that follows the toolbar's morph (the Mauri dial's x, the selected tool's panel):
+  // it eases to `to` with the buttons, and is there at once the first time it is asked for.
+  _morphValue(key, to) {
+    const V = this._morphVals || (this._morphVals = {}), v = V[key], g = this.game;
+    if (!v || v.level !== g.currentLevel) { V[key] = { v: to, f: frameCount, level: g.currentLevel }; return to; }
+    if (v.f !== frameCount) {
+      v.v += (to - v.v) * this._morphStep();
+      if (Math.abs(to - v.v) < 0.3) v.v = to;
+      v.f = frameCount;
+    }
+    return v.v;
   }
 
   renderToolbar(startX = this.layout.toolbarStartX, toolbarY = this.toolbarY) {
@@ -1862,6 +2044,10 @@ class GameUI {
     // Icon disc scales with the button (tuned at the 84px default); see _drawToolbarRow.
     const k = btnSize / 84;
     const disc = Math.round(48 * k);
+    const mode = this.config.fullscreen ? 'fs' : 'dock';
+    const morph = this._morphToolbar(mode, startX, slots, palette);
+    this._morphValue('rowX:' + mode, startX);   // (the mast bar's: renderMastBar)
+    const xOf = (type, x) => { const it = morph.items.get(type); return it ? it.x : x; };
 
     // The row is cached (HudCache) on each tool's state; the Storm recharge wedge and the
     // hover tooltip change every frame, so they draw live on top of it.
@@ -1871,7 +2057,7 @@ class GameUI {
     let i = 0;
     for (const type in palette) {
       const def = palette[type];
-      const x = startX + slots[i];
+      const x = xOf(type, startX + slots[i]);
       const isHovered = mouseX > x && mouseX < x + btnSize && mouseY > btnY && mouseY < btnY + btnSize;
       sig += `${type}:${this.game.selectedPlaceable === type ? 1 : 0}` +
              `${this.mauri.canAfford(def.cost) ? 1 : 0}${isHovered ? 1 : 0}${this.game.isToolLocked(type) ? 1 : 0},`;
@@ -1881,9 +2067,21 @@ class GameUI {
       i++;
     }
     const rowW = slots.length ? slots[slots.length - 1] + btnSize : 0;
-    // Bounds: the buttons' strokes overhang a few px, and the hotkey numbers sit below.
-    HudCache.draw('toolbar', startX - 6, btnY - 6, rowW + 12, btnSize + 36, sig,
-                  () => this._drawToolbarRow(startX, btnY, btnSize, slots, palette));
+    if (morph.moving) {
+      // Mid-morph: each button where it is now, at its size and fade (a leaving one without its number).
+      for (const [type, it] of morph.items) {
+        push();
+        const cx = it.x + btnSize / 2, cy = btnY + btnSize / 2;
+        translate(cx, cy); scale(it.s); translate(-cx, -cy);
+        if (it.a < 1) drawingContext.globalAlpha *= Math.max(0, it.a);
+        this._drawToolButton(type, it.def, it.i, it.x, btnY, btnSize);
+        pop();
+      }
+    } else {
+      // Bounds: the buttons' strokes overhang a few px, and the hotkey numbers sit below.
+      HudCache.draw('toolbar', startX - 6, btnY - 6, rowW + 12, btnSize + 36, sig,
+                    () => this._drawToolbarRow(startX, btnY, btnSize, slots, palette));
+    }
 
     // A tool that has just unlocked glows for a few seconds (Game.unlockTool).
     for (const u of unlockGlows) {
@@ -1921,73 +2119,77 @@ class GameUI {
   // The toolbar buttons themselves (everything but the Storm wedge and the tooltip), drawn
   // into the HudCache when a tool's state changes.
   _drawToolbarRow(startX, btnY, btnSize, slots, palette) {
+    let i = 0;
+    for (const type in palette) {
+      this._drawToolButton(type, palette[type], i, startX + slots[i], btnY, btnSize);
+      i++;
+    }
+  }
+
+  // One toolbar button at (x, btnY): `i` its place in the row (its hotkey is i + 1; -1, one on its
+  // way out of the row, has none).
+  _drawToolButton(type, def, i, x, btnY, btnSize) {
     const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
     const base = [22, 34, 28], grey = [70, 70, 70];
     // Icon disc, glyphs and labels scale with the button (tuned at the 84px default), so a
     // fit-shrunk row stays in proportion.
     const k = btnSize / 84;
     const disc = Math.round(48 * k);
+    const isSelected = this.game.selectedPlaceable === type;
+    const locked = this.game.isToolLocked(type);   // greyed until the level unlocks it
+    const canAfford = !locked && this.mauri.canAfford(def.cost);
+    const isHovered = mouseX > x && mouseX < x + btnSize &&
+                      mouseY > btnY && mouseY < btnY + btnSize;
 
-    let i = 0;
-    for (let type in palette) {
-      const def = palette[type];
-      const x = startX + slots[i];
+    // Button: framed in the colour of the fauna it's for (SPECIES_UI_COLORS) over a
+    // dark wash of it; both strengthen on hover/selection. Unaffordable tools grey out
+    // but keep a hint of the frame colour so the grouping still reads. (A level can dress a
+    // tool in another colourway, toolColorKey: the Mauri dial's green for a tool that feeds it.)
+    const hc = speciesUIColor(toolColorKey(def));
+    let bg, edge, weight;
+    if (!canAfford) {
+      bg = [35, 35, 35]; edge = mix(grey, hc, 0.35); weight = 1.5;
+    } else if (isSelected) {
+      bg = mix(base, hc, 0.38); edge = hc; weight = 3.5;
+    } else if (isHovered) {
+      bg = mix(base, hc, 0.26); edge = hc; weight = 2.5;
+    } else {
+      bg = mix(base, hc, 0.16); edge = mix(base, hc, 0.75); weight = 2;
+    }
+    fill(bg[0], bg[1], bg[2]);
+    stroke(edge[0], edge[1], edge[2]);
+    strokeWeight(weight);
+    rect(x, btnY, btnSize, btnSize, 10);
 
-      const isSelected = this.game.selectedPlaceable === type;
-      const locked = this.game.isToolLocked(type);   // greyed until the level unlocks it
-      const canAfford = !locked && this.mauri.canAfford(def.cost);
-      const isHovered = mouseX > x && mouseX < x + btnSize &&
-                        mouseY > btnY && mouseY < btnY + btnSize;
+    // Icon backing disc in the fauna colour, darkened so the sprite/glyph reads on it.
+    push();
+    translate(x + btnSize / 2, btnY + btnSize / 2 - 11 * k);
 
-      // Button: framed in the colour of the fauna it's for (SPECIES_UI_COLORS) over a
-      // dark wash of it; both strengthen on hover/selection. Unaffordable tools grey out
-      // but keep a hint of the frame colour so the grouping still reads.
-      const hc = speciesUIColor(def.fauna);
-      let bg, edge, weight;
-      if (!canAfford) {
-        bg = [35, 35, 35]; edge = mix(grey, hc, 0.35); weight = 1.5;
-      } else if (isSelected) {
-        bg = mix(base, hc, 0.38); edge = hc; weight = 3.5;
-      } else if (isHovered) {
-        bg = mix(base, hc, 0.26); edge = hc; weight = 2.5;
-      } else {
-        bg = mix(base, hc, 0.16); edge = mix(base, hc, 0.75); weight = 2;
-      }
-      fill(bg[0], bg[1], bg[2]);
-      stroke(edge[0], edge[1], edge[2]);
-      strokeWeight(weight);
-      rect(x, btnY, btnSize, btnSize, 10);
+    const discCol = canAfford ? mix([0, 0, 0], hc, 0.6) : [60, 60, 60];
+    fill(discCol[0], discCol[1], discCol[2]);
+    if (canAfford) { stroke(hc[0], hc[1], hc[2]); strokeWeight(1.5); } else noStroke();
+    ellipse(0, 0, disc, disc);
+    noStroke();
 
-      // Icon backing disc in the fauna colour, darkened so the sprite/glyph reads on it.
-      push();
-      translate(x + btnSize / 2, btnY + btnSize / 2 - 11 * k);
+    // Icon (origin is already the centre of the icon circle)
+    this.renderPlaceableIcon(def, 0, 0, Math.round(40 * k), Math.round(27 * k),
+                             canAfford ? 240 : 100);
+    pop();
 
-      const discCol = canAfford ? mix([0, 0, 0], hc, 0.6) : [60, 60, 60];
-      fill(discCol[0], discCol[1], discCol[2]);
-      if (canAfford) { stroke(hc[0], hc[1], hc[2]); strokeWeight(1.5); } else noStroke();
-      ellipse(0, 0, disc, disc);
-      noStroke();
+    // Cost (duration and the rest are in the tooltip and the selected-tool panel)
+    noStroke();
+    smallTextSize(Math.round(15 * k));
+    textAlign(CENTER, BOTTOM);
+    const costCol = locked ? [110, 110, 110] : (canAfford ? [180, 255, 190] : [255, 120, 120]);
+    fill(costCol[0], costCol[1], costCol[2]);
+    text(def.cost, x + btnSize / 2, btnY + btnSize - 5 * k);
 
-      // Icon (origin is already the centre of the icon circle)
-      this.renderPlaceableIcon(def, 0, 0, Math.round(40 * k), Math.round(27 * k),
-                               canAfford ? 240 : 100);
-      pop();
-
-      // Cost (duration and the rest are in the tooltip and the selected-tool panel)
-      noStroke();
-      smallTextSize(Math.round(15 * k));
-      textAlign(CENTER, BOTTOM);
-      const costCol = locked ? [110, 110, 110] : (canAfford ? [180, 255, 190] : [255, 120, 120]);
-      fill(costCol[0], costCol[1], costCol[2]);
-      text(def.cost, x + btnSize / 2, btnY + btnSize - 5 * k);
-
-      // Hotkey number
+    // Hotkey number
+    if (i >= 0) {
       fill(120, 150, 130);
       smallTextSize(Math.round(13 * k));
       textAlign(CENTER, TOP);
       text(i + 1, x + btnSize / 2, btnY + btnSize + 4);
-
-      i++;
     }
   }
 
@@ -2216,7 +2418,7 @@ class GameUI {
     y = y - th - 5;
 
     // Background, edged in the tool's fauna colour
-    const hc = speciesUIColor(def.fauna);
+    const hc = speciesUIColor(toolColorKey(def));
     fill(25, 40, 30, 240);
     stroke(hc[0], hc[1], hc[2]);
     strokeWeight(1.5);
@@ -2265,7 +2467,7 @@ class GameUI {
     rect(adjustedX, y, panelWidth, panelH, 8);
 
     // Icon, on the same fauna-coloured backing as its toolbar button
-    const hc = speciesUIColor(def.fauna);
+    const hc = speciesUIColor(toolColorKey(def));
     const iconCX = adjustedX + 38, iconCY = y + panelH / 2;
     fill(hc[0] * 0.6, hc[1] * 0.6, hc[2] * 0.6);
     stroke(hc[0], hc[1], hc[2]);
@@ -2305,12 +2507,14 @@ class GameUI {
     // Section 1: Goals (top)
     y = this.renderGoalsPanel(x + padding, y);
 
+    // Who goes on with the view next summer (Endless Simulation).
+    y = this.renderMigrationPanel(x + padding, y + 12, this.layout.sidebarPanelWidth, y);
+    y = this.renderGonePanel(x + padding, y + 8, this.layout.sidebarPanelWidth, y);
+
     // Section 1b: Nest Raid; a non-modal panel below goals, present while the tool toggled
-    // it open. In the kākā mast-goal year the Mast Year progress bar takes this slot instead.
+    // it open. (In the kākā mast-goal year the Mast Year bar is up instead, over the tools.)
     if (this.game._mastGoalPanelActive && this.game._mastGoalPanelActive()) {
-      const rh = Math.round(this.layout.eventLogHeight / 2);
-      this.game._renderMastGoalPanel(x + padding, y + 12, this.layout.sidebarPanelWidth, rh);
-      y = y + 12 + rh;
+      // (renderBottomBar)
     } else if (this.game._raidPanelActive && this.game._raidPanelActive()) {
       const rh = Math.round(this.layout.eventLogHeight / 2);
       this.game._renderRaidPanel(x + padding, y + 12, this.layout.sidebarPanelWidth, rh);
@@ -2408,7 +2612,7 @@ class GameUI {
       fill(goal.achieved ? 100 : 140, goal.achieved ? 130 : 200, goal.achieved ? 110 : 150);
       smallTextSize(12);
       textAlign(RIGHT, CENTER);
-      text(`+${goal.reward}`, x + panelWidth - 12, goalY + 10);
+      text(goal.prize || `+${goal.reward}`, x + panelWidth - 12, goalY + 10);   // (prize: a reward that isn't mauri, in words)
 
       goalY += 24;
     }

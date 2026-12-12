@@ -23,6 +23,8 @@
 //   eagleHunger   how hungry the new quadrant's Pouākai can be as the view arrives
 //   goalGrowth    { moa, bird }: the year's goal for a focus kind is what it opens with plus this many
 //   goalCap       { species: n }: ...but never more than this
+//   goals         'ways': the year's goals are one for each way of helping (yearGoals below), in
+//                 place of the first level's two
 //
 // Every call is behind cfg(), so no other level is touched.
 // ============================================================================
@@ -61,6 +63,7 @@ const YEAR_CROSSING = {
       for (const k of keys || []) {
         const n = game._speciesUsable(k) ? QUADRANTS.count(i, k) + QUADRANTS.followers(k) : 0;
         if (n || focusSet.has(k)) out[k] = focusSet.has(k) ? Math.max(n, C.floors.focus) : n;
+        if (focusSet.has(k) && this.isMoa(k) && QUADRANTS.cfg().onTop) out[k] = Math.max(QUADRANTS.count(i, k), C.floors.focus) + QUADRANTS.followers(k);
       }
       return out;
     };
@@ -74,6 +77,32 @@ const YEAR_CROSSING = {
     const want = arrived + ((isMoa ? C.goalGrowth.moa : C.goalGrowth.bird) ?? 2);
     const cap = C.goalCap && C.goalCap[key];
     return cap != null ? Math.min(want, cap) : want;   // (a full flock has only to stay full)
+  },
+
+  // The year's goals, where the level asks for one for each way of helping (goals: 'ways'). Each is
+  // met by a different tool, and they are judged in spring, as the followers set off, so a birth in
+  // the first weeks doesn't settle the year:
+  //   grow    the herd ends the year bigger          (food, storms, and all the rest)
+  //   found   a chick hatches at a nest of yours     (two patches of their plant)
+  //   bird    the year's bird breeds                 (its own tool: mechanics.fedClutch)
+  // (There was a fourth, none of the herd caught by the Pouākai. It isn't served: one catch, often
+  // out of the player's hands, lost it for the year, so it was missed nearly every year in play.)
+  // `goals`: the first level's, of which the birds' are kept.
+  yearGoals(game, goals, moa, opened, reward) {
+    const sim = game.simulation, sm = game.seasonManager, name = game._freeplaySpeciesName(moa);
+    const spring = (from) => sm.currentKey === 'spring' && sm.progress >= from;
+    const target = this.goalTarget(moa, opened);
+    game._foundedHatch = 0;
+    const own = [
+      { way: 'grow', name: `${name} ≥ ${target} in spring`, condition: () => spring(0) && sim.getSpeciesCount(moa) >= target },
+      { way: 'found', name: 'A chick at a nest you founded', condition: () => game._foundedHatch > 0 }
+    ];
+    for (const g of own) Object.assign(g, { reward, achieved: false });
+    if (!reward) for (const g of own.concat(goals)) g.prize = '+1 moa';   // (each goal met, one more goes on with you)
+    // (A flock that opens the year as big as it can be has to last till spring.)
+    const birds = goals.filter(g => g.bird);
+    for (const g of birds) if (g.full) { const there = g.condition; g.name += ' in spring'; g.condition = () => spring(0) && there(); }
+    return own.concat(birds);
   },
 
   // ---- The first year --------------------------------------------------------------------------
@@ -102,7 +131,7 @@ const YEAR_CROSSING = {
 
   // What makes a bird itself. (Birds are made anew from this, since a bird's own perches,
   // courts and groves belong to the ground it left.)
-  BIRD_FIELDS: ['isFemale', 'age', 'mature', 'hunger', '_bornYear', '_bornTurn', '_nextClutchYear', '_eggCooldown'],
+  BIRD_FIELDS: ['isFemale', 'age', 'mature', 'hunger', '_bornYear', '_bornTurn', '_nextClutchYear', '_eggCooldown', '_downhill'],
   birdIdentity(b) {
     const who = {};
     for (const f of this.BIRD_FIELDS) if (b[f] !== undefined) who[f] = b[f];

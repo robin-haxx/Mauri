@@ -266,9 +266,48 @@ user's notes (section 9) it was rebuilt so that places live on and only a few mo
 - [ ] **Still not simulated:** the ground between two quadrants. An animal that leaves one edge is
       set down on the next (Phase 1 and Phase 5).
 
-The dial is `ENDLESS_SIM_DIAL` at the top of `levels/level_endless_simulation.js`, and who lives
-where at the start is `ENDLESS_SIM_CAST` below it. To lean less on floors, lower `floors.other` to
-0 first: the stout-legged, giant and heavy-footed moa are the ones it holds up.
+**Rule sets (2026-12-12, `ENDLESS_BENCH.md`).** The level's start screen has a row of rule sets to
+choose between (kept for the next visit; `?rules=first|tuned|tended|living` for one visit). Each is a
+set of changes to the dial, built on the one before it:
+- **First build**: the mode as it was first built (the default).
+- **Tuned**: fewer kinds of moa to a quadrant and more of each, followers on top of the floor, gentler
+  years out of view, one goal for each way of helping, birds that breed for being fed.
+- **Tended**: what you plant in a place lasts. Lancewood seeds itself from a grown stand, and speargrass
+  from a worn-out patch; both are kept when the land is remade each loop. A hen well fed on her favoured
+  plant lays as at a nest you founded. A meal goes further out of view. Young moa who leave home make
+  for favoured food. The score counts the moa of all four quadrants.
+- **Living land**: Tended, on a land with stands of forest through its lowland (a corridor of
+  lancewood can join them for the bush moa), and under the forest a Pouākai sees a moa only from
+  close by. The pātōtara patch is the berry cache too, and the Berry Cache tool is gone. Kea come to
+  it from up to 300 away and feed there, and a kea hen in its ring may lay there (kea nest in winter,
+  in a short window, and before this hardly ever caught it perched with a full crop). Set where no moa
+  nest, it gathers the flock and grows it. Set by a nest, it brings the kea down on that nest. A raid now goes by numbers: even (48%)
+  when the kea match the nest's moa, 12 points better for each kea more and worse for each one short.
+  Kea two or more up who win take the nest: its clutch goes, its moa move to another of their nests,
+  and through the next season no moa lays there while the kea feed round it. So with many kea about,
+  berries by your own moa are a danger, and other food is the better choice. Sprouted, the berries
+  are a rich meal for any moa (1.3 times), and they count as her own favoured food toward a second
+  egg. Forest Seed draws a kākā in from a neighbouring quadrant (or from beyond the land), up to two
+  a year, and the quadrant's forest band reaches further from the next loop, against the ice.
+
+`tools/ecobench.js` plays the mode hundreds of times with stand-in players. The dial is
+`ENDLESS_SIM_DIAL` at the top of `levels/level_endless_simulation.js`, who lives where at the start is
+`ENDLESS_SIM_CAST`, and the sets are `ENDLESS_SIM_RULES` (`ENDLESS_SIM.use(key)` puts one in force).
+To lean less on floors, lower `floors.other` to 0 first: the stout-legged, giant and heavy-footed moa
+are the ones it holds up.
+
+**Start zoom (2026-12-12).** On the endless levels (`worldGrid.zoomByLoop`), a notched slider on the
+start screen sets how close the land opens, from wide (1.4) to close (2.3); the default, 1.9, is the
+zoom the levels were built at, two notches from the close end. Every loop's zoom is scaled by it. It is
+part of a run's seed: high scores keep it, Restart and Replay use it, and a seed's code carries it
+where it isn't the default ("4821-z6", in "Play a seed…" and `?seed=`; `?zoom=6` too).
+
+**The screen in play.** Under the goals, "Migrating next summer" lists the moa who will go on with the
+view (a dot: at the edge already; a ring: who would go if the year ended now). Below it, in red, "[kind]
+has left this forest patch!" for 20 seconds when a kind of moa or bird that was in the quadrant in view
+is gone from it, died out or over an edge (`QUADRANTS._watchKinds`; not while the year turns). A nest
+the kea have taken has a dashed olive ring. The Mast Year bar sits over the Mauri dial and the tools.
+The mouse's side buttons slide the 3D view's angle while held.
 
 ### Phase 1. One land (medium)
 
@@ -433,6 +472,8 @@ teaching how one species becomes two.
 | 2026-12-12 | The land's edges in 3D: four quadrants and 18 other levels, at the leanest and flattest angles | No bare edges or seams found |
 | 2026-12-12 | Second screen: what it costs the game | 0.3 ms an answer, 2.8 ms at most; nothing when closed |
 | 2026-12-12 | Old levels unchanged by the view work: all 30 other levels, the old Endless into its fifth year, the endless chapters into their third | Every animal in the same place, the same Mauri |
+| 2026-12-12 | Benchmark: 962 runs of 8 to 20 years by 16 kinds of stand-in player (`ENDLESS_BENCH.md`) | As it was: nobody playing met 30% of goals, a learner 33%, a good player 72%. Tuned: 17%, 43%, 64%. One crash found and fixed |
+| 2026-12-12 | Old levels unchanged by the tuned rules: the old Endless for 30,000 frames with tools placed, two classic levels and three story modules for 9,000, against the last commit | Every animal in the same place, the same Mauri |
 
 **Not checked:** drawing the whole land, tablets, and any run with a real player. The stand-in is a
 simple script, so its results say whether a run is stable, not whether it is fun.
@@ -451,3 +492,4 @@ simple script, so its results say whether a run is stable, not whether it is fun
 | 2026-12-11 | Chosen for that: step each quadrant's contents through the one Simulation, rather than build one large land now (Phase 1). It gives living places at once; animals still step over the gaps between windows |
 | 2026-12-12 | The user asked for a second screen showing all four quadrants, choices for the 3D view's angle, and year changes that feel continuous, above all in fast-forward from a 4th year to the next 1st, with no messy ground at the edges |
 | 2026-12-12 | Chosen for that: the simulation's year change is untouched, and the view runs its own longer, eased move over the top. Plants past the window are for show, except in Endless Simulation, where the neighbours' own are drawn. Fast-forward drops to normal speed while the view moves. The second screen keeps the game running when its tab is hidden |
+| 2026-12-12 | The user asked for a benchmark to find how to give goals, set populations and make the player's use of the ecology count. Result: `ENDLESS_BENCH.md`, and a tuned preset behind `rules=tuned`. Whether it becomes the mode's default is the user's to decide |

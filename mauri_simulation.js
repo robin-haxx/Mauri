@@ -50,6 +50,9 @@ class Simulation {
     // actually turns into chicks. Set by Game._triggerRimuScramble; pruned in update().
     this.scrambleSites = [];
 
+    // The Pouākai pairs' eyries (mechanics.eagleLife, mauri_eyrie.js): drawn with the nests.
+    this.eyries = [];
+
     this._speciesStableTimes = {};
     this.speciesLastAlive = {};
 
@@ -515,7 +518,7 @@ class Simulation {
   getNearestNestingSite(x, y, radius = Infinity, speciesKey = null, who = null) {
     if (who && who._homeNest) {
       const h = who._homeNest;
-      if (h.alive === false) return null;
+      if (h.alive === false || (h.keaHeld && this.keaHolds(h))) return null;
       return (radius === Infinity || (h.pos.x - x) ** 2 + (h.pos.y - y) ** 2 <= radius * radius) ? h : null;
     }
     const forestSpecies = speciesKey === 'little_bush_moa';
@@ -527,6 +530,7 @@ class Simulation {
       // A designated nest is its own species': other moa neither gather nor lay there.
       if (speciesKey && s.reservedFor && s.reservedFor !== speciesKey) continue;
       if (who && s.heldBy && !s.heldBy.includes(who)) continue;
+      if (speciesKey && s.keaHeld && this.keaHolds(s)) continue;   // (the kea's for now: keaTakeNest)
       const dx = s.pos.x - x, dy = s.pos.y - y, dSq = dx * dx + dy * dy;
       // Soft habitat preference: forest moa favour forest sites (feel them nearer).
       const eff = (forestSpecies && s.habitat === 'forest') ? dSq * 0.5 : dSq;
@@ -848,7 +852,7 @@ class Simulation {
     const prey = this.getClosestMoa(x, y, 600);
     if (prey) {
       const near = this.findWalkablePositionNear(prey.pos.x, prey.pos.y, 70);
-      cx = near.x; cy = near.y;
+      if (near) { cx = near.x; cy = near.y; }   // (none: prey on a scrap of ground, ice all round)
     }
     eagle.nest.set(cx, cy);
     eagle.patrolCenter.set(cx, cy);
@@ -931,6 +935,8 @@ class Simulation {
     }
 
     this._assignEagleNest(eaglet, egg.pos.x, egg.pos.y);
+    // (eagleLife: it lives at its parents' eyrie till grown, at matureYears. mauri_eyrie.js)
+    if (typeof EAGLE_LIFE !== 'undefined' && EAGLE_LIFE.cfg()) EAGLE_LIFE.hatched(this, eaglet, egg);
     this.eagles.push(eaglet);
 
     if (this.stats && this.stats.eagleBirths !== undefined) this.stats.eagleBirths++;
@@ -1115,6 +1121,18 @@ class Simulation {
   // An eagle takes an adult flighted bird. Leaner than the moa catch: no mauri reward
   // and no MOA_KILLED event. Two floors shield the last few (the year's dynamic floor via
   // isSpeciesProtected, and the bird's own species populationFloor).
+  // Whether a Pouākai may take this bird or moa now: not one held at a floor (the year's, through
+  // isSpeciesProtected, or a bird's own populationFloor), nor one a story spares. The strike asks
+  // this (handleEagleCatchFlyer, handleEagleCatch); with mechanics.eagleSparesFloor so does the
+  // choice of prey, so a bird it would be refused isn't chased.
+  eagleMayTake(prey) {
+    const key = prey.speciesKey;
+    if (this.eagleSpare && this.eagleSpare.has(key)) return false;
+    if (this.isSpeciesProtected && this.isSpeciesProtected(key)) return false;
+    const ownFloor = (typeof prey._populationFloor === 'function') ? prey._populationFloor() : 0;
+    return !(ownFloor > 0 && this.getSpeciesCount(key) <= ownFloor);
+  }
+
   handleEagleCatchFlyer(eagle, prey) {
     const key = prey.speciesKey;
     const ownFloor = (typeof prey._populationFloor === 'function') ? prey._populationFloor() : 0;
@@ -1209,14 +1227,48 @@ class Simulation {
   // for kea raiding on their own (keaRaidsEggs: 'odds'); the numbers are mechanics.keaRaid.
   // `at` stands in for a site when an egg lies in the open. `species`: the nest's kind, so only
   // its own moa count (the egg's parentSpecies); without it, every moa near.
-  raidSuccessChance(site, at = null, species = null) {
+  // With keaRaid.margin { even, step } and `kea`, how many kea are at the nest, the kea's numbers
+  // count as well: `even` when they match the moa, `step` more for each kea over them and less for
+  // each one short (never better than baseSuccess, the odds at a nest with no moa by it).
+  raidSuccessChance(site, at = null, species = null, kea = null) {
     const cfg = (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.keaRaid) || {};
     const p = site ? site.pos : at;
     if (!p) return 1;
     const moa = this.moaNear(p, cfg.moaRadius ?? 90, species);
-    const prob = (cfg.baseSuccess ?? 0.9) - (cfg.moaPenalty ?? 0.12) * moa;
+    const base = cfg.baseSuccess ?? 0.9, mg = cfg.margin;
+    const prob = (mg && kea != null && moa > 0) ? Math.min(base, (mg.even ?? 0.48) + (mg.step ?? 0.12) * (kea - moa))
+                                                : base - (cfg.moaPenalty ?? 0.12) * moa;
     return Math.max(cfg.minSuccess ?? 0.05, Math.min(1, prob));
   }
+
+  // Kea that win a raid on a nest by `margin` or more over its moa take the nest (a level's rule,
+  // keaRaid.takeover { margin, seasons, ring }): the rest of its clutch goes, its moa are sent to
+  // another nest of theirs, and for this season and the next (`seasons` in all) it is the kea's:
+  // no moa gathers or lays there (getNearestNestingSite), and kea feed round it as at a pātōtara
+  // patch (Kea._cacheFeed). True when they took it.
+  keaTakeNest(site, kea, moa) {
+    const T = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.keaRaid && LEVEL_MECHANICS.keaRaid.takeover;
+    if (!T || !site || site.alive === false || kea - moa < (T.margin ?? 2)) return false;
+    site.keaHeld = { till: (this.seasonTurns || 0) + (T.seasons ?? 2) };
+    let eaten = 0;
+    for (const e of this.eggs) {
+      if (!e.alive || e.hatched || (e.offspringType && e.offspringType !== 'moa') || e._story) continue;
+      if (site.isInRange(e.pos)) { e.alive = false; eaten++; }
+    }
+    if (eaten) { this.markEggGridDirty(); if (this.stats) this.stats.eggsRaided = (this.stats.eggsRaided || 0) + eaten; }
+    const R2 = (site.radius * 2.2) ** 2;
+    for (const m of this.moas) {
+      if (!m.alive || m.lifeScript || (m.pos.x - site.pos.x) ** 2 + (m.pos.y - site.pos.y) ** 2 > R2) continue;
+      const alt = this.getNearestNestingSite(m.pos.x, m.pos.y, Infinity, m.speciesKey);
+      if (alt) { m.migrationTarget = alt.pos.copy(); m.isMigrating = true; m.migrationCooldown = 0; }
+    }
+    this._addDisturbance(site.pos.x, site.pos.y);
+    this._invalidateCache();
+    return true;
+  }
+
+  // Do the kea hold this nest now (keaTakeNest)?
+  keaHolds(site) { return !!(site && site.keaHeld && (this.seasonTurns || 0) < site.keaHeld.till); }
 
   // A kea raid that took an egg (keaRaidsEggs 'odds') unsettles that nest's herd: the grown moa
   // of the egg's species within keaRaid.unsettleRadius (110) of it walk off to a new home range
@@ -1364,6 +1416,10 @@ class Simulation {
     if (type === 'keaLure' && this.otherEntities && this.otherEntities.kea) {
       for (const k of this.otherEntities.kea) { if (k && k.alive) k._lureChoiceTimer = 0; }
     }
+    // A Forest Seed the player sets down where quadrants live on (mechanics.forestSeed): forest
+    // for that quadrant's next loop, and kākā come for it.
+    if (type === 'forestBoost' && !(opts && opts.quiet) && typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.forestSeed &&
+        typeof QUADRANTS !== 'undefined' && QUADRANTS.on()) QUADRANTS.forestSeeded(this);
     return placeable;
   }
   
@@ -1530,7 +1586,7 @@ class Simulation {
   // isn't already forest (the player expanding the forest downslope). Density-gated per
   // spot and capped per patch, so it grows a grove not a carpet. Distinct from disperseSeed
   // (natural recruitment, which refuses non-forest biomes).
-  growForestAt(x, y, radius, patchCap = 8) {
+  growForestAt(x, y, radius, patchCap = 8, sown = false) {
     if (typeof Plant === 'undefined' || typeof FOREST_TREES === 'undefined') return false;
     const M = (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS) ? LEVEL_MECHANICS : {};
     const cap = M.maxPlants ?? this.config.maxPlants ?? 1200;
@@ -1555,6 +1611,7 @@ class Simulation {
       const type = random() < 0.6 ? 'rimu' : 'beech';   // podocarp-led
       const seedling = new Plant(px, py, type, this.terrain, biome.key);
       seedling.growth = 0.4;    // start as a visible young tree, not a tiny sprout (reads sooner)
+      if (sown) seedling.sown = (this.seasonTurns || 0) + 1;   // (by the player, and when: see Kereru._fedByPlayer and the mast goal)
       this.addPlant(seedling);
       return true;
     }
@@ -1795,6 +1852,52 @@ class Simulation {
       n++;
     }
     return n;
+  }
+
+  // ---- Favoured plants that seed themselves (mechanics.favouredSpread) ------------------------
+  // What a player plants for a moa outlives the year it was planted in. One entry for each plant
+  // type that spreads: { kind, season, radius, crowd, chance, from, growUp, keep, biomes }.
+  //   from 'grown'  only a grown plant seeds (lancewood: a stand's trees after their first year).
+  //                 Young lancewood is the bush moa's favoured browse; grown, it is out of reach.
+  //                 A young one left unbrowsed `growUp` years grows up and seeds in its turn, so
+  //                 a grove spreads where few moa feed on it and holds where many do.
+  //   from 'any'    every plant of the type seeds (speargrass). `keep` (Placeable._expire): a
+  //                 patch that wears out leaves its plants standing, wild.
+  // In its `season` each parent may (with `chance`) bring up one young plant within `radius`,
+  // where fewer than `crowd` young of its type stand. The young are wild plants: eaten, they grow
+  // back as any plant does, and they feed their own kind (`kind`) far better than others.
+  _spreadFavoured(season) {
+    const S = LEVEL_MECHANICS.favouredSpread, t = this.terrain;
+    const cap = LEVEL_MECHANICS.maxPlants ?? this.config.maxPlants ?? 1200;
+    const now = placeableWorldClock(), year = 4 * ((typeof CONFIG !== 'undefined' && CONFIG.seasonDuration) || 3600);
+    for (const type in S) {
+      const R = S[type];
+      if (R.season !== season) continue;
+      // (A plant of a patch that has gone is gone with it.)
+      const all = this.plants.filter(p => p.type === type && (!p.parentPlaceable || p.parentPlaceable.alive));
+      if (R.growUp) for (const p of all) if (!p.matured && !p.isSpawned && now - Math.max(p._eatenAt || 0, p._bornAt || 0) >= R.growUp * year) p.mature();
+      const young = all.filter(p => !p.matured);
+      const parents = all.filter(p => R.from === 'any' || p.matured);
+      const biomes = R.biomes || (PLACEABLES[type] && PLACEABLES[type].allowedBiomes) || null;
+      for (const p of parents) {
+        if (this.plants.length >= cap) return;
+        if (random() >= (R.chance ?? 0.5)) continue;
+        const a = random(TWO_PI), d = random(10, R.radius);
+        const x = p.pos.x + Math.cos(a) * d, y = p.pos.y + Math.sin(a) * d;
+        if (!t.isWalkable(x, y)) continue;
+        const biome = t.getBiomeAt(x, y);
+        if (!biome || !biome.canHavePlants || (biomes && !biomes.includes(biome.key))) continue;
+        const r2 = R.radius * R.radius;
+        if (young.filter(q => (q.pos.x - x) ** 2 + (q.pos.y - y) ** 2 < r2).length >= R.crowd) continue;
+        const n = new Plant(x, y, type, t, biome.key);
+        n.favouredSpecies = R.kind;
+        n.growth = 0.3;
+        n._bornAt = now;
+        const before = this.plants.length;
+        this.addPlant(n);
+        if (this.plants.length > before) young.push(n);
+      }
+    }
   }
 
   // Whether (x, y) is forest: a forest biome (mechanics.forestBiomes, else the podocarp and
@@ -2094,6 +2197,7 @@ class Simulation {
             newMoa._bornYear = Math.floor((this.seasonTurns || 0) / 4);   // (a species on the calendar matures by the year)
             newMoa._bornTurn = (this.seasonTurns || 0) + ((this.seasonManager && this.seasonManager.progress) || 0);
             newMoa._sim = this;
+            if (egg.atFounded && this.game) this.game._foundedHatch = (this.game._foundedHatch || 0) + 1;   // (a goal's: YEAR_CROSSING.yearGoals)
             // Its family: the hen that laid the egg and her mate. An egg set down by a level
             // (addEggAt) takes the nearest hen of its kind as its mother where the level links
             // families (mechanics.familyLinks).
@@ -2282,6 +2386,7 @@ class Simulation {
   }
   
   onSeasonChange() {
+    if (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.favouredSpread) this._spreadFavoured(this.seasonManager.currentKey);
     const plants = this.plants;
     const seasonManager = this.seasonManager;
     const dormancyChance = seasonManager.getDormancyChance();
@@ -2345,6 +2450,7 @@ class Simulation {
 
     // Layer 0: Nesting sites (ground scrapes, under everything else).
     if (this.nestingSites.length) this._renderFiltered(this.nestingSites, 0, null, true, inView);
+    if (this.eyries.length) this._renderFiltered(this.eyries, 0, null, true, inView);
 
     // Layer 1: Ground plants (pre-partitioned; no per-plant type filter)
     this._renderOwnPlants(this.groundPlants, 0, inView, _own, _ga);
@@ -2461,6 +2567,7 @@ class Simulation {
     for (let i = 0; i < low.length; i++) SCENERY.draw(low[i]);
     dc.globalAlpha = full * own.cast;
     if (this.nestingSites.length) this._billboardList(this.nestingSites, 0, null, inView, lift, 'render');
+    if (this.eyries.length) this._billboardList(this.eyries, 0, null, inView, lift, 'render');
     dc.globalAlpha = full;
     if (part) {
       low.length = 0;

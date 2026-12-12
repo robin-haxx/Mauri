@@ -138,7 +138,15 @@ class Kea extends Kereru {
     // you place the cache. Skipped for a bird that died this tick.
     if (this.alive) {
       const fed = this._cacheFeed(sim);
-      if (fed > 0) this.hunger = Math.max(0, this.hunger - fed * dt);
+      if (fed > 0) { this.hunger = Math.max(0, this.hunger - fed * dt); this._treatedTurn = sim.seasonTurns || 0; }
+      // (Where a patch is a nesting ground, mechanics.berryPatch.nest: a hen in its ring is fed
+      // enough to lay, and may, perched or on the wing, as one perched at her own tree may.)
+      const BP = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.berryPatch;
+      this._patchFed = !!(fed > 0 && BP && BP.nest);
+      if (this._patchFed && this.state !== KERERU_STATE.PERCHED && (this._reproCheckTimer -= dt) <= 0) {
+        this._reproCheckTimer = this._reproCheckFrames;
+        this._tryReproduce(sim);
+      }
     }
 
     if (!this._grounded && !this._fleeingStorm && !this._refuge && this.state === KERERU_STATE.FLYING) {
@@ -294,9 +302,11 @@ class Kea extends Kereru {
         const dx = o._perchTree.pos.x - p.pos.x, dy = o._perchTree.pos.y - p.pos.y;
         if (dx * dx + dy * dy < crowdR2) crowd++;
       }
-      let siteBonus = 0;
+      let siteBonus = 0, heldBonus = 0;
       for (let s = 0; s < sites.length; s++) {
         const st = sites[s];
+        // (A nest the kea hold draws them as a berry patch does: Simulation.keaTakeNest.)
+        if (st.keaHeld && sim.keaHolds && sim.keaHolds(st) && (st.pos.x - p.pos.x) ** 2 + (st.pos.y - p.pos.y) ** 2 < siteR2) heldBonus = this._perchLureBonus;
         if (!st.alive || (st.eggCount || 0) <= 0) continue;
         const dx = st.pos.x - p.pos.x, dy = st.pos.y - p.pos.y;
         if (dx * dx + dy * dy < siteR2) { siteBonus = this._perchSiteBonus; break; }
@@ -308,7 +318,7 @@ class Kea extends Kereru {
         if (dx * dx + dy * dy < lureR2) lureBonus = this._perchLureBonus;
       }
       // Small jitter breaks ties so kea choosing at the same moment don't all land on one tree.
-      const score = food + siteBonus + lureBonus - crowd * this._perchCrowdWeight + random() * 0.5;
+      const score = food + siteBonus + Math.max(lureBonus, heldBonus) - crowd * this._perchCrowdWeight + random() * 0.5;
       if (score > bestScore) { bestScore = score; best = p; }
     }
     if (best) this._perchTree = best;
@@ -351,18 +361,37 @@ class Kea extends Kereru {
   // Feed-per-frame a kea gets from standing in a Berry Cache's ring; 0 outside every cache. The
   // ring is the cache's visible coverage radius. The amount cancels the base hunger tick
   // (this.hungerRate) plus a net bonus, so hunger falls net-positive while inside any cache.
+  // (A level with mechanics.berryPatch { ring }: a pātōtara patch is the berry cache, and feeds
+  // kea out to `ring` from it.)
   _cacheFeed(sim) {
     const list = sim.placeables;
     if (!list) return 0;
     const px = this.pos.x, py = this.pos.y;
+    const BP = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.berryPatch;
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
-      if (!p.alive || p.type !== 'keaLure') continue;
-      const r = (p.def && (p.def.coverRadius || p.def.radius)) || 150;
+      if (!p.alive || (p.type !== 'keaLure' && !(BP && p.type === 'patotara'))) continue;
+      const r = p.type === 'patotara' ? (BP.ring || 90) : (p.def && (p.def.coverRadius || p.def.radius)) || 150;
       const dx = p.pos.x - px, dy = p.pos.y - py;
       if (dx * dx + dy * dy <= r * r) return this.hungerRate + this._cacheFeedBonus;
     }
+    // (A nest the kea have taken, Simulation.keaTakeNest, feeds them as a patch does while they hold it.)
+    const held = this._heldNestNear(sim);
+    if (held) return this.hungerRate + this._cacheFeedBonus;
     return 0;
+  }
+
+  // A nest the kea hold (Simulation.keaTakeNest) within keaRaid.takeover.ring (90) of this kea, or null.
+  _heldNestNear(sim) {
+    const T = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.keaRaid && LEVEL_MECHANICS.keaRaid.takeover;
+    if (!T || !sim.keaHolds) return null;
+    const r = T.ring ?? 90, sites = sim.nestingSites || [];
+    for (let i = 0; i < sites.length; i++) {
+      const s = sites[i];
+      if (!s.keaHeld || !sim.keaHolds(s)) continue;
+      if ((s.pos.x - this.pos.x) ** 2 + (s.pos.y - this.pos.y) ** 2 <= r * r) return s;
+    }
+    return null;
   }
 
   // Choose which in-range Berry Cache to head for. Each is scored by nutrition per bird
@@ -738,7 +767,7 @@ class Kea extends Kereru {
         return;
       }
       // At the odds: the moa around the nest decide it. A kea that loses is driven off.
-      const success = mode === 'odds' && sim.raidSuccessChance ? random() < sim.raidSuccessChance(site, egg.pos, egg.parentSpecies) : true;
+      const success = mode === 'odds' && sim.raidSuccessChance ? random() < sim.raidSuccessChance(site, egg.pos, egg.parentSpecies, 1) : true;
       if (success) this._raidWon(sim, egg, mode);
       else this._raidLost(sim, egg);
       if (mode === 'odds') this._raidEvent(sim, site, success, egg);
@@ -796,15 +825,21 @@ class Kea extends Kereru {
         attackers: () => kea.filter(k => k.alive && k._standoff === raid).length,
         // (Only the nest's own kind defend it, and are shown: another herd by it is no help.)
         defenders: () => sim.moaNear(at, moaR, egg.parentSpecies),
-        chance: () => sim.raidSuccessChance(site, egg.pos, egg.parentSpecies),
+        chance: () => sim.raidSuccessChance(site, egg.pos, egg.parentSpecies, kea.filter(k => k.alive && k._standoff === raid).length),
         alive: () => egg.alive && !egg.hatched && kea.some(k => k.alive && k._standoff === raid),
         onRoll: (success) => {
           const here = kea.filter(k => k.alive && k._standoff === raid);
           for (const k of here) { k._standoff = null; k._slot = null; }
           if (!here.length) return;
           if (success) {
+            const guard = sim.moaNear(at, moaR, egg.parentSpecies);
             here[0]._raidWon(sim, egg, 'odds');
             for (const k of here.slice(1)) { k._raidCooldown = k._raidCfg().cooldown; }
+            // (Enough of them over the nest's moa: they take the nest, Simulation.keaTakeNest.)
+            if (sim.keaTakeNest && sim.keaTakeNest(site, here.length, guard) && g && g.addNotification) {
+              const name = g._freeplaySpeciesName ? g._freeplaySpeciesName(egg.parentSpecies) : 'moa';
+              g.addNotification(`${here.length} kea took the ${name} nest from ${guard}. It's theirs through next season.`, 'error');
+            }
           } else {
             for (const k of here) k._raidLost(sim, egg);
           }

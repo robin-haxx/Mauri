@@ -65,6 +65,9 @@ const SAVEGAME = {
       seconds: Math.round(e.seconds || 0), goals: e.goals || 0, date: now
     };
     if (e.source === 'replay' || e.source === 'url') entry.replayed = true;
+    if (e.rules) entry.rules = e.rules;   // (a level with rule sets: which were in force)
+    // (A level with a start zoom: its notch, where it isn't the one the levels were built at.)
+    if (e.zoom != null && typeof START_ZOOM !== 'undefined' && e.zoom !== START_ZOOM.DEFAULT) entry.zoom = e.zoom;
 
     const s = P.stats[id] || (P.stats[id] = {
       attempts: 0, won: 0, lost: 0, ended: 0, quit: 0, seconds: 0,

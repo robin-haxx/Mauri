@@ -131,6 +131,7 @@ class Moa extends Boid {
     this.currentState = MOA_STATE.IDLE;
     this.panicLevel = 0;
     this.inShelter = false;
+    this._favFed = 0;        // food from her kind's favoured plant since her last clutch (mechanics.wellFed)
     
     // Hunger
     this.hunger = random(15, 35);
@@ -934,7 +935,7 @@ class Moa extends Boid {
       e => e.alive && !e.hatched && e.offspringType !== 'eagle');
 
     // Lay at the nearest established nesting site if one is close, so eggs cluster. Else in place.
-    let ex = this.pos.x, ey = this.pos.y, nestBonus = 1, founded = null;
+    let ex = this.pos.x, ey = this.pos.y, nestBonus = 1, founded = null, theirs = false;
     if (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.nestingSites && simulation.getNearestNestingSite) {
       const snap = LEVEL_MECHANICS.nestingSites.laySnapRadius ?? 160;
       const site = simulation.getNearestNestingSite(this.pos.x, this.pos.y, snap, this.speciesKey, this);
@@ -943,9 +944,11 @@ class Moa extends Boid {
         ey = site.pos.y + random(-site.radius * 0.4, site.radius * 0.4);
         nestBonus = LEVEL_MECHANICS.nestingSites.eggSpeedBonus ?? 1;   // a nest's clutch hatches sooner
         if (!site.reservedFor) founded = LEVEL_MECHANICS.nestingSites.founded || null;
+        theirs = !!site.playerMade;
       }
     }
     const egg = simulation.addEgg(ex, ey);
+    egg.atFounded = theirs;                  // (laid at a nest the player founded: a goal can ask for it)
     egg.speedBonus = Math.max(this.eggSpeedBonus, nestBonus);
     if (this.speciesKey) egg.parentSpecies = this.speciesKey;
     egg.mother = this;                       // (the chick's family: Simulation's hatch reads these)
@@ -953,6 +956,15 @@ class Moa extends Boid {
     // On the calendar, her next clutch is a year or more away.
     const _cal = this._calendar();
     if (_cal) { const ev = _cal.every || [1, 1]; this._nextClutchYear = this._yearNow() + ev[0] + Math.floor(random(ev[1] - ev[0] + 1)); }
+    // mechanics.wellFed { fed, secondEgg, restYears } (a level's rule): a hen who has had `fed`
+    // hunger's worth of her kind's favoured plant (lancewood, speargrass: its plants or a stand of
+    // them) since her last clutch lays as well as at a nest the player founded, wherever she lays.
+    const WF = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.wellFed;
+    if (_cal && WF && this._favFed >= WF.fed) {
+      founded = founded ? { secondEgg: Math.max(founded.secondEgg || 0, WF.secondEgg || 0), restYears: Math.min(founded.restYears ?? 9, WF.restYears ?? 9) } : WF;
+      this._wellFedClutches = (this._wellFedClutches || 0) + 1;
+    }
+    this._favFed = 0;
     // nestingSites.founded { secondEgg, restYears } (a level's rule): what a nest the player
     // founded is worth to a hen who keeps the calendar. She may lay a second egg there, and she
     // rests no longer than restYears before her next clutch.
@@ -961,6 +973,7 @@ class Moa extends Boid {
       if (founded.secondEgg && random() < founded.secondEgg && simulation.getSpeciesCount(this.speciesKey) + 1 < _cap) {
         const two = simulation.addEgg(ex + random(-8, 8), ey + random(-5, 5));
         two.speedBonus = egg.speedBonus;
+        two.atFounded = theirs;
         two.parentSpecies = egg.parentSpecies;
         two.mother = this; two.father = egg.father;
       }
@@ -1102,12 +1115,27 @@ class Moa extends Boid {
     this.isFeeding = false;
     this.feedingAt = null;
     let hungerMod = 1, feedTotal = 0;
+    // mechanics.groveCover { spot } (a level's rule): a grown stand (lancewood after its first
+    // year) is cover as well: a Pouākai sees a moa in it only within `spot` of its hunting reach.
+    const grove = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.groveCover;
+    // mechanics.forestCover { spot, biomes } (a level's rule): under the forest's canopy a moa is
+    // hidden the same way, so a stand of forest is a safe way through.
+    const canopy = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.forestCover;
+    if (canopy && this.terrain && this.terrain.getBiomeAt) {
+      const b = this.terrain.getBiomeAt(this.pos.x, this.pos.y);
+      if (b && (canopy.biomes || ['forestRefuge']).includes(b.key)) { this.inShelter = true; this.shelterSpotFrac = canopy.spot ?? 0.5; }
+    }
     
     for (let i = 0; i < placeables.length; i++) {
       const p = placeables[i];
       if (!p.alive || !p.isInRange(this.pos)) continue;
       
       const d = p.def;
+      if (grove && p.matured) {
+        const spot = grove.spot ?? 0.5;
+        this.shelterSpotFrac = this.inShelter ? Math.min(this.shelterSpotFrac, spot) : spot;
+        this.inShelter = true;
+      }
       if (d.blocksEagleVision) {
         // The best cover wins: a full-hiding shelter (no eagleSpotFrac) beats a partial one.
         const spot = d.eagleSpotFrac || 0;
@@ -1118,9 +1146,12 @@ class Moa extends Boid {
       if (d.eggSpeedBonus) this.eggSpeedBonus = Math.max(this.eggSpeedBonus, d.eggSpeedBonus * p.seasonalMultiplier);
       if (d.hungerSlowdown) hungerMod = Math.min(hungerMod, d.hungerSlowdown);
       if (d.feedingRate) {
-        const fed = p.feedMoa(this, dt);
+        let fed = p.feedMoa(this, dt);
         if (fed > 0) {          // a species-exclusive feeder returns 0 to the wrong moa
+          const berries = p.type === 'patotara' && !p.unsprouted && this._berryMeal(null);   // (as _berryMeal)
+          if (berries) fed *= berries;
           feedTotal += fed;
+          if (d.favouredSpecies === this.speciesKey || berries) this._favFed += Math.min(fed, this.hunger);
           // A moa bound for a place (_boundFor: a story's walk, see _keepWalking) that is not
           // hungry takes a mouthful in passing but does not stop. Otherwise a moa standing in a
           // feeder's reach counts as feeding whatever its hunger, so a family at a waterhole
@@ -1249,11 +1280,16 @@ class Moa extends Boid {
 
         // Diet breadth. A favoured planted resource yields little to species it isn't favoured
         // by (a targeted founder subsidy); non-focal competitors instead win more from wild flora.
-        if (this.targetPlant.favouredSpecies) {
+        // (Pātōtara berries the player grew, where mechanics.berryPatch.feedsMoa: a rich meal for any
+        // moa, and one that counts as her own kind's favoured food toward mechanics.wellFed.)
+        const berries = this._berryMeal(this.targetPlant);
+        if (berries) {
+          gain *= berries;
+          this._favFed += gain;
+        } else if (this.targetPlant.favouredSpecies) {
           if (this.targetPlant.favouredSpecies !== this.speciesKey) {
             gain *= (typeof LEVEL_MECHANICS !== 'undefined' ? (LEVEL_MECHANICS.unfavouredBrowsePenalty ?? 0.25) : 0.25);
-          }
-          // else: browsing its own favoured plant; full gain.
+          } else this._favFed += gain;   // browsing its own favoured plant; full gain.
         } else if (!this.isFocal && typeof LEVEL_MECHANICS !== 'undefined') {
           gain *= (LEVEL_MECHANICS.nonFocalGeneralistBonus ?? 1); // wild plant + generalist
         } else if (this.isFocal && typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.focalWildFoodMult != null &&
@@ -1265,6 +1301,8 @@ class Moa extends Boid {
           gain *= LEVEL_MECHANICS.focalWildFoodMult;
         }
 
+        // Out of view on a living land, a meal goes further (livingQuadrants.awayFood).
+        if (typeof QUADRANTS !== 'undefined' && QUADRANTS._in) gain *= QUADRANTS.awayFood();
         this.hunger = Math.max(0, this.hunger - gain);
         mauri.earnFromEating(mauri.onMoaEat, this.pos.x, this.pos.y);
         this.targetPlant = null;
@@ -1332,11 +1370,20 @@ class Moa extends Boid {
       if (p.favouredSpecies) {
         if (p.favouredSpecies === this.speciesKey) score *= 0.6;  // prefer own resource
         else score *= 4.0;                                        // largely ignore others'
-      }
+      } else if (this._berryMeal(p)) score *= 0.6;                 // grown berries, as good as her own
       
       if (score < bestScore) { bestScore = score; best = p; }
     }
     return best;
+  }
+
+  // Pātōtara berries the player grew (a patch's plant, sprouted), where mechanics.berryPatch.feedsMoa
+  // is set: how much more the meal is worth, for a moa of any kind. Else 0. (p null: whether the rule is on.)
+  _berryMeal(p) {
+    const BP = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.berryPatch;
+    if (!BP || !BP.feedsMoa) return 0;
+    if (p && !(p.isSpawned && p.type === 'patotara' && !p.unsprouted)) return 0;
+    return BP.feedsMoa;
   }
 
   // ============================================

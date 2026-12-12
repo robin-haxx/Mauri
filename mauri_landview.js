@@ -124,7 +124,7 @@ const SCENERY = {
         const wx = ox + x, wy = oy + y;
         const elev = inside ? t.heightMap[Math.min(t.gridRows - 1, wy * t.invScale | 0) * t.gridCols + Math.min(t.gridCols - 1, wx * t.invScale | 0)]
           : t.drawnElevation(wx, wy);
-        const biome = t.getBiomeFromElevation(elev);
+        const biome = t.biomeAt(elev, wx, wy);
         if (!biome.canHavePlants || (t.features.length && t._inFeatureWater(wx, wy))) continue;
         const kinds = biome.plantTypes;
         const type = biome.plantWeights ? this._weighted(kinds, biome.plantWeights, pick) : kinds[(pick * kinds.length) | 0];
@@ -430,7 +430,7 @@ const LAND_PREP = {
 
   _free(J) { for (const k in J.flat || {}) freeGraphics(J.flat[k]); J.flat = null; },
 
-  _key(t, want) { return [want.advance, want.zoom, t._glBuildId || 0, t.seed, t.glacialAdvance, t.mapWidth, CONFIG.gameAreaWidth, CONFIG.gameAreaHeight].join('|'); },
+  _key(t, want) { return [want.advance, want.zoom, t._glBuildId || 0, t.seed, t.glacialAdvance, t.mapWidth, CONFIG.gameAreaWidth, CONFIG.gameAreaHeight, t._forestSig()].join('|'); },
 
   // Each drawn frame: from the winter before the land is due to change, work on it.
   update(game) {
@@ -452,6 +452,7 @@ const LAND_PREP = {
     const t = game.terrain;
     const land = Object.assign(Object.create(Object.getPrototypeOf(t)), t);
     land._morph = null; land._pan = null;
+    if (t.forestGain) land.forestGain = Object.assign({}, t.forestGain);   // (as it stands now: a change starts the job again, _key)
     land.glacialAdvance = want.advance;
     if (want.zoom != null) land._setWindowSize(want.zoom);
     const before = Object.assign({}, land);
@@ -500,8 +501,8 @@ const LAND_PREP = {
 // Two numbers, `tilt` (how far the view leans over) and `relief` (how tall the hills stand for
 // that): see Projection.fromView. Set on two sliders: in Settings on the level select, on a small
 // panel over the game (the pause card's "View Angle", or A), or on the second screen; [ and ] step
-// the tilt in play; ?tilt=0.34&relief=1.2 in the address sets them for one visit. Saved with the
-// other settings. The view eases to a new angle.
+// the tilt in play, and the mouse's side buttons slide it while held; ?tilt=0.34&relief=1.2 sets them
+// for one visit. Saved with the other settings. The view eases to a new angle.
 const VIEW_ANGLE = {
   KEY: 'mauri_viewAngle',
   TILT: 0.28, RELIEF: 1,       // the game's own (CONFIG.view3DK / view3DLiftFrac: load)
@@ -534,8 +535,9 @@ const VIEW_ANGLE = {
   // What Projection.configure should have just now.
   shown() { return Projection.fromView(this._t, this._r); },
 
-  // Each drawn frame: ease to the angle wanted.
+  // Each drawn frame: slide the angle while a side button is held (_hold), and ease to the angle wanted.
   update(game) {
+    if (this._hold) this._slide();
     const dt = this.tilt - this._t, dr = this.relief - this._r;
     if (!dt && !dr) return;
     this._t = Math.abs(dt) < 0.0005 ? this.tilt : this._t + dt * 0.16;
@@ -572,6 +574,55 @@ const VIEW_ANGLE = {
     } else game.addNotification('The view angle is for the 3D view (V)', 'info');
     touchSound('tick');
     return true;
+  },
+
+  // The mouse's side buttons slide it while held, SLIDE a second: forward (mouse 5) leans the view
+  // lower, back (mouse 4) looks down from higher. Caught before anything else hears them (p5 would
+  // take them for a click), and they no longer take the browser back or forward a page.
+  // (Called once, from setup.)
+  SLIDE: 0.18,
+  _hold: null,          // a side button held: { dir, tilt, at, from, t0 }
+  // The held slide, by the clock (each drawn frame, and on letting go).
+  _slide() {
+    const H = this._hold, now = performance.now(), sec = Math.min(0.25, (now - H.at) / 1000);
+    H.at = now;
+    H.tilt = Math.max(Projection.TILT_MIN, Math.min(Projection.TILT_MAX, H.tilt + H.dir * this.SLIDE * sec));
+    this.set(H.tilt, this.relief, { save: false });
+    this._peek = 150;
+  },
+  listenSideButtons() {
+    if (typeof window === 'undefined' || !window.addEventListener) return;
+    const side = (e) => e.button === 3 || e.button === 4;
+    const stop = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
+    // (Let go: a press too short to have slid a step is a step, as [ and ] are.)
+    const let_go = () => {
+      const H = this._hold;
+      if (!H) return;
+      this._slide();
+      this._hold = null;
+      if (Math.abs(H.tilt - H.from) < this.STEP) this.set(H.from + H.dir * this.STEP);
+      else this.set(this.tilt);
+    };
+    // A press comes as a pointer press and then a mouse press (either may come alone, as when another
+    // button is already down): the first of them begins the slide. The pointer press isn't cancelled,
+    // since a browser then sends no mouse events for it at all; the mouse press and release are, so
+    // the game never sees a click and the browser doesn't go back a page.
+    let down = -1;
+    const begin = (e) => {
+      if (down === e.button) return;
+      down = e.button;
+      if (!(game && (game.state === GAME_STATE.PLAYING || game.state === GAME_STATE.PAUSED))) return;
+      if (!Projection.relief) { game.addNotification('The view angle is for the 3D view (V)', 'info'); return; }
+      this._hold = { dir: e.button === 4 ? 1 : -1, tilt: this.tilt, from: this.tilt, at: performance.now() };
+      touchSound('tick');
+    };
+    const end = () => { down = -1; let_go(); };
+    window.addEventListener('pointerdown', (e) => { if (side(e)) { e.stopImmediatePropagation(); begin(e); } }, true);
+    window.addEventListener('mousedown', (e) => { if (side(e)) { stop(e); begin(e); } }, true);
+    window.addEventListener('pointerup', (e) => { if (side(e)) { e.stopImmediatePropagation(); end(); } }, true);
+    window.addEventListener('mouseup', (e) => { if (side(e)) { stop(e); end(); } }, true);
+    for (const t of ['click', 'auxclick']) window.addEventListener(t, (e) => { if (side(e)) stop(e); }, true);
+    window.addEventListener('blur', end);
   },
 
   // The two sliders, one under the other, from the top of the first's title. Returns the y below.

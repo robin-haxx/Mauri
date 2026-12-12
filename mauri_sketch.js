@@ -157,6 +157,49 @@ function setRandomSeedOnRestart(on, persist = true) {
   return CONFIG.randomSeedOnRestart;
 }
 
+// The start zoom: how close the land is at the start of a run, on a level whose land widens each
+// loop (worldGrid.zoomByLoop: the endless ones). A notched slider on the level's start screen
+// (saved). Every loop's zoom is scaled by it, so the land still widens as before. The same seed at
+// another zoom is another land and another game, so the zoom goes with the seed wherever a run is
+// kept or shared: high scores and their replays, Restart, the end card's seed, "Play a seed..." and
+// ?seed=. A seed's code is the bare number at the zoom the levels were built at (DEFAULT), else the
+// number and its notch, counted from the wide end: "4821-z6".
+const START_ZOOM = {
+  KEY: 'mauri_startZoom',
+  NOTCHES: [1.4, 1.5, 1.6, 1.75, 1.9, 2.1, 2.3],   // wide to close (the opening view zoom)
+  DEFAULT: 4,                                        // 1.9: as the levels were built and balanced
+  _i: null,
+  applies(level) { const zl = level && level.worldGrid && level.worldGrid.zoomByLoop; return !!(zl && zl.length); },
+  ok(i) { return Number.isInteger(i) && i >= 0 && i < this.NOTCHES.length; },
+  index() {
+    if (this._i == null) {
+      let v = null;
+      try { const s = localStorage.getItem(this.KEY); if (s != null && s !== '') v = Number(s); } catch (_) {}
+      this._i = this.ok(v) ? v : this.DEFAULT;
+    }
+    return this._i;
+  },
+  choose(i) {
+    if (!this.ok(i)) return;
+    this._i = i;
+    try { localStorage.setItem(this.KEY, String(i)); } catch (_) {}
+  },
+  // The zoom of a level's loop at notch i: its own, scaled so the first loop opens at NOTCHES[i].
+  zoom(level, loop, i) {
+    const zl = level.worldGrid.zoomByLoop, z = zl[Math.min(Math.max(0, loop), zl.length - 1)];
+    return (i == null || !this.ok(i) || i === this.DEFAULT) ? z : z * this.NOTCHES[i] / this.NOTCHES[this.DEFAULT];
+  },
+  code(seed, i) { return (i == null || i === this.DEFAULT) ? String(seed) : seed + '-z' + (i + 1); },
+  // "4821", "4821-z6", "4821 z6": { seed, zoom } (zoom the notch, DEFAULT when the code names
+  // none), or null.
+  parse(s) {
+    const m = /^\s*(\d+)\s*(?:[-\s,]*z\s*(\d+))?\s*$/i.exec(String(s == null ? '' : s));
+    if (!m) return null;
+    const z = m[2] != null ? Number(m[2]) - 1 : this.DEFAULT;
+    return { seed: Number(m[1]), zoom: this.ok(z) ? z : this.DEFAULT };
+  }
+};
+
 function preload(){
   OpenDyslexic = loadFont('typefaces/OpenDyslexic.ttf');
   GroceryRounded = loadFont('typefaces/GroceryRounded.ttf');
@@ -1521,6 +1564,15 @@ class Game {
     if (seed == null) { seed = SAVEGAME.newSeed(); seedFrom = 'new'; }
     this._replaySeed = null;
     this.runSeed = seed;
+    // The start zoom (START_ZOOM): a replayed run's own, then ?zoom=, then the player's choice; a
+    // research batch plays at the built zoom unless the address names one.
+    if (START_ZOOM.applies(this.currentLevel)) {
+      let zi = this._replayZoom != null ? this._replayZoom : this._urlZoom != null ? this._urlZoom : START_ZOOM.index();
+      if (benchSeed != null && this._urlZoom == null) zi = START_ZOOM.DEFAULT;
+      this.runZoom = START_ZOOM.ok(zi) ? zi : START_ZOOM.DEFAULT;
+      CONFIG.zoom = this._zoomForLoop(0);
+    } else this.runZoom = null;
+    this._replayZoom = null;
     // The land's noise comes from the run seed, except on a level carried on from another (a
     // module's "Continue", a journey tile's way on): it keeps that level's, or the shared
     // ground would come out different. (landNoise goes into the next hand-off.)
@@ -2519,7 +2571,7 @@ class Game {
 
     if (shot.spot) {
       const def = this.activePlaceables && this.activePlaceables[shot.type];
-      const col = speciesUIColor(def && def.fauna);
+      const col = speciesUIColor(toolColorKey(def));
       const pulse = 0.5 + 0.5 * Math.sin(frameCount * 0.08);
       const px = 1 / CONFIG.viewZoom;   // one screen pixel, in world units
       push();
@@ -2791,7 +2843,7 @@ class Game {
   _beginAttempt(seedFrom) {
     const L = this.currentLevel;
     this._attempt = (!L || SAVEGAME.research()) ? null
-      : { level: L, seed: this.runSeed, from: seedFrom, recorded: false, rank: 0, best: false };
+      : { level: L, seed: this.runSeed, zoom: this.runZoom, from: seedFrom, recorded: false, rank: 0, best: false };
   }
 
   _watchAttempt() {
@@ -2811,7 +2863,7 @@ class Game {
     if (outcome === 'quit' && endless) outcome = 'ended';
     const ctx = this._scoreContext();
     const r = SAVEGAME.record({
-      level: a.level.id, seed: a.seed, source: a.from, outcome, endless,
+      level: a.level.id, seed: a.seed, zoom: a.zoom, source: a.from, outcome, endless, rules: a.level.rules,
       score: computeLevelScore(a.level, ctx), years: ctx.cyclesSurvived,
       moa: ctx.moaCount || 0, mauri: ctx.totalEarned || 0, seconds: (ctx.playTime || 0) / 60,
       goals: ctx.goalsCompleted || 0
@@ -2824,7 +2876,7 @@ class Game {
     const a = this._attempt;
     if (!a || this.runSeed == null) return null;
     const place = !a.recorded ? '' : a.best ? ' · New best score!' : a.rank ? ` · #${a.rank} on this level's high scores` : '';
-    return `Seed ${this.runSeed}${place}`;
+    return `Seed ${START_ZOOM.code(this.runSeed, this.runZoom)}${place}`;
   }
 
   checkGoals() {
@@ -3519,8 +3571,7 @@ class Game {
     // latch success the moment the target is hit. The deadline is the end of this year's
     // run. A reached goal invokes the mast a year early (year 3); a miss defers it to year 4.
     if (this._mastGoalActive && this.mauri && !this._mastGoalReached) {
-      const gained = this.mauri.totalEarned - (this._mastGoalStartEarned || 0);
-      if (gained >= (this._mastGoalTarget || Infinity)) {
+      if (this._mastGoalGained() >= (this._mastGoalTarget || Infinity)) {
         this._mastGoalReached = true;
         if (this._curYearRec && this._curYearRec.mastGoalYear) this._curYearRec.mastGoalResult = 'reached';
         const rew = (this.currentLevel.mastGoal && this.currentLevel.mastGoal.reward) || 0;
@@ -3774,6 +3825,8 @@ class Game {
       this._mastGoalReached = false;
       this._mastGoalTarget = mastGoalCfg.target ?? 200;
       this._mastGoalStartEarned = this.mauri ? this.mauri.totalEarned : 0;
+      this._mastTreesAt = null;
+      this._mastGoalStartTurn = this.simulation ? this.simulation.seasonTurns || 0 : 0;
     } else {
       this._mastGoalActive = false;
     }
@@ -3851,8 +3904,11 @@ class Game {
     const focusSet = this._freeplayFocusSet();
     const offMoa = new Set(crossCfg ? [] : this.freeplayOffMoa);   // (where the quadrants live on it is one of the residents, floored as they are)
     const floors = {};
-    for (const k in yearPops.moa)    if (yearPops.moa[k] > 0 && !focusSet.has(k) && !offMoa.has(k)) floors[k] = protectFloor;
-    for (const k in yearPops.others) if (yearPops.others[k] > 0 && !focusSet.has(k)) floors[k] = protectFloor;
+    // (Living quadrants with `returns`: no floor for the rest either; one that dies out here is
+    // quietly back next year. QUADRANTS._quietReturns.)
+    const noFloors = crossCfg && typeof QUADRANTS !== 'undefined' && QUADRANTS.on() && !!QUADRANTS.cfg().returns;
+    if (!noFloors) for (const k in yearPops.moa) if (yearPops.moa[k] > 0 && !focusSet.has(k) && !offMoa.has(k)) floors[k] = protectFloor;
+    if (!noFloors) for (const k in yearPops.others) if (yearPops.others[k] > 0 && !focusSet.has(k)) floors[k] = protectFloor;
     if (crossing) QUADRANTS.yearFloors = floors;   // (for the quadrant ahead, not the one still in view)
     else sim.dynamicFloors = floors;
 
@@ -3925,7 +3981,7 @@ class Game {
         name: `${stretch ? 'Stretch: ' : ''}${this._freeplaySpeciesName(k)} ≥ ${target}`,
         condition: () => this.simulation.getSpeciesCount(k) >= target,
         reward: stretch ? Math.round(goalReward * 1.5) : goalReward,
-        stretch,
+        stretch, bird: k !== moaFocus, full: (yearPops.others[k] || 0) >= target,
         achieved: false
       });
     }
@@ -3947,15 +4003,16 @@ class Game {
       goals.push({
         name: `${this._freeplaySpeciesName('kakapo')} ≥ ${kt}`,
         condition: () => this.simulation.getSpeciesCount('kakapo') >= kt,
-        reward: goalReward,
+        reward: goalReward, bird: true,
         achieved: false
       });
     }
-    this.goals = goals;
+    this.goals = crossCfg && crossCfg.goals === 'ways' && moaFocus && !moaGoalsWithheld
+      ? YEAR_CROSSING.yearGoals(this, goals, moaFocus, yearPops.moa[moaFocus] ?? 0, goalReward) : goals;
 
     // 8b) Stats export: open this year's record (focus, goals offered, climate, palette
     //     usage + per-season snapshots fill in as the year plays). See exportFreeplayStats.
-    this._beginYearStatRecord(goals, entry);
+    this._beginYearStatRecord(this.goals, entry);
 
     // 9) Announce the year: the schedule's own note if it has one, else the generic
     //    "protect X & Y".
@@ -4046,7 +4103,8 @@ class Game {
       if (!ready) { t.glacialAdvance = want.advance; t.resizeWindow(want.zoom); }   // one regeneration covers both changes
       this._fitPlayWindow();
     } else if (!ready) {
-      t.setGlacialAdvance(want.advance);
+      t.glacialAdvance = want.advance;   // (as setGlacialAdvance, but the land may change for its forest alone)
+      t.generate();
     }
     // (Eagle & plant pressure now ramps every year in _applyFreeplayYearPressure, not here.)
   }
@@ -4062,7 +4120,9 @@ class Game {
     const cap = (wg.glacialCap != null) ? wg.glacialCap : 0.6;
     const advance = (perLoop > 0) ? Math.min(cap, loops * perLoop) : t.glacialAdvance;
     const z = this._zoomForLoop(loops), zoom = z != null && Math.abs(z - CONFIG.zoom) > 1e-4 ? z : null;
-    if (zoom == null && Math.abs((t.glacialAdvance || 0) - advance) < 1e-4) return null;
+    // (Forest given to an area since the land was made, TerrainGenerator.forestGain, remakes it too.)
+    const forest = t._forestSig && t._forestSig() !== (t._forestBuiltSig || '');
+    if (zoom == null && Math.abs((t.glacialAdvance || 0) - advance) < 1e-4 && !forest) return null;
     return { advance, zoom };
   }
 
@@ -4071,7 +4131,7 @@ class Game {
   _zoomForLoop(loop) {
     const zl = this.currentLevel && this.currentLevel.worldGrid && this.currentLevel.worldGrid.zoomByLoop;
     if (!zl || !zl.length) return null;
-    return zl[Math.min(Math.max(0, loop), zl.length - 1)];
+    return START_ZOOM.zoom(this.currentLevel, loop, this.runZoom);   // (scaled by the run's start zoom)
   }
 
   // The play window has changed size mid-run (the land made again at a new view zoom): re-fit
@@ -4310,11 +4370,26 @@ class Game {
   // MAST-MAURI GOAL PANEL (the kākā year's objective; takes the Nest-Raid slot)
   // ============================================
 
+  // What counts toward it: the mauri earned since the year began, and, where the level says so
+  // (mastGoal.treeWorth), so much for each tree the player has sown this year that still stands.
+  _mastGoalGained() {
+    const gained = this.mauri ? Math.max(0, this.mauri.totalEarned - (this._mastGoalStartEarned || 0)) : 0;
+    const worth = this.currentLevel && this.currentLevel.mastGoal && this.currentLevel.mastGoal.treeWorth;
+    if (!worth || !this.simulation) return gained;
+    if (this._mastTreesAt == null || Math.abs(this.playTime - this._mastTreesAt) >= 30) {   // (counted twice a second)
+      this._mastTreesAt = this.playTime;
+      let n = 0;
+      for (const p of this.simulation.plants) if (p.alive && p.sown > this._mastGoalStartTurn) n++;
+      this._mastTrees = n;
+    }
+    return gained + worth * this._mastTrees;
+  }
+
   // Live progress of the year-2 mast objective. gained = mauri earned since the year
   // began; frac clamps to [0,1]; reached latches once the target is met.
   _mastGoalProgress() {
     const target = this._mastGoalTarget || 0;
-    const gained = this.mauri ? Math.max(0, this.mauri.totalEarned - (this._mastGoalStartEarned || 0)) : 0;
+    const gained = this._mastGoalGained();
     const frac = target > 0 ? Math.max(0, Math.min(1, gained / target)) : 0;
     return { gained: Math.round(gained), target, frac, reached: !!this._mastGoalReached };
   }
@@ -4323,35 +4398,30 @@ class Game {
   // year. They never both apply; that year carries no nest-raid tool.
   _mastGoalPanelActive() { return !!this._mastGoalActive; }
 
-  // Draw the mast objective as a bare progress bar (non-modal, no clicks, no panel backing):
-  // a centred "MAST YEAR" title, the fill toward the target, and the current/target below.
-  // (x, y) is the bar's top-left, w its width; the title sits above and the count below, all
-  // centred on the bar. h is unused now the box is gone but kept for the call signature.
+  // Draw the mast objective (non-modal, no clicks) in the box (x, y, w, h), set above the Mauri
+  // dial and the tools (GameUI.renderMastBar): a rounded backing in the dial's colours, "MAST YEAR"
+  // and the count on one line, and the fill toward the target under them.
   _renderMastGoalPanel(x, y, w, h) {
     const p = this._mastGoalProgress();
-    const cx = x + w / 2;
     push();
-
-    // Title: MAST YEAR, centred caps.
-    fill(232, 208, 150); textAlign(CENTER, TOP); textStyle(BOLD); textSize(14);
-    push(); if (typeof FreckleFace !== 'undefined') textFont(FreckleFace);
-    text('MAST YEAR', cx, y); pop();
-    textStyle(NORMAL);
-
-    // Progress bar (no backing box).
-    const barH = 12;
-    const barY = y + 24;
+    fill(22, 32, 27, 215); stroke(100, 200, 130, 225); strokeWeight(2.5);
+    rect(x, y, w, h, 14);
     noStroke();
-    fill(20, 26, 22); rect(x, barY, w, barH, 6);
-    const col = p.reached ? [120, 210, 130] : [214, 176, 96];
-    fill(col[0], col[1], col[2]);
-    rect(x, barY, Math.max(barH, w * p.frac), barH, 6);
 
-    // Current / target, centred below the bar.
-    fill(p.reached ? 210 : 228, p.reached ? 232 : 236, p.reached ? 200 : 224);
-    textAlign(CENTER, TOP); textSize(12); textStyle(BOLD);
-    text(`${p.gained} / ${p.target}`, cx, barY + barH + 6);
+    const pad = 16, lineY = y + 17;
+    fill(232, 208, 150); textAlign(LEFT, CENTER); textSize(18);
+    push(); if (typeof FreckleFace !== 'undefined') textFont(FreckleFace);
+    text('MAST YEAR', x + pad, lineY); pop();
+    fill(p.reached ? 160 : 205, p.reached ? 240 : 240, p.reached ? 170 : 215);
+    textAlign(RIGHT, CENTER); textSize(13); textStyle(BOLD);
+    text(p.reached ? `${p.gained} / ${p.target}  reached` : `${p.gained} / ${p.target}`, x + w - pad, lineY);
     textStyle(NORMAL);
+
+    const barH = 12, barY = y + h - pad - barH + 4, barW = w - pad * 2;
+    fill(12, 20, 16); rect(x + pad, barY, barW, barH, 6);
+    const col = p.reached ? [120, 255, 150] : [214, 176, 96];
+    fill(col[0], col[1], col[2]);
+    rect(x + pad, barY, Math.max(barH, barW * p.frac), barH, 6);
     pop();
   }
 
@@ -4636,6 +4706,7 @@ class Game {
     this._closeAttempt('quit');
     this.loadLevel(this.currentLevel.id);
     this._replaySeed = (!newSeed && seed != null) ? seed : null;
+    this._replayZoom = this.runZoom;   // (the land as it was: the zoom is part of it)
     this._startLoading();
   }
 
@@ -4659,8 +4730,11 @@ class Game {
   autoStartFromURL() {
     if (typeof window === 'undefined' || !window.location) return false;
     const q = new URLSearchParams(window.location.search);
-    const seed = q.get('seed');
-    if (seed != null && seed !== '' && isFinite(Number(seed))) this._urlSeed = Number(seed);
+    // (?seed= takes a seed's code, "4821-z6", and ?zoom= a notch of the start zoom, 1 the widest.)
+    const seed = START_ZOOM.parse(q.get('seed'));
+    if (seed) { this._urlSeed = seed.seed; if (/z/i.test(q.get('seed'))) this._urlZoom = seed.zoom; }
+    const zq = Number(q.get('zoom'));
+    if (q.get('zoom') && START_ZOOM.ok(zq - 1)) this._urlZoom = zq - 1;
     const want = q.get('level');
     if (!want) return false;
     let def = LEVEL_REGISTRY.get(want);
@@ -4861,7 +4935,10 @@ class Game {
     // It shakes: a patch's plants together, or the wild plant itself; a tap on one with food on
     // it (wharariki in leaf) also draws the hungry over, as a tap on a plant does.
     const plants = p.spawnedPlants ? p.spawnedPlants.filter(pl => pl.alive) : [p];
-    for (const pl of plants) pl.shake();
+    // (Out of its season, a pātōtara has no berries to give: it shakes with a frosty outline.)
+    const season = this.seasonManager ? this.seasonManager.currentKey : 'summer';
+    const frost = !Plant.canSproutIn(p.type || 'patotara', season) && (p.type || 'patotara') === 'patotara';
+    for (const pl of plants) frost ? pl.frostShake() : pl.shake();
     const fed = plants.find(pl => pl.hasFood());
     if (fed && this.simulation) {
       this.simulation.lurePlant(fed);
@@ -5201,6 +5278,7 @@ class Game {
       const t = rimus[i]; rimus[i] = rimus[j]; rimus[j] = t;
     }
     const picked = rimus.slice(0, count);
+    sim._shakenTurn = sim.seasonTurns || 0;   // (see Kereru._fedByPlayer)
 
     // A ripe berry patch beside each shaken rimu, AND a gather site on the tree: the berries
     // are lasting forage; the gather site is a brief rendezvous that draws the flock together
@@ -5243,7 +5321,14 @@ class Game {
       fed++;
     }
 
-    this.addNotification(`Rimu berry scramble! ${berries} rimu drop berries; the kākāpō gather to breed${fed ? ` (${fed} join)` : ''}.`, 'success');
+    // mechanics.scrambleSeeds { perTree, radius }: the fruit that falls seeds young rimu and beech
+    // round each tree shaken, the player's sowing (growForestAt's `sown`: it counts toward the mast,
+    // and the kākā's clutches, as Forest Seed's trees do).
+    const SS = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.scrambleSeeds;
+    let seeded = 0;
+    if (SS) for (const tree of picked) for (let i = 0; i < (SS.perTree ?? 2); i++) if (sim.growForestAt(tree.pos.x, tree.pos.y, SS.radius ?? 55, SS.cap ?? 99, true)) seeded++;
+
+    this.addNotification(`Rimu berry scramble! ${berries} rimu drop berries; the kākāpō gather to breed${fed ? ` (${fed} join)` : ''}.${seeded ? ` ${seeded} young trees take root.` : ''}`, 'success');
     if (audioManager && audioManager.playPlantRustle) audioManager.playPlantRustle();
     return true;
   }
@@ -5298,7 +5383,7 @@ class Game {
       let keaN = 0;
       for (const b of kea) if (b.alive && (b.pos.x - at.x) ** 2 + (b.pos.y - at.y) ** 2 <= R * R) keaN++;
       if (!keaN) continue;
-      this._drawRaidOdds(at, moaR, sim.raidSuccessChance(site, egg.pos, egg.parentSpecies), keaN, sim.moaNear(at, moaR, egg.parentSpecies),
+      this._drawRaidOdds(at, moaR, sim.raidSuccessChance(site, egg.pos, egg.parentSpecies, keaN), keaN, sim.moaNear(at, moaR, egg.parentSpecies),
                          egg.parentSpecies || 'upland_moa', 0.75);
     }
   }
@@ -6306,7 +6391,8 @@ class Game {
 
   // The level splash's launch panel, centred under the flavour text: the level's high scores on
   // the left (the best runs with their seeds; a row plays its seed again) over its tally, and on
-  // the right the Start button, the "Random seed on restart" switch, "Play a seed…" (for a seed from
+  // the right the Start button, the level's rule sets if it has them (L.ruleSets: Endless
+  // Simulation's), the "Random seed on restart" switch, "Play a seed…" (for a seed from
   // somewhere else: a friend's save, a bug report) and Back. `top` is where the panel would like
   // to start; it moves up if it would run into the footer. Sets _menuBtnBounds, _backBtnBounds
   // and _splashScoreBtns (handled in handleClick's MENU branch).
@@ -6318,14 +6404,26 @@ class Game {
     const endless = SAVEGAME.isEndless(L);
     const over = (bx, by, bw, bh) => mouseX > bx && mouseX < bx + bw && mouseY > by && mouseY < by + bh;
     const gold = [255, 236, 160], muted = [130, 152, 136];
+    // A level's rule sets (Endless Simulation: levels/level_endless_simulation.js). Choosing one
+    // builds the level again with it, and it is kept for the next visit.
+    const RS = L && L.ruleSets, sets = RS ? RS.list() : null;
+    const useRules = (key) => { if (!RS || key === L.rules) return; RS.choose(key); this.loadLevel(L.id); };
+    const setName = (key) => { const r = sets && sets.find(x => x.key === key); return r ? r.name : ''; };
 
     // Size: the scores column is as tall as its rows (at least three, so an empty table still
     // reads as a table); the launch column is fixed.
     const pad = 22, rowH = 30, headH = 34, tallyH = 26;
     const rows = Math.max(3, list.length);
     const leftH = pad + headH + 8 + rows * rowH + tallyH + pad - 6;
-    const startW = 220, startH = 60, toggleH = 32, backW = 120, backH = 38, seedH = 30;
-    const rightH = pad + startH + 12 + toggleH + 10 + seedH + 14 + backH + pad;
+    // (With rule sets to show, the launch column draws its rows a little tighter to keep its height.)
+    // (And the start zoom's slider, on a level that has one: START_ZOOM.)
+    const zoomed = START_ZOOM.applies(L);
+    const tight = !!sets || zoomed;
+    const startW = 220, startH = tight ? 56 : 60, toggleH = tight ? 28 : 32, backW = 120, backH = tight ? 32 : 38, seedH = tight ? 26 : 30;
+    const gapStart = tight ? 10 : 12, gapToggle = tight ? 8 : 10, gapSeed = tight ? 10 : 14;
+    const segH = 26, rulesH = sets ? segH + 20 : 0, zoomH = zoomed ? 46 : 0;
+    // (With the slider, "Play a seed..." and Back share the last row.)
+    const rightH = pad + startH + gapStart + rulesH + zoomH + toggleH + gapToggle + (zoomed ? 0 : seedH + gapSeed) + backH + pad;
     const W = Math.min(820, cw - 80), H = Math.max(leftH, rightH);
     const x = Math.round(centerX - W / 2);
     const y = Math.round(Math.min(top, ch - 64 - H));
@@ -6387,14 +6485,16 @@ class Game {
       text(`${e.score} pts`, cScore, cy);
       if (endless) { fill(CACHED_COLORS.menuText); smallTextSize(12); text(`${e.years || 0} yr`, cYears, cy); }
       fill(muted); smallTextSize(11);
-      text(`seed ${e.seed}`, cSeed, cy);
+      text(`seed ${START_ZOOM.code(e.seed, e.zoom)}${e.rules && sets ? ' · ' + setName(e.rules) : ''}`, cSeed, cy);
       const pw = 70, ph = 20, px = lx + lw - pw, py = cy - ph / 2;
       fill(hv ? [76, 150, 96] : [40, 70, 50]);
       rect(px, py, pw, ph, ph / 2);
       fill(hv ? 255 : [190, 220, 198]); textAlign(CENTER, CENTER); smallTextSize(10);
       text("▶ REPLAY", px + pw / 2, cy);
+      // (A run under other rules is played again under its own.)
       this._splashScoreBtns.push({ x: lx - 8, y: ry, w: lw + 16, h: rowH,
-        action: () => { touchSound('confirm'); this._replaySeed = e.seed; this._startLoading(); } });
+        action: () => { touchSound('confirm'); if (e.rules) useRules(e.rules); this._replaySeed = e.seed;
+                        this._replayZoom = zoomed ? (e.zoom != null ? e.zoom : START_ZOOM.DEFAULT) : null; this._startLoading(); } });
     });
     yy += rows * rowH;
     // The level's tally.
@@ -6422,7 +6522,60 @@ class Game {
     push(); textFont(FreckleFace); textSize(28);
     text("Start Level", rcx, btnY + startH * 0.5);
     pop();
-    ry += startH + 12;
+    ry += startH + gapStart;
+    // The rule sets: a pill for each, the one in force lit, and under them a line on what it is.
+    if (sets) {
+      const segAll = rightW - 24, segW = segAll / sets.length, sx0 = rcx - segAll / 2, r = segH / 2;
+      sets.forEach((s, i) => {
+        const bx = sx0 + i * segW, on = s.key === L.rules, hv = !on && over(bx, ry, segW, segH);
+        const first = i === 0, last = i === sets.length - 1;
+        fill(on ? [62, 128, 82] : hv ? [46, 80, 58] : [30, 44, 36]);
+        stroke(on || hv ? [200, 240, 210] : CACHED_COLORS.btnStroke); strokeWeight(on ? 2 : 1.5);
+        rect(bx + 1, ry, segW - 2, segH, first ? r : 4, last ? r : 4, last ? r : 4, first ? r : 4);
+        noStroke(); fill(on ? 255 : hv ? [200, 240, 210] : CACHED_COLORS.menuText);
+        textAlign(CENTER, CENTER); smallTextSize(10);
+        // (s.tag: a shorter name for the pill, where four or more share the row.)
+        const label = (sets.length > 3 && s.tag || s.name).toUpperCase(), room = segW - 10;
+        if (textWidth(label) > room) textSize(textSize() * room / textWidth(label));
+        text(label, bx + segW / 2, ry + segH / 2);
+        if (!on) this._splashScoreBtns.push({ x: bx, y: ry, w: segW, h: segH, action: () => { touchSound('tick'); useRules(s.key); } });
+      });
+      const cur = sets.find(s => s.key === L.rules);
+      fill(muted); smallTextSize(10); textAlign(CENTER, CENTER);
+      text(cur ? cur.short : '', rcx, ry + segH + 8);
+      ry += rulesH;
+    }
+    // The start zoom: a notched track from wide to close, the notch in force lit. A press on the
+    // track takes the nearest notch, and holding it drags (let go: kept for the next run).
+    if (zoomed) {
+      const N = START_ZOOM.NOTCHES.length, tw = rightW - 56, tx0 = rcx - tw / 2, ty = ry + 24;
+      const step = tw / (N - 1), at = (mx) => Math.max(0, Math.min(N - 1, Math.round((mx - tx0) / step)));
+      if (this._zoomDrag) {
+        if (mouseIsPressed) START_ZOOM.choose(at(mouseX));
+        else this._zoomDrag = false;
+      }
+      const cur = START_ZOOM.index(), hv = over(tx0 - 14, ry, tw + 28, zoomH - 4) || this._zoomDrag;
+      textAlign(LEFT, CENTER); smallTextSize(10); fill(hv ? [200, 240, 210] : CACHED_COLORS.menuText);
+      text('START ZOOM', tx0 - 8, ry + 7);
+      textAlign(RIGHT, CENTER); fill(muted);
+      text(cur === START_ZOOM.DEFAULT ? 'as built' : `${cur < START_ZOOM.DEFAULT ? 'wider' : 'closer'} · z${cur + 1}`, tx0 + tw + 8, ry + 7);
+      stroke(hv ? [120, 170, 135] : [70, 96, 80]); strokeWeight(3);
+      line(tx0, ty, tx0 + tw, ty);
+      noStroke();
+      for (let i = 0; i < N; i++) {
+        const nx = tx0 + i * step;
+        fill(i === START_ZOOM.DEFAULT ? [150, 190, 160] : [90, 116, 98]);
+        rect(nx - 1.5, ty - (i === START_ZOOM.DEFAULT ? 8 : 6), 3, i === START_ZOOM.DEFAULT ? 16 : 12, 1.5);
+      }
+      fill(62, 128, 82); stroke(200, 240, 210); strokeWeight(2);
+      circle(tx0 + cur * step, ty, 16);
+      noStroke(); fill(muted); smallTextSize(8);
+      textAlign(LEFT, CENTER); text('WIDE', tx0 - 8, ty + 15);
+      textAlign(RIGHT, CENTER); text('CLOSE', tx0 + tw + 8, ty + 15);
+      this._splashScoreBtns.push({ x: tx0 - 14, y: ry, w: tw + 28, h: zoomH - 4,
+        action: () => { const i = at(mouseX); if (i !== START_ZOOM.index()) touchSound('tick'); START_ZOOM.choose(i); this._zoomDrag = true; } });
+      ry += zoomH;
+    }
     // Random seed on restart: a pill with an on/off switch, as Settings' Performance mode.
     const on = !!CONFIG.randomSeedOnRestart;
     const tgW = rightW - 24, tgX = rcx - tgW / 2, tgY = ry, tgHv = over(tgX, tgY, tgW, toggleH);
@@ -6445,45 +6598,50 @@ class Game {
     ellipse(on ? swX + swW - swH / 2 : swX + swH / 2, swY + swH / 2, swH - 6, swH - 6);
     this._splashScoreBtns.push({ x: tgX, y: tgY, w: tgW, h: toggleH,
       action: () => { touchSound('tick'); setRandomSeedOnRestart(!CONFIG.randomSeedOnRestart); } });
-    ry += toggleH + 10;
-    // Play a seed…
-    const sw = 150, sx = rcx - sw / 2, sy = ry, shv = over(sx, sy, sw, seedH);
+    ry += toggleH + gapToggle;
+    // Play a seed... (beside Back, when the slider is up)
+    const rowW = rightW - 24, bkW = zoomed ? 96 : backW;
+    const sw = zoomed ? rowW - bkW - 10 : 150, sh = zoomed ? backH : seedH;
+    const sx = zoomed ? rcx - rowW / 2 : rcx - sw / 2, sy = ry, shv = over(sx, sy, sw, sh);
     fill(shv ? [46, 80, 58] : [30, 44, 36]);
     stroke(shv ? [200, 240, 210] : CACHED_COLORS.btnStroke); strokeWeight(1.5);
-    rect(sx, sy, sw, seedH, seedH / 2);
+    rect(sx, sy, sw, sh, sh / 2);
     noStroke();
     fill(shv ? [200, 240, 210] : CACHED_COLORS.menuText); textAlign(CENTER, CENTER); smallTextSize(11);
-    text("PLAY A SEED…", rcx, sy + seedH / 2);
-    this._splashScoreBtns.push({ x: sx, y: sy, w: sw, h: seedH, action: () => this._askForSeed() });
-    ry += seedH + 14;
+    text("PLAY A SEED…", sx + sw / 2, sy + sh / 2);
+    this._splashScoreBtns.push({ x: sx, y: sy, w: sw, h: sh, action: () => this._askForSeed() });
+    if (!zoomed) ry += seedH + gapSeed;
     // Back
-    const backX = rcx - backW / 2, backY = ry;
-    const backHover = over(backX, backY, backW, backH);
+    const backX = zoomed ? rcx + rowW / 2 - bkW : rcx - backW / 2, backY = ry;
+    const backHover = over(backX, backY, bkW, backH);
     fill(backHover ? [60, 60, 70] : [40, 40, 50]);
     stroke(80, 80, 90);
     strokeWeight(1);
-    rect(backX, backY, backW, backH, 8);
+    rect(backX, backY, bkW, backH, 8);
     noStroke();
     fill(160, 170, 160);
     textSize(14);
-    text("← Back", rcx, backY + backH * 0.5);
+    text("← Back", backX + bkW / 2, backY + backH * 0.5);
     pop();
 
     this._menuBtnBounds = { x: btnX, y: btnY, w: startW, h: startH };
-    this._backBtnBounds = { x: backX, y: backY, w: backW, h: backH };
+    this._backBtnBounds = { x: backX, y: backY, w: bkW, h: backH };
   }
 
   // "Play a seed…": the browser's prompt for a whole number, then straight into the level on it
   // (so the splash never holds a seed back for a later Start).
+  // A seed's code carries its start zoom where the level has one (START_ZOOM): "4821-z6".
   _askForSeed() {
+    const L = this.currentLevel, zoomed = START_ZOOM.applies(L);
     let ans = null;
-    try { ans = window.prompt("Enter seed to play", ''); }
+    try { ans = window.prompt(zoomed ? "Enter a seed to play (with its zoom, if it has one: 4821-z6)" : "Enter seed to play", ''); }
     catch (e) { ans = null; }
     if (ans == null) return;
-    const n = Number(String(ans).trim());
-    if (String(ans).trim() === '' || !Number.isFinite(n)) return;
+    const p = START_ZOOM.parse(ans);
+    if (!p) return;
     touchSound('confirm');
-    this._replaySeed = Math.floor(Math.abs(n));
+    this._replaySeed = Math.floor(Math.abs(p.seed));
+    this._replayZoom = zoomed ? p.zoom : null;
     this._startLoading();
   }
 
@@ -7153,6 +7311,7 @@ class Game {
       this.loadLevel(sdef.id);
       this._journeySel = null;
       this._replaySeed = sBest.seed;
+      this._replayZoom = sBest.zoom != null ? sBest.zoom : START_ZOOM.DEFAULT;
       this._startLoading();
     });
     const bw = 180, bh = 54, bx = x + w - bw - 4, by = y + H - bh - 4;
@@ -7295,7 +7454,7 @@ class Game {
         if (best) {
           fill(150, 170, 150);
           smallTextSize(10);
-          text(`seed ${best.seed}`, x + cardW / 2, cardY + cardH - 18);
+          text(`seed ${START_ZOOM.code(best.seed, best.zoom)}`, x + cardW / 2, cardY + cardH - 18);
         }
       }
 
@@ -7927,7 +8086,7 @@ class Game {
       if (done.has(site || egg)) continue;
       done.add(site || egg);
       const at = site ? site.pos : egg.pos;
-      this._drawRaidOdds(at, moaR, sim.raidSuccessChance(site, egg.pos, egg.parentSpecies), keaN, sim.moaNear(at, moaR, egg.parentSpecies),
+      this._drawRaidOdds(at, moaR, sim.raidSuccessChance(site, egg.pos, egg.parentSpecies, keaN), keaN, sim.moaNear(at, moaR, egg.parentSpecies),
                          egg.parentSpecies || 'upland_moa', 0.6);
     }
   }
@@ -8331,7 +8490,11 @@ class Game {
   _tapPlant(tx, ty) {
     const p = this._plantAt(tx, ty);
     if (!p) return;
-    p.shake();
+    // A pātōtara brought into fruit stands bare through the winter: tapped then, it shakes with a
+    // frosty outline (no berries to grow now), as an unsprouted one does (_sproutTap).
+    const season = this.seasonManager ? this.seasonManager.currentKey : 'summer';
+    if (p.type === 'patotara' && p.sprouted && Plant.sproutsByHand('patotara') && !Plant.canSproutIn('patotara', season)) p.frostShake();
+    else p.shake();
     if (audioManager && audioManager.playPlantRustle) audioManager.playPlantRustle();
     this.simulation.lurePlant(p);
     if (this.tutorial) this.tutorial.fireEvent(TUTORIAL_EVENTS.PLANT_TAPPED, { plant: p, type: p.type });
@@ -8541,6 +8704,7 @@ function setup() {
   game = new Game();
   game.autoStartFromURL();
   SECOND_SCREEN.init();
+  VIEW_ANGLE.listenSideButtons();
 
   document.addEventListener('visibilitychange', () => {
     if (game) game.handleVisibilityChange(!document.hidden);

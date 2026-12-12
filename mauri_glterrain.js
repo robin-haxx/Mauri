@@ -508,6 +508,7 @@ const GLTerrain = {
                 heightMap[up + c] < waterMax || heightMap[up + r] < waterMax || heightMap[down + l] < waterMax ||
                 heightMap[down + c] < waterMax || heightMap[down + r] < waterMax)) biome = terrain._fallbackBiome;
         }
+        if (terrain._mixOn) biome = terrain._mixForest(biome, elev, (c / spanC) * worldW, worldYs[er]);
         if (features && features._inFeatureWater((c / spanC) * worldW, worldYs[er])) biome = terrain._waterBiome || biome;
         this._groundColor(terrain, elev, biome, rgb);
         const d4 = (dst + c) * 4;

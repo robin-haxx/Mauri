@@ -17,6 +17,8 @@ picking up future tasks. The other docs:
 - `YEARS_PLAN.md`: Free Play's year structure, kea cascade and world grid (the living plan).
 - `LIVING_WORLD_PLAN.md`: the plan for an Endless mode whose four quadrants all stay alive, with
   animals that migrate between them. Its first step, the Endless Simulation level, is built.
+- `ENDLESS_BENCH.md`: the benchmark of Endless Simulation (`tools/ecobench.js`: the real game in Node,
+  played by stand-ins): what its goals, populations and tools are worth, and the tuned preset.
 - `MODULE_ENGINE_PLAN.md`: the module engine ("chapters"): its format, vocabulary and build
   plan (the living plan).
 - `MODULE_SCRIPTING.md`: how to script a module with it (the reference: every key, condition,
@@ -262,7 +264,18 @@ picking up future tasks. The other docs:
 - **`levels/level_endless_simulation.js`** (with `mauri_quadrants.js` and `mauri_crossing.js`);
   Endless Simulation, a second endless mode on Free Play's land, on the story levels' rules: all
   four quadrants live on off-screen (`mechanics.livingQuadrants`), a few moa go on with the view
-  each year, and herds winter at glades set into the land. Other levels don't use any of it.
+  each year, and herds winter at glades set into the land. Its start screen offers rule sets
+  (`ENDLESS_SIM_RULES`: First build, Tuned, Tended, Living land; see `LIVING_WORLD_PLAN.md`), which
+  switch on the self-seeding favoured plants (`mechanics.favouredSpread`), the pātōtara patch as the
+  berry cache whose grown berries feed any moa well (`mechanics.berryPatch`), kea raids that go by
+  the kea's numbers and let enough of them take a nest (`keaRaid.margin`, `keaRaid.takeover`,
+  `Simulation.keaTakeNest`), forest stands in the lowland (`worldGrid.lowlandForest`,
+  `TerrainGenerator._mixForest`) that hide moa from the Pouākai (`mechanics.forestCover`), and
+  Forest Seed that draws kākā and widens its quadrant's forest band (`mechanics.forestSeed`,
+  `TerrainGenerator.forestGain`). Other levels don't use any of it.
+  The endless levels' start screen also sets the start zoom (`START_ZOOM` in `mauri_sketch.js`),
+  which goes with the seed. A kind gone from the quadrant in view is told in red under the goals
+  (`QUADRANTS._watchKinds`, `UI.renderGonePanel`).
 - **`levels/level_freeplay_kahurangi.js`**; Free Play (*Mutunga-kore*), the endless mode.
   A four-year loop of focus species across a 2×2 world grid, a deepening glacial climate,
   per-year toolbars. See `FREEPLAY_PLAN.md` and `YEARS_PLAN.md`.

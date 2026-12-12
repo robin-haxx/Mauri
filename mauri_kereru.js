@@ -456,6 +456,9 @@ class Kereru extends Boid {
   _populationFloor() {
     // A level can take the floor away for every bird (mechanics.birdPopulationFloor: 0).
     if (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.birdPopulationFloor != null) return LEVEL_MECHANICS.birdPopulationFloor;
+    // (Living quadrants with `returns`: none for a kind that isn't the year's own; one that dies
+    // out of a quadrant is back the next year. QUADRANTS.noFloor.)
+    if (typeof QUADRANTS !== 'undefined' && QUADRANTS.noFloor(this.speciesKey)) return 0;
     const c = this.speciesData && this.speciesData.config;
     if (c && c.populationFloor != null) return c.populationFloor;
     return (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.kereruPopulationFloor) ?? 2;
@@ -638,7 +641,7 @@ class Kereru extends Boid {
   _tryReproduce(sim) {
     if (this._seasonal) return;   // the level lays clutches by the season (see constructor)
     if (!this.mature || !this.isFemale || this._eggCooldown > 0) return;
-    if (this.crop <= 0) return;                             // must be well-fed
+    if (this.crop <= 0 && !this._patchFed) return;          // must be well-fed (or at a berry patch: Kea)
     // Mast year (Free Play): a higher flock cap and shorter cooldown turn the glut into chicks.
     const mast = !!(sim && sim.mastYear);
     const mastMult = (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.mastFlockMult) || 1.6;
@@ -657,11 +660,15 @@ class Kereru extends Boid {
       if (prog < (cal.layFrom ?? 0) || prog > (cal.layTo ?? 1)) return;
       const year = Math.floor((sim.seasonTurns || 0) / 4);
       if ((this._nextClutchYear ?? -1) > year) return;
-      const p = (mast && cal.mastSuccess != null) ? cal.mastSuccess : (cal.success ?? 1);
+      let p = (mast && cal.mastSuccess != null) ? cal.mastSuccess : (cal.success ?? 1);
+      const treat = p > 0 && typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.fedClutch && LEVEL_MECHANICS.fedClutch[this.speciesKey];
+      const fed = !!treat && this._fedByPlayer(sim, treat);
+      if (treat) p = fed ? 1 : p * (treat.unfed ?? 0.5);
       const every = cal.every || [1, 1];
       this._nextClutchYear = year + every[0] + Math.floor(random(every[1] - every[0] + 1));
       if (random() >= p) return;                            // not her year
       let n = cal.clutch ? cal.clutch[0] + Math.floor(random(cal.clutch[1] - cal.clutch[0] + 1)) : 1;
+      if (fed && cal.clutch) n = cal.clutch[1];
       // Where the level caps the flock itself (birdMaxPopulation), eggs already in the nest
       // count toward the cap, so several hens laying at once can't carry the flock past it.
       if (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.birdMaxPopulation) {
@@ -693,6 +700,21 @@ class Kereru extends Boid {
     this.crop = Math.max(0, this.crop - 1);                 // laying spends a fruit's energy
     this._onLaid();
     if (sim.game) sim.game.addNotification(`A ${this._label} nests. +egg`, 'info');
+  }
+
+  // Has the player fed her this year? (A level's rule, mechanics.fedClutch: { species: { trees, within }
+  // or { turns }, unfed }. A hen the player has fed lays for sure, and a full clutch; another lays
+  // `unfed` as often as her calendar says.) trees: this many trees of the player's sowing stand
+  // `within` px of her, this year's or an earlier year's. turns: she has been at a Berry Cache, or
+  // the rimu have been shaken, no longer than this many seasons ago.
+  _fedByPlayer(sim, treat) {
+    if (treat.trees) {
+      let n = 0;
+      for (const p of sim.getNearbyPlants(this.pos.x, this.pos.y, treat.within || 130)) if (p.alive && p.sown) n++;
+      return n >= treat.trees;
+    }
+    const last = this.speciesKey === 'kakapo' ? sim._shakenTurn : this._treatedTurn;
+    return last != null && (sim.seasonTurns || 0) - last <= (treat.turns ?? 1);
   }
 
   // Hook: called right after this bird lays an egg. Base no-op; the kōkako sings a post-lay song.

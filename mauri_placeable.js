@@ -91,7 +91,7 @@ class PlaceableObject {
     // Forest cultivators drop a burst of saplings on placement, so the grove reads at once.
     if (this.def.growsForest && this.def.growInitial && this.simulation && this.simulation.growForestAt) {
       for (let i = 0; i < this.def.growInitial; i++) {
-        this.simulation.growForestAt(this.pos.x, this.pos.y, this.radius, this.def.growCap ?? 8);
+        this.simulation.growForestAt(this.pos.x, this.pos.y, this.radius, this.def.growCap ?? 8, true);
       }
       if (audioManager) audioManager.playPlantRustle();
     }
@@ -419,7 +419,7 @@ class PlaceableObject {
         // Seed growPerTick trees per tick (default 1) so a cultivator can fill a grove faster.
         const perTick = this.def.growPerTick ?? 1;
         for (let i = 0; i < perTick; i++) {
-          this.simulation.growForestAt(this.pos.x, this.pos.y, this.radius, this.def.growCap ?? 8);
+          this.simulation.growForestAt(this.pos.x, this.pos.y, this.radius, this.def.growCap ?? 8, true);
         }
       }
     }
@@ -558,6 +558,14 @@ class PlaceableObject {
   // Worn out (its life ran down): gone, and the tutorial is told (PLACEABLE_EXPIRED), so a
   // chapter level can answer a storm breaking up over the moa it was hiding.
   _expire() {
+    // A patch whose plants spread by themselves (mechanics.favouredSpread `keep`: speargrass)
+    // leaves them standing, wild, when it wears out.
+    const S = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.favouredSpread;
+    if (S && S[this.def.plantType] && S[this.def.plantType].keep) {
+      const now = placeableWorldClock();
+      for (const p of this.spawnedPlants) { p.parentPlaceable = null; p.isSpawned = false; p._bornAt = now; }
+      this.spawnedPlants = [];
+    }
     this.destroy();
     const g = this.simulation && this.simulation.game;
     if (g && g.tutorial && typeof TUTORIAL_EVENTS !== 'undefined') {

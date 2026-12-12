@@ -1,0 +1,268 @@
+# Avian Age: Mauri; the Endless Simulation benchmark
+
+What hundreds of automatic runs say about Endless Simulation's goals, its populations and what the
+player's tools are worth, and the preset built from them. Sits beside `LIVING_WORLD_PLAN.md` (the
+mode's plan). The tool is `tools/ecobench.js`.
+
+**Status (2026-12-12):** the level's start screen offers four rule sets, each built on the one before:
+**First build** (the default: the mode as it was, apart from the fixes in section 5), **Tuned**
+(sections 1 to 4), **Tended** and **Living land** (section 7). The choice is kept for the next visit;
+`?rules=tuned` (or `first`, `tended`, `living`) picks one for a single visit. The old Endless and the
+story levels are unchanged.
+
+---
+
+## 1. The short version
+
+As the mode stood, **only two tools mattered**: storms over hunted moa, and winter food. Playing well
+earned nothing that lasted, because a year's herd was topped up to 4 whoever played, and most goals
+were met or missed by luck. A beginner who only used storms and food scored the same as a player
+using everything.
+
+With the tuned preset, each step up in play now meets more of the goals it is offered (12 fresh
+seeds, up to 12 years each; about 3 goals a year were offered before, about 4 now):
+
+| Player | Goals met: before | Tuned | Moa a year closes with: before | Tuned |
+|---|---|---|---|---|
+| Nobody playing | 30% | 17% | 3.2 | 5.3 |
+| Learner (storms and food, slow) | 33% | 43% | 4.7 | 6.9 |
+| Good player, every tool | 72% | 64% | 5.3 | 8.1 |
+
+A learner used to do no better at the goals than nobody at all. Ten more seeds with the finished
+preset gave the same: 16%, 43% and 65%.
+
+**Still not solved** (section 6): a learner lasts as many years as a good player; a quadrant you
+tended comes back no better than one you didn't; and two tools (guiding a walk with storms, giving
+mana at a raid) make no difference that can be measured.
+
+## 2. What the goals should be
+
+A goal works if a good player meets it much more often than nobody playing does.
+
+| Goal | Nobody | Good | Verdict |
+|---|---|---|---|
+| Moa ≥ opening + 1, at any moment | 39% | 74% | Met by an egg hatching in the first weeks. Replaced |
+| Settle 1 nest | 0% | 87% | Met about 7% into the year, then forgotten. Replaced |
+| Kea / kākā ≥ opening + 2 | 47% | 40% | Luck. The flock caps (7, 9) were below the goals (8, 10) |
+| 400 mauri in the mast-goal year | 5% | 29% | Income hardly depends on play: about 320 to 360 for everyone who spends with care |
+
+**Tuned: one goal for each way of helping**, judged in spring as the followers set off. Each met goal
+sends one more moa on with you, and the list now says so ("+1 moa").
+
+| Goal | Tool | Nobody | Learner | Good | Good, without that tool |
+|---|---|---|---|---|---|
+| Moa ≥ opening + 1 **in spring** | all of them | 14% | 60% | 67% | |
+| **None of the year's moa caught** | storms | 17% | 87% | 81% | 14% |
+| **A chick at a nest you founded** | two patches of their plant | 0% | 0% | 51% | 0% |
+| The year's bird ≥ opening + 2 | its own tool | 38% | 21% | 60% | 34% |
+| Mast: 460, each tree sown counting 3 | Forest Seed | 9% | 3% | 47% | 7% |
+
+(`confirm`, 12 seeds; the mast row is from `final`, with the target at 460. The good player's bird
+goal varied most between benches: 60%, 52% and 47%.)
+
+The bird goal works only because **birds now breed for being fed** (`fedClutch`). A hen the player has
+fed lays for sure, and a full clutch; others lay a half to two thirds as
+often as before. Fed means: a Berry
+Cache this season or last (kea), five trees you have sown nearby (kākā, kōkako), or a Rimu Scramble
+that summer (kākāpō). Sown trees still count when you come back four years later.
+
+## 3. What the populations should be
+
+- **Fewer kinds in each quadrant, more of each.** With all five moa everywhere in twos and threes, a
+  fifth of grown hens had no cock of their kind to meet. Three or four kinds a quadrant, led by 6 of
+  the year's moa, held the focus moa at 35 to 39 over the whole land after eight years, against 25
+  to 36 with every kind. A larger opening cast (7 and 5) was mostly gone by then: the land carries
+  50 to 60 moa after eight years whatever it starts with.
+- **Out of view the Pouākai hunt at half the pace.** The land lost about 16 moa a
+  year and hatched 7, mostly where nobody could help. With the whole preset you find 3 to 4 of the
+  year's moa living there when you come back, where it was about 2.
+- **Followers come on top of the floor of 4, not toward it.** This is what makes a good year
+  carry over: about 3 moa go on with a good player and 1 with nobody, and years 5 to 8 open with a
+  herd of 8 against 6 (before: 5 and 4).
+- **Hunger a little slower** (0.6, was 0.7), winter plants a little richer (1.75, was 1.5) and Pouākai
+  a little less hungry (0.0095, was 0.011).
+
+Tried and dropped: hens laying every year (no more chicks: mates were the limit, not rest); Pouākai
+turning to birds more readily (covering the moa then cost you the kea); much gentler Pouākai in view
+as well (half the runs with nobody playing then reached year 12, so there was little left to do).
+
+## 4. What each tool is worth
+
+What a good player loses by never using one (`confirm`, 12 seeds, 12 years, tuned):
+
+| Without | Years survived | Goals a year | Moa the year closes with |
+|---|---|---|---|
+| nothing (good player) | 12.0 | 2.5 | 8.1 |
+| storms | 11.0 | 1.5 | 5.7 |
+| winter and summer food | 11.3 | 2.4 | 7.7 |
+| founded nests | 12.0 | 2.0 | 7.2 |
+| bird tools | 12.0 | 2.4 | 8.0 |
+| guiding storms (20 years) | same | same | same |
+| mana at raids (20 years) | same | same | same |
+
+The bird tools win the bird goal and the mast (section 2), but skipping them leaves more mauri for
+the moa, so the total comes out level.
+
+Spending on everything at random ("waste") gives 1.1 goals a year and 10.4 years, so spending alone
+isn't rewarded. It is the one careless way to reach the mast goal, since it sows trees everywhere.
+
+Score was 100 for each year and little else, so a learner (1,261) beat a good player (1,249). The
+preset adds 40 for each goal met: nobody 1,108, learner 2,029, good 2,462 (`final`).
+
+## 5. Bugs the benchmark found (fixed for both rule sets)
+
+- The game **stopped with an error** when a new Pouākai had no free nest place
+  (`Simulation._assignEagleNest`). One run in 192.
+- Kea and kākā goals could ask for more birds than a flock can hold.
+- In 7 of 40 runs the first year's kea were all hens or all cocks, so they could not breed.
+- The glades' planting was shuffled in a way that differed between browsers for the same seed.
+
+## 6. What is still open
+
+1. **Survival doesn't separate a learner from a good player.** Both reach year 20 in 9 runs of 10.
+   Nobody playing lasts 6 to 13 years. The difference shows in goals, herds and score.
+2. **A tended quadrant doesn't remember you** under Tuned: whoever played, 3 to 4 of the year's moa
+   live there four years later. Tended and Living land answer this (section 7).
+3. **The deep ice levels everyone.** From year 9 all herds open at about 5. The same fix would help.
+4. **Guiding storms and raid mana** need a reason to exist: for example followers who can be lost on
+   the walk in, and raids the herd can't win alone.
+5. **Too much mauri for anyone who isn't busy.** A learner ends with about 2,100 unspent.
+6. **Founded-nest chicks are hard** (about half of years). That may suit a goal; watch real players.
+
+**How far to trust this.** The players are scripts. They show whether a rule rewards a strategy, not
+whether it is fun or readable. Differences under about 0.2 goals a year, or 10 points in a goal's
+percentage, are within chance at these run counts.
+
+## 7. Tended and Living land
+
+Tuned left one thing unsolved: a quadrant you tended came back no fuller than one you didn't. Two
+rule sets were built on it to answer that, by what a place keeps rather than by a bonus.
+
+**Tended:** lancewood seeds itself from a grown stand and speargrass from a worn-out patch, and both
+are kept when the land is remade each loop. A hen well fed on her favoured plant lays as at a nest
+you founded. A meal goes 1.4 times as far out of view. Young moa who leave home make for favoured
+food (three plants of it count as room for one). The score counts every moa in the land at the end,
+5 each, not only those in view.
+
+**Living land:** Tended, and the lowland has stands of forest (about a quarter of it, more toward the
+forest band), under which a Pouākai sees a moa only within half its reach. The pātōtara patch is the
+berry cache: kea come to it from 400 away and feed there (which counts as feeding them, for the bird
+goal and their clutches), and raid nests near it. The Berry Cache tool is gone. Forest Seed draws a
+kākā in from the neighbouring quadrant with the most to spare, or from beyond the land, up to two a
+year. It also widens that quadrant's forest band by 0.012 from the next loop, up to 0.05: six seeds
+gave 0.036, and 42% of the ground just above the band was forest on the return.
+
+What a quadrant held on the view's return, three years after the view left ("back": the year's moa
+there before the followers came; `away` report), and what the run was worth. Six fresh seeds a
+bench, 9 years each:
+
+| Bench, seeds | Player | Tuned | Tended | Living land |
+|---|---|---|---|---|
+| `living`, 13-18: back | nobody | 4.2 | 4.4 | 4.0 |
+| | learner who plants | 4.5 | 4.7 | 4.8 |
+| | tender (plants, feeds, founds) | 4.1 | 5.2 | **6.4** |
+| `living`: score | nobody | 1,133 | 1,271 | 1,197 |
+| | tender | 1,799 | 2,019 | 1,978 |
+| `living`: goals met | tender | 62% | 64% | 61% |
+
+Under Tuned, a tended quadrant kept no more than one left alone. Under Living land the tender's comes
+back with 6.4 moa against 4.0, and the gap in score between nobody and the tender grows from 670
+(Tuned) to 780. The Living land tender meets the mast goal in 75% of years (33% under Tended) and the
+bird goal in 57% (48%).
+
+Two costs showed. **More of the year's moa were caught** (0.65 a year, 0.39 under Tended; the "none
+caught" goal met in 74% of years, not 85%). **Fewer founded-nest chicks** (39%, 43% under Tended).
+`living2` took Living land apart on the same seeds (tender):
+
+| Living land... | Goals met | Founded | Caught a year | Bird | Mast | Back | Score |
+|---|---|---|---|---|---|---|---|
+| as in `living` | 61% | 39% | 0.65 | 57% | 75% | 6.4 | 1,978 |
+| without the forest stands | 61% | 37% | 0.56 | 53% | 75% | 5.8 | 1,976 |
+| without the berry-patch merge | 68% | 54% | 0.46 | 61% | 58% | 5.5 | 2,089 |
+| **with forest cover** (now part of it) | 63% | 39% | 0.52 | 64% | 92% | 5.8 | 2,036 |
+| with forest cover, floor of 3 | 59% | 33% | 0.48 | 57% | 75% | 5.5 | 1,965 |
+
+- The **merge** is what costs founded nests: pātōtara set as winter food draws kea to the nests near
+  it. That is the choice the merge asks of a player, and the stand-in players feed with it carelessly
+  (they keep it 140 from their own nests; kea come from 400). A smaller pull would soften it.
+- **Forest cover** won back part of the catches and raised the bird and mast goals, so Living land
+  now has it, though the tender's quadrants came back a little less full with it (5.8, from 6.4).
+  The `living` rows above were played before it was added.
+- A **floor of 3** (focus moa topped up to 3 to open a year, not 4) cost a little everywhere and
+  didn't widen the gap between players. The floor can come down later, once herds carry over on
+  their own.
+
+### Pātōtara, for kea or for moa (`berry`, `berry2`, `berry3`)
+
+Living land's pātōtara was then made something to play either way. Kea come from 300, not 400. A
+raid goes by numbers: 48% when the kea at the nest match its moa, 12 points either way for each kea
+more or fewer (4 on 2 is 72%, and 80% with a mana). Kea two or more up who win take the nest
+(`Simulation.keaTakeNest`): its clutch goes, its moa go to another of their nests, and through the
+next season no moa lays there while kea feed round it. Grown berries feed any moa 1.3 times as well
+and count toward a second egg. A kea hen in a patch's ring may lay there (`berryPatch.nest`). The
+stand-in tender learnt the same play: berries by a rival nest only with the flock to take it, else
+where no moa nest; mana to kea two up on a rival nest; no berries for its moa with four kea about.
+
+`berry` (seeds 13-18, 9 years) came out even, and showed the tender rarely found an empty patch, so
+the kea strategy wasn't being tried. With the search widened, `berry2` (seeds 13-28, 5 years) was
+still even, and showed why: kea lay only in a short winter window (about 15 seconds of play), and
+only when perched with a full crop, so a fed flock hardly ever laid, under any rules (about one chick
+a kea year). Making the patch a nesting ground fixed that (`berry3`, same seeds):
+
+| Tender, seeds 13-28, 5 years | Living land before | Living land now |
+|---|---|---|
+| Kea goal met, kea years | 12 of 32 | **25 of 32** |
+| Kea gained in a kea year | -0.25 | **+1.13** (2.2 hatched, 1.1 hunted) |
+| Goals met | 66% | 69% |
+| Bird / grow / guard / founded / mast | 58 / 80 / 84 / 44 / 88% | 73 / 88 / 84 / 34 / 81% |
+| Score | 1,361 | 1,388 |
+| Pātōtara set a run | 6.3 | 4.6 |
+| Nests the kea took (16 runs) | - | 2 in view, 5 away |
+
+With nobody playing the two are the same (945 each; the kea goal 15 and 14 of 32), so the change is
+in what a player can do. The cost is founded-nest chicks (44% to 34% of years): more kea in the land
+raid more. Takeovers are rare: kea seldom outnumber a nest's moa by two.
+
+How Tended was put together (`tend` and `tend2`, seeds 1-12, the tender's "back"): self-seeding
+plants, well-fed hens and longer meals took it from 4.4 to 5.0. The young making for favoured food
+did the most: 4.1 to 5.6 on fresh seeds, and 6.4 when two plants counted as room for one (three is
+used, the gentler of the two). Taking the longer meals away again cost 0.6. Left out: more mates for
+lone hens (5.1) and lancewood as cover (5.4). Goals met hardly moved in any of them, because the grow
+goal counts from the herd the year opens with, so a fuller herd on the return raises the bar with it.
+That is why Tended's score counts the land's moa.
+
+## 8. Running it
+
+```
+node tools/ecobench.js run --name confirm       plays a plan (about 45 minutes on 18 of 20 threads)
+node tools/ecobench.js detail --name confirm    goals, herds and the land, by player
+node tools/ecobench.js run --name mine --players none,learner,good --seeds 1-8 --years 8 --set awayHunt=0.7
+```
+
+- `tools/node_game.js` runs the real game, undrawn, in Node: about 5 seconds a game-year.
+- `tools/ecobench_players.js` is the stand-ins; `tools/ecobench_plans.js` the benches, and rules tried
+  before they were built.
+- Results go to `_bench/` (not in the repository). A stopped bench carries on where it was. Don't
+  edit game files while one runs: each run loads them afresh.
+- The rule sets are `ENDLESS_SIM_RULES` in `levels/level_endless_simulation.js`, each a set of changes
+  to `ENDLESS_SIM_DIAL` (and the cast) over the one it is built `from`; `ENDLESS_SIM.use(key)` puts
+  one in force. A bench variant names one with `rules: 'tended'` and changes dial keys beside it
+  (`'floors.focus': 3`, `lowlandForest: null`); `--rules living` does the same from the command line.
+- `node tools/ecobench.js away --name living` shows what each quadrant kept while the view was away:
+  its own moa as the view went on, after each year away, and on the view's return ("back").
+
+| Bench | Runs | What it asked |
+|---|---|---|
+| `baseline` | 192 | 16 players on the mode as it was |
+| `world`, `world2` | 312 | Pouākai, breeding, food and herd sizes |
+| `cast` | 136 | Opening populations; first version of the goals and fed birds |
+| `confirm` | 192 | The preset against the mode as it was, each main tool taken away; fresh seeds |
+| `long` | 70 | Twenty years |
+| `final` | 60 | The finished preset, fresh seeds again |
+| `tend` | 96 | What a tended quadrant keeps: self-seeding plants, mates, meals out of view |
+| `tend2` | 90 | The same on fresh seeds, a part at a time |
+| `living` | 72 | Living land against Tended and Tuned; a floor of 3 |
+| `living2` | 48 | Living land a part at a time, and forest cover |
+| `berry` | 48 | Pātōtara for kea or moa: Living land before and after, without the takeover, without the berry meal |
+| `berry2` | 64 | Before and after on 16 seeds, 5 years, the empty-patch search widened |
+| `berry3` | 64 | Again, with the patch a nesting ground for kea |

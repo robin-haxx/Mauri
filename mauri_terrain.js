@@ -648,6 +648,58 @@ class TerrainGenerator {
     return this.heightMap[row * this.gridCols + col];
   }
   
+  // ---- Forest mixed into the land ----------------------------------------------------------------
+  // Two ways a cell can be forest that its height alone wouldn't make it, both off unless a level asks:
+  //   lowland patches  worldGrid.lowlandForest { from, to, scale, above, lean }: on ground from..to
+  //                    high, forest where a slow noise of the land runs above `above` (less so,
+  //                    by `lean`, nearer the band), so the lowland is open country with stands
+  //                    of forest in it.
+  //   forest given     forestGain { 'col,row': g } (QUADRANTS: Forest Seed): in that area the forest
+  //                    band reaches g further down and up. Read when the land is made
+  //                    (_forestBuiltGain), so it shows the next time the land is remade: an
+  //                    endless run's next loop.
+  // Only a cell that grows plants becomes forest. _mixOn: either is in force for the land as built.
+  forestGain = null;
+  _forestBuiltGain = null;
+  _mixOn = false;
+  _forestSig() { const g = this.forestGain; return g ? Object.keys(g).sort().map(k => k + ':' + g[k].toFixed(3)).join(';') : ''; }
+  _areaKeyAt(wx, wy) {
+    const c = Math.max(0, Math.min(this.worldGridCols - 1, Math.floor(wx / this._pitchX)));
+    const r = Math.max(0, Math.min(this.worldGridRows - 1, Math.floor(wy / this._pitchY)));
+    return c + ',' + r;
+  }
+  // The forest band's extra reach where the Simulation now stands (the area in the window), as built.
+  forestGainHere() { const G = this._forestBuiltGain; return G ? (G[this.activeCol + ',' + this.activeRow] || 0) : 0; }
+  _mixForest(b, elevation, wx, wy) {
+    const F = this._forestBiome;
+    if (!F || b === F || !b.canHavePlants) return b;
+    const G = this._forestBuiltGain;
+    if (G) {
+      const g = G[this._areaKeyAt(wx, wy)] || 0;
+      if (g > 0 && elevation >= F.minElevation - g && elevation < F.maxElevation + g) return F;
+    }
+    const L = this._worldGridCfg.lowlandForest;
+    if (L && elevation >= L.from && elevation < L.to) {
+      const lx = wx + this._landOffX, ly = wy + this._landOffY;
+      const n = noise(lx * L.scale + this.seed * 5.3 + 31.7, ly * L.scale + this.seed * 2.9 + 17.1);
+      if (n > L.above - (L.lean || 0) * (elevation - L.from) / (L.to - L.from)) return F;
+    }
+    return b;
+  }
+  // As the land is made: what forest it is made with.
+  _beginForestMix() {
+    const g = this.forestGain;
+    this._forestBuiltGain = g && Object.keys(g).some(k => g[k] > 0) ? Object.assign({}, g) : null;
+    this._forestBiome = this.biomeIndexByKey && this.biomeIndexByKey.forestRefuge != null ? this.biomeArray[this.biomeIndexByKey.forestRefuge] : null;
+    this._mixOn = !!(this._forestBiome && (this._forestBuiltGain || this._worldGridCfg.lowlandForest));
+    this._forestBuiltSig = this._forestSig();
+  }
+  // The biome of a point of the land at this height (world coords), forest mix and all.
+  biomeAt(elevation, wx, wy) {
+    const b = this.getBiomeFromElevation(elevation);
+    return this._mixOn ? this._mixForest(b, elevation, wx, wy) : b;
+  }
+
   getBiomeFromElevation(elevation) {
     for (let i = 0; i < this.biomeList.length; i++) {
       const biome = this.biomeList[i];
@@ -919,6 +971,7 @@ class TerrainGenerator {
     const gridCols = this.gridCols;
     const gridRows = this.gridRows;
     this.biomeIndexMap = new Uint8Array(gridCols * gridRows);
+    this._beginForestMix();
     let idx = 0;
     for (let row = 0; row < gridRows; row++) {
       for (let col = 0; col < gridCols; col++) {
@@ -930,6 +983,7 @@ class TerrainGenerator {
             biome = this._fallbackBiome;
           }
         }
+        if (this._mixOn) biome = this._mixForest(biome, elevation, col * this.scale, row * this.scale);
         // A tarn's cells are water whatever their height (see this.features).
         if (this.features.length && this._waterBiome &&
             this._inFeatureWater(col * this.scale, row * this.scale)) {
@@ -1031,6 +1085,7 @@ class TerrainGenerator {
         if (biome === this.biomeList[1] && this._waterBiome) {
           if (!this.hasAdjacentWater(r0, c0)) biome = this._fallbackBiome;
         }
+        if (this._mixOn) biome = this._mixForest(biome, elevation, col * renderScale, row * renderScale);
         // Tarn water, matched to the gameplay grid's (see _genBiomeMap).
         if (this.features.length && this._waterBiome &&
             this._inFeatureWater(col * renderScale, row * renderScale)) {
@@ -1431,7 +1486,7 @@ class TerrainGenerator {
         const worldY = worldRow * renderScale;
         for (let c = 0; c < cols; c++) {
           const elev = this.getElevation(c * renderScale, worldY);
-          const biome = this.getBiomeFromElevation(elev);
+          const biome = this.biomeAt(elev, c * renderScale, worldY);
           const col = this.getColor(elev, biome);
           const d4 = (dstRow + c) * 4;
           extHeight[dstRow + c] = elev;

@@ -77,6 +77,10 @@ const PLANT_OVER_OUTLINE = {
   wharariki: { col: [236, 228, 150], thickness: 5, alpha: 0.85 }
 };
 const PLANT_GROW_FRAMES = 40;
+// A pātōtara tapped for berries out of season (winter: HAND_SPROUT.seasons) shakes with a frosty
+// outline (Plant.frostShake), so the tap reads as "not now" before any words come up. col: RGB;
+// frames: how long, on the render clock; thickness: the line, in sprite pixels.
+const PLANT_FROST = { col: [165, 215, 255], frames: 50, thickness: 4 };
 // How long a pātōtara's berries take to fall as winter comes in (Plant._drawBerryDrop).
 const BERRY_DROP_FRAMES = 80;
 
@@ -316,8 +320,11 @@ class Plant {
     this.plantTypeModifier = 1.0;
     
     this.isSpawned = false;
+    this.sown = 0;                 // when the player sowed it (a tree: Simulation.growForestAt); 0 for the wild's own
     this.parentPlaceable = null;
     this.favouredSpecies = null;   // set by a placeable that plants a species-specific resource
+    this._bornAt = 0;              // when a favoured plant seeded itself, and when a moa last ate one
+    this._eatenAt = 0;             // (world clock: Simulation._spreadFavoured)
     this.suppressed = false;       // true when a forest tree is outside the contracted forest band
     this.winterInedible = false;   // Free Play: standing (frosted) but no winter food value
     // A level can keep some plant types standing all year (mechanics.evergreenPlants): they
@@ -404,6 +411,18 @@ class Plant {
   // the render clock, so it plays while a prompt has the game paused too.
   shake() { this._shakeStart = frameCount; }
 
+  // A tap for berries it can't give now (a pātōtara in winter): the same shake, with a light blue
+  // outline that fades with it (PLANT_FROST; drawn in _renderSprite).
+  frostShake() { this._shakeStart = this._frostAt = frameCount; }
+
+  // The frost outline's strength this frame, 0 to 1 (0, and forgotten, once it has faded).
+  _frostAlpha() {
+    if (this._frostAt == null) return 0;
+    const t = (frameCount - this._frostAt) / PLANT_FROST.frames;
+    if (t >= 1 || t < 0) { this._frostAt = null; return 0; }
+    return 1 - t * t;
+  }
+
   // The shake's x offset this frame, for a sprite `half` wide (0 when not shaking).
   _shakeX(half) {
     if (this._shakeStart == null) return 0;
@@ -451,7 +470,11 @@ class Plant {
     if (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.forestContraction
         && FOREST_TREES.has(this.type)) {
       const band = seasonManager.getForestBand();
-      if (band && (this.elevation < band.min || this.elevation > band.max)) {
+      // (Where the land mixes forest in, TerrainGenerator._mixForest: a stand of forest in the
+      // lowland isn't held to the band from below, and an area given forest has a wider band.)
+      const T = this.terrain, g = T && T._forestBuiltGain ? T.forestGainHere() : 0;
+      const patch = !!(band && this.biomeKey === 'forestRefuge' && T && T._mixOn && T._worldGridCfg.lowlandForest && this.elevation < band.min);
+      if (band && ((!patch && this.elevation < band.min - g) || this.elevation > band.max + g)) {
         this.suppressed = true;
         this.dormant = false;
         this.nutrition = 0;
@@ -588,6 +611,7 @@ class Plant {
 
   consume() {
     if (this.dormant || this.isBare()) return 0;
+    if (this.favouredSpecies) this._eatenAt = placeableWorldClock();   // (browsed: it stays young)
     
     const nutritionGained = this.nutrition;
     this.alive = false;
@@ -773,6 +797,16 @@ class Plant {
       noTint();
     } else {
       image(sprite, drawX, dy, spriteSize, spriteSize);
+    }
+    if (this._frostAt != null) {   // (tapped for berries out of season: frostShake)
+      const fa = this._frostAlpha();
+      if (fa > 0) {
+        push();
+        translate(drawX + spriteSize * 0.5, py);
+        imageMode(CENTER);
+        EntitySprites.drawSpriteOutlineOnly(sprite, spriteSize, spriteSize, PLANT_FROST.col, PLANT_FROST.thickness, fa);
+        pop();
+      }
     }
     PlantStatics.leanEnd(baseY, lean);
     if (this._dropAt != null) this._drawBerryDrop(px, py, spriteSize);

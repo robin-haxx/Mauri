@@ -49,7 +49,9 @@ const QUADRANTS = {
     cast: [],
     floor: 2,                 // out of view, the last this many of a kind can't be hunted or starve
     followers: { base: 1, perGoal: 1, max: 4, setOff: 0.45, keep: 3, keepOther: 2 },   // keep: none go from a herd this small (the year's own kind, another)
-    spill: { above: 7, focusAbove: 12, maxPerYear: 2, youngLeave: 0.5, birdsAbove: 5 },
+    // toFood: young who leave make for the neighbour with the most of their favoured plant per
+    // head (this many plants counted as one moa's room), not simply the one with the fewest of them
+    spill: { above: 7, focusAbove: 12, maxPerYear: 2, youngLeave: 0.5, birdsAbove: 5, toFood: 0 },
     nests: { hens: 2, settleYears: 2, fadeYears: 2, radius: 34 },
     // glades: how many, the water's radius, how far round it its good reaches, how far apart they
     // are and from the edge, the heights looked for. In the cold half of the year the wet margin
@@ -57,7 +59,20 @@ const QUADRANTS = {
     // stands round it. The herds go down `down` of the way through autumn, home at spring's turn.
     glades: { count: 2, r: 20, reach: 62, apart: 170, margin: 64, heights: [0.36, 0.42], feed: 0.028, feeds: 7,
               food: { flax: 4, coprosma: 4, fern: 3, tussock: 3 }, down: 0.3, pace: 1.35 },
-    forestKept: 0.7           // how much of the forest beyond the wild growth stands when the ice advances
+    recolonise: true,         // a kind gone from a quadrant (or never there) is sent a first bird each autumn
+    mates: 'any',             // 'kin': a settled hen whose only cocks are her kin is lonely too (one comes from next door)
+    onTop: false,             // the followers come on top of the year's floor, not toward it
+    huntPace: 1,              // how fast Pouākai get hungry in the quadrants out of view, as a share of the pace in view
+    awayFood: 1,              // how far a moa's meal goes in the quadrants out of view, against one in view
+    forestKept: 0.7,          // how much of the forest beyond the wild growth stands when the ice advances
+    // returns { to }: no floor during the year for any kind but the year's own, in view or out of it
+    // (in place of `floor` and the year's floors for the rest). A kind that dies out of a quadrant is
+    // quietly back the next year, `to` of it, walking or flying in over an edge (_quietReturns).
+    returns: null,
+    // keaDownhill { above, pair }: as winter comes to a downhill quadrant in view, kea from an uphill
+    // neighbour with more than `above` come down to nest in its forest, a pair of them (_keaDownhill);
+    // in spring they go home, if there is room for them there.
+    keaDownhill: null
   },
 
   // What belongs to the run and not to a quadrant: left in the Simulation when contents change.
@@ -82,6 +97,11 @@ const QUADRANTS = {
     }
     return this._cfg;
   },
+
+  // How fast a Pouākai gets hungry where the Simulation now stands (Eagle.update).
+  huntPace() { return this._in && this.here >= 0 && this.on() ? this.cfg().huntPace : 1; },
+  // How far a moa's meal goes in the quadrant being stepped out of view (Moa.forage).
+  awayFood() { return this._in && this.on() ? this.cfg().awayFood : 1; },
 
   // A new land (Game._initTerrainAndSeason): nothing is kept from the last run.
   reset() { this.list = null; this.here = -1; this.glades = null; this._refits = []; this._party = this._transit = null; },
@@ -160,15 +180,63 @@ const QUADRANTS = {
     if (q.hist.length > 160) q.hist.shift();
   },
 
+  // Quadrant i's contents, wherever they are now: the one in view is set aside while another is
+  // being stepped (inside).
+  _stateOf(i) { return i !== this.here ? this.list[i].state : this._in ? this._aside : this.game.simulation; },
+
   // How many of a kind live in quadrant i (Game's year start asks about the one ahead).
   count(i, key) {
-    const s = i === this.here ? this.game.simulation : this.list[i].state;
+    const s = this._stateOf(i);
     return YEAR_CROSSING.isMoa(key) ? s.moas.filter(m => m.alive && m.speciesKey === key).length
                                     : (s.otherEntities[key] || []).filter(b => b.alive).length;
   },
 
+  // How many young plants favoured by a kind of moa stand in quadrant i (lancewood, speargrass: in
+  // reach, standing or growing back).
+  favoured(i, key) {
+    const s = this._stateOf(i);
+    let n = 0;
+    for (const p of s.plants) if (p.favouredSpecies === key && !p.matured && (!p.parentPlaceable || p.parentPlaceable.alive)) n++;
+    return n;
+  },
+
+  // Every living moa in the land, all four quadrants (and any on their way with the view).
+  landMoa() {
+    if (!this.list) return 0;
+    let n = 0;
+    for (const q of this.list) { const s = this._stateOf(q.i); if (s && s.moas) n += s.moas.filter(m => m.alive).length; }
+    if (this.here < 0 && this._party) n += this._party.moas.filter(p => p.m.alive).length;
+    return n;
+  },
+
   // How many grown moa of a kind are waiting in the quadrant in view to go on with it.
   followers(key) { return this.game.simulation.moas.filter(m => m.alive && m._follow && m.speciesKey === key && !this._small(m)).length; },
+
+  // A kind of moa or bird that lived in the quadrant in view and is gone from it now, died out or
+  // left over an edge: said in red, and listed under the goals for a while (UI.renderGonePanel).
+  // Counted afresh each time the view comes to rest, and not while the year turns (the followers
+  // leave with the view then).
+  GONE_SEC: 20,
+  _watchKinds(game) {
+    const now = this._counts(game.simulation), was = this._seen;
+    this._seen = { q: this.here, c: now };
+    if (!was || was.q !== this.here) return;
+    for (const k in was.c) {
+      if (now[k]) continue;
+      const text = `${game._freeplaySpeciesName ? game._freeplaySpeciesName(k) : k} has left this forest patch!`;
+      game.addNotification(text, 'error');
+      this.gone.push({ key: k, text, at: game.playTime });
+    }
+    const keep = game.playTime - this.GONE_SEC * 60;
+    this.gone = this.gone.filter(g => g.at >= keep);
+  },
+
+  // The departures still to show (UI.renderGonePanel): [{ text, left }], left the share of their time still to run.
+  departures(game) {
+    if (!this.gone || !this.gone.length || !this.on() || this.here < 0) return [];
+    const T = this.GONE_SEC * 60;
+    return this.gone.map(g => ({ text: g.text, left: 1 - (game.playTime - g.at) / T })).filter(g => g.left > 0);
+  },
 
   _counts(sim) {
     const out = {};
@@ -185,6 +253,7 @@ const QUADRANTS = {
     this.game = game;
     this._quiet = this._quietGame(game);
     this._transit = []; this._flights = []; this._party = null; this._aside = null;
+    this.gone = []; this._seen = null;
     this._land = t.heightMap; this._size = { w: t.mapWidth, h: t.mapHeight };
     this.list = t._quadOrder.map(([col, row], i) => ({ i, col, row, state: null, region: {}, raids: [], phase: 'home', left: null, out: 0, in: 0,
       stats: Object.assign({}, sim.stats, { birthsBySpecies: {}, deathsBySpecies: {} }) }));
@@ -200,12 +269,15 @@ const QUADRANTS = {
           YEAR_CROSSING.openingHerds(s);
         }
         this._makeGlades(s, q);
+        this._openingFlocks(s);
         this._openingAges(s);
         this._openingNests(s);
         if (q.i !== this.here) s.dynamicFloors = this._floorsFor(s);
         this._tally(s, q);
+        q.kinds = Object.keys(this._counts(s));   // (returns: what it held as the year began)
       });
     }
+    if (C.keaDownhill) this._heights();
   },
 
   _spawnCast(s, game, cast) {
@@ -215,14 +287,28 @@ const QUADRANTS = {
     for (let i = 0; i < (cast.eagles ?? 2); i++) s.spawnEagle();
   },
 
+  // Every flock starts with hens and cocks, as near half and half as it can be. (Sexed at random,
+  // half the flocks of two could never breed, and some of the year's own kind couldn't.)
+  _openingFlocks(s) {
+    for (const key in s.otherEntities) {
+      const flock = s.otherEntities[key].filter(b => b.alive), want = Math.ceil(flock.length / 2);
+      let hens = flock.filter(b => b.isFemale).length;
+      for (const b of flock) {
+        if (hens < want && !b.isFemale) { b.isFemale = true; hens++; }
+        else if (hens > want && b.isFemale) { b.isFemale = false; hens--; }
+      }
+    }
+  },
+
   // The herds start as families, not as a crowd of grown birds: in each of four or more, one or
-  // two are the young of a hen there, a year or two old.
+  // two are the young of a hen there, a year or two old. (A grown cock stays, if there is one.)
   _openingAges(s) {
     const turns = s.seasonTurns || 0;
     for (const [, herd] of this._herds(s)) {
       const hen = herd.find(m => m.isFemale);
       if (herd.length < 4 || !hen) continue;
-      const young = herd.filter(m => m !== hen).slice(-(herd.length >= 5 ? 2 : 1));
+      const cock = herd.find(m => !m.isFemale);
+      const young = herd.filter(m => m !== hen && m !== cock).slice(-(herd.length >= 5 ? 2 : 1));
       young.forEach((m, i) => {
         const years = 2 - i;
         m._sim = s; m._bornTurn = turns - years * 4; m._bornYear = Math.floor(turns / 4) - years;
@@ -240,8 +326,83 @@ const QUADRANTS = {
 
   _floorsFor(s) {
     const out = {}, f = this.cfg().floor;
+    if (this.cfg().returns) return out;   // (none: a kind that dies out is back next year, _quietReturns)
     if (f > 0) for (const k in this._counts(s)) out[k] = f;
     return out;
+  },
+
+  // Whether kinds other than the year's own go without a floor here (returns): Kereru's own floor
+  // asks, and Game's year floors.
+  noFloor(key) {
+    if (!this.list || !this.on() || !this.cfg().returns) return false;
+    return !!this._in || !(this.game.freeplayFocus || []).includes(key);
+  },
+
+  // ---- Quiet returns (returns { to }) ----------------------------------------------------------------
+  // At the turn of each year, in every quadrant: a kind of moa or bird that lived there a year ago
+  // and is gone now (hunted, starved) is back, `to` of it, a hen and a cock, coming in over an
+  // edge the land doesn't share. Nothing is said. Then what each holds is noted for next year.
+  _quietReturns() {
+    const R = this.cfg().returns;
+    if (!R) return;
+    for (const q of this.list) this.inside(q, (s) => {
+      const now = this._counts(s);
+      for (const key of q.kinds || []) {
+        if (now[key] || !this.game._speciesUsable(key)) continue;
+        const sides = ['north', 'east', 'south', 'west'], shared = this._neighbours(q).map(o => o.side);
+        const side = sides.filter(d => !shared.includes(d)).find(d => YEAR_CROSSING.entry(s, d, 0.5)) || sides.find(d => YEAR_CROSSING.entry(s, d, 0.5)) || 'north';
+        if (YEAR_CROSSING.isMoa(key)) {
+          const herd = [];
+          YEAR_CROSSING.join(s, key, R.to ?? 2, herd);
+          if (herd.length) YEAR_CROSSING.walkIn(s, herd, side, this._restingPlace(s, { side, u: 0.5, v: 0.5 }));
+        } else YEAR_CROSSING.birdsArrive(s, [], { [key]: R.to ?? 2 }, side);
+        q.returned = (q.returned || 0) + 1;
+        s._invalidateCache();
+      }
+      q.kinds = Object.keys(this._counts(s));
+    });
+  },
+
+  // ---- Kea come down to nest (keaDownhill { above, pair }) ----------------------------------------------
+  // The quadrants lower than the land's middle height (measured as the run begins: _heights).
+  _heights() {
+    for (const q of this.list) this.inside(q, (s) => {
+      const t = s.terrain, W = t.mapWidth, H = t.mapHeight;
+      let sum = 0, n = 0;
+      for (let y = H * 0.1; y < H; y += H * 0.1) for (let x = W * 0.1; x < W; x += W * 0.1) { sum += t.getElevationAt(x, y); n++; }
+      q.height = n ? sum / n : 0;
+    });
+    const mid = this.list.map(q => q.height).sort((a, b) => a - b)[Math.floor(this.list.length / 2)];
+    for (const q of this.list) q.downhill = q.height < mid;
+  },
+
+  // As winter comes to the quadrant in view, if it is downhill: a pair of kea from each uphill
+  // neighbour with more than `above` fly down to nest in its forest (kea lay in winter). In spring
+  // they fly home again, if home has room for them; their young stay.
+  _keaDownhill(season) {
+    const K = this.cfg().keaDownhill, q = this.list[this.here];
+    if (!K || !q) return;
+    if (season === 'winter' && q.downhill) {
+      let came = 0;
+      for (const o of this._neighbours(q)) {
+        if (o.q.downhill || this.count(o.q.i, 'kea') <= (K.above ?? 4)) continue;
+        this.inside(o.q, (s) => {
+          const flock = (s.otherEntities.kea || []).filter(b => b.alive && b.isFlyer && b.mature && !b._away);
+          const pair = [flock.find(b => b.isFemale), flock.find(b => !b.isFemale)].filter(Boolean).slice(0, Math.min(K.pair ?? 2, this.count(o.q.i, 'kea') - (K.above ?? 4)));
+          for (const b of pair) { b._downhill = o.q.i; this._flyOver(b, o.q, { q, side: OPPOSITE[o.side] }); came++; }
+        });
+      }
+      if (came) this.game.addNotification(`${came === 1 ? 'A kea comes' : came + ' kea come'} down from the tops to nest in the forest here.`, 'info');
+    }
+    if (season === 'spring') {
+      for (const qq of this.list) this.inside(qq, (s) => {
+        for (const b of (s.otherEntities.kea || []).filter(b => b.alive && b._downhill != null && !b._away)) {
+          const home = this.list[b._downhill], n = this._neighbours(qq).find(o => o.q === home);
+          b._downhill = null;
+          if (n && this.count(home.i, 'kea') < (K.above ?? 4) + 2) this._flyOver(b, qq, n);
+        }
+      });
+    }
   },
 
   // ---- Each frame (Game.update, after the quadrant in view has stepped) -----------------------------------
@@ -268,6 +429,7 @@ const QUADRANTS = {
     this._clock = (this._clock || 0) + dt;
     if (!turned && this._clock < 60) return;
     this._clock = 0;
+    if (!game._yearTransition) this._watchKinds(game);
     const sm = game.seasonManager;
     for (const q of this.list) this.inside(q, (s) => {
       if (turned) { this._tally(s, q); this._seasonTurn(s, q, sm.currentKey); }
@@ -276,6 +438,7 @@ const QUADRANTS = {
       this._onward(s);
     });
     if (turned && sm.currentKey === 'autumn') this._matchLonely();
+    if (turned) this._keaDownhill(sm.currentKey);
     if (!game._yearTransition) this._muster(game.simulation, this.list[this.here]);
   },
 
@@ -288,6 +451,8 @@ const QUADRANTS = {
       }
     }
     if (season === 'autumn') this._spillBirds(s, q);
+    // (mechanics.eagleLife: Pouākai live by their prey, and move between quadrants: mauri_eyrie.js.)
+    if (typeof EAGLE_LIFE !== 'undefined' && EAGLE_LIFE.cfg()) { EAGLE_LIFE.seasonTurn(s, q, season); return; }
     // Pouākai breed only in pairs, so a last one could never be more than one. Where the moa would
     // feed another (eagleTargetRatio, which climbs each loop) and for half a year there is no egg
     // on the way, a young one from beyond takes the empty ground.
@@ -539,7 +704,9 @@ const QUADRANTS = {
       w.standing = w.scenery = true; w.life = w.maxLife = 1;
       w.updateSeasonalBonus();
       const kinds = Object.entries(G.food).flatMap(([k, n]) => Array(n).fill(k)), n = kinds.length, a0 = random(TWO_PI);
-      kinds.sort(() => random() - 0.5).forEach((kind, i) => {
+      // (Shuffled by hand: a sort on random() comes out differently in different browsers.)
+      for (let i = n - 1; i > 0; i--) { const j = Math.floor(random(i + 1)), k = kinds[i]; kinds[i] = kinds[j]; kinds[j] = k; }
+      kinds.forEach((kind, i) => {
         for (let tries = 0; tries < 10; tries++) {
           const a = a0 + (i + random(0.1, 0.9)) / n * TWO_PI, d = random(g.r + 7, G.reach * 0.9);
           const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d;
@@ -577,10 +744,13 @@ const QUADRANTS = {
       if (!go && herd.length >= 4 && !focus.includes(key) && bornHere.length && random() < S.youngLeave) go = 1;
       go = Math.min(go, S.maxPerYear);
       const rest = herd.filter(m => !bornHere.includes(m) && this._free(s, m)).sort((a, b) => (a._homeNest ? 1 : 0) - (b._homeNest ? 1 : 0));
+      // (With toFood, a place's favoured plants count as room: so many of them, one moa fewer.)
+      const room = (i, n) => S.toFood ? n - this.favoured(i, key) / S.toFood : n;
+      const here = room(q.i, herd.length);
       for (const m of bornHere.concat(rest).slice(0, go)) {
-        const to = this._neighbours(q).map(n => ({ ...n, n: this.count(n.q.i, key) })).sort((a, b) => a.n - b.n);
+        const to = this._neighbours(q).map(n => ({ ...n, n: room(n.q.i, this.count(n.q.i, key)) })).sort((a, b) => a.n - b.n);
         for (const n of to) {
-          if (n.n >= herd.length) break;
+          if (n.n >= here) break;
           if (this._sendOver(s, q, m, n)) {
             s.game.addNotification(`A grown ${this._one(key)} leaves for the country to the ${n.side}.`, 'info');
             break;
@@ -594,9 +764,17 @@ const QUADRANTS = {
   _matchLonely() {
     const kinds = new Set((this.game.activeSpecies && this.game.activeSpecies.moa) || []);
     const grown = (s, key, hen) => s.moas.filter(m => m.alive && m.speciesKey === key && m.isFemale === hen && !m._leaving && !m._follow && m.canMateByAge());
+    const kin = this.cfg().mates === 'kin';
     for (const key of kinds) for (const q of this.list) {
-      const [hens, cocks] = this.inside(q, (s) => [grown(s, key, true).length, grown(s, key, false).length]);
+      let [hens, cocks] = this.inside(q, (s) => [grown(s, key, true).length, grown(s, key, false).length]);
+      // (A settled hen with no cock but her own kin: a cock from next door, never from beyond.)
+      let kinOnly = false;
+      if (kin && hens && cocks) {
+        kinOnly = this.inside(q, (s) => { const cs = grown(s, key, false); return grown(s, key, true).some(h => h._homeNest && h._homeNest.alive && !cs.some(c => !h._isKin(c))); });
+        if (kinOnly) cocks = 0;
+      }
       if (hens && cocks) continue;
+      if (!hens && !cocks && !this.cfg().recolonise) continue;   // (none of the kind lives there)
       const hen = !hens;   // (the one that is missing)
       const told = (text) => { if (q.i === this.here) this.game.addNotification(text, 'info'); };
       const came = this._neighbours(q).some(o => this.inside(o.q, (s) => {
@@ -606,6 +784,7 @@ const QUADRANTS = {
         return !!m && this._sendOver(s, o.q, m, { q, side: OPPOSITE[o.side] });
       }));
       if (came) { told(`A ${this._one(key)} is on its way here from a neighbouring country, looking for a mate.`); continue; }
+      if (kinOnly) continue;
       this.inside(q, (s) => {
         const m = s._createFromRegistry('moa', key, 0, 0, Moa);
         if (!m) return;
@@ -703,6 +882,43 @@ const QUADRANTS = {
     }
   },
 
+  // ---- Forest Seed (mechanics.forestSeed { step, cap, draw: { kind, perYear } }) --------------------
+  // One set down by the player in the quadrant in view (Simulation.addPlaceable). The quadrant is
+  // given forest: its forest band reaches `step` further, up to `cap`, from the next time the land is
+  // made (TerrainGenerator.forestGain: an endless run's next loop, when the view is next here). And
+  // its kind (kākā) come for it this year: one from the neighbour with the most to spare, flying in
+  // over the edge, or else one from beyond the land; `perYear` at most, never past the ceiling.
+  forestSeeded(s) {
+    const F = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.forestSeed;
+    const q = this.list && this.list[this.here], t = s.terrain;
+    if (!F || !q || this._in) return;
+    const area = q.col + ',' + q.row, G = t.forestGain || (t.forestGain = {});
+    if (F.step) G[area] = Math.min(F.cap || 0.05, (G[area] || 0) + F.step);
+    const D = F.draw;
+    if (!D) return;
+    const key = D.kind || 'kaka', game = this.game;
+    if (q._seedYear !== game.cycle) { q._seedYear = game.cycle; q._seedDraws = 0; }
+    const cap = (LEVEL_MECHANICS.birdMaxPopulation || {})[key] || 9;
+    if (q._seedDraws >= (D.perYear || 2) || this.count(q.i, key) + q._seedDraws >= cap) return;
+    q._seedDraws++;
+    const floor = (YEAR_CROSSING.cfg().floors || {}).bird || 2, name = this._one(key);
+    const near = this._neighbours(q).map(o => ({ ...o, n: this.count(o.q.i, key) })).filter(o => o.n > floor).sort((a, b) => b.n - a.n)[0];
+    let sent = false;
+    if (near) {
+      this.inside(near.q, (n) => {
+        const b = (n.otherEntities[key] || []).find(b => b.alive && b.isFlyer && b.mature && !b._away);
+        if (b) { this._flyOver(b, near.q, { q, side: OPPOSITE[near.side] }); sent = true; }
+      });
+    }
+    if (sent) game.addNotification(`A ${name} from the ${near.side} has seen the new trees, and is on its way.`, 'success');
+    else {
+      const side = ['north', 'east', 'south', 'west'].find(d => !this._neighbours(q).some(o => o.side === d)) || 'west';
+      YEAR_CROSSING.birdsArrive(s, [{ key, who: null, u: random(0.2, 0.8), v: random(0.2, 0.8) }], {}, side);
+      s._invalidateCache && s._invalidateCache();
+      game.addNotification(`A ${name} comes in from beyond the land, for the new trees.`, 'success');
+    }
+  },
+
   _flyOver(b, from, { q: to, side }) {
     const t = b.terrain, W = t.mapWidth, H = t.mapHeight, all = this;
     const x = side === 'east' ? W - 6 : side === 'west' ? 6 : b.pos.x, y = side === 'south' ? H - 6 : side === 'north' ? 6 : b.pos.y;
@@ -755,18 +971,46 @@ const QUADRANTS = {
     }
   },
 
+  // Who will go on with the view next summer, for the panel under the goals (GameUI.renderMigration-
+  // Panel): those waiting at the edge, and, until as many as the year has earned have set off, who
+  // would go if the year ended now (the choice _muster makes, bar finding a way to the edge).
+  // { list: [{ m, set, kids }], want, max, perGoal }, worked out twice a second; null where no
+  // quadrants live on.
+  migrants() {
+    const game = this.game, s = game && game.simulation;
+    if (!this.on() || !this.list || this.here < 0 || this._in || !s) return null;
+    const c = this._mig;
+    if (c && c.s === s && c.cycle === game.cycle && frameCount >= c.at && frameCount - c.at < 30) return c.v;
+    const F = this.cfg().followers;
+    const met = (game.goals || []).filter(g => g.achieved).length;
+    const want = Math.min(F.max, F.base + F.perGoal * met);
+    const party = s.moas.filter(m => m.alive && m._follow && !this._small(m));
+    const list = party.map(m => ({ m, set: true }));
+    const skip = new Set(party), pick = party.slice();
+    while (pick.length < want) {
+      const m = this._pickFollower(s, pick, null, skip);
+      if (!m) break;
+      skip.add(m); pick.push(m); list.push({ m, set: false });
+    }
+    for (const o of list) o.kids = this._kids(s, o.m).length;
+    const v = { list, want, max: F.max, perGoal: F.perGoal };
+    this._mig = { s, cycle: game.cycle, at: frameCount, v };
+    return v;
+  },
+
   // The next to go: of the kind next year is about if any can be spared, else of this year's.
-  // Grown young without a nest before settled birds, and cocks and hens in turn.
-  _pickFollower(s, party, side) {
+  // Grown young without a nest before settled birds, and cocks and hens in turn. (With skip, a
+  // look ahead for migrants(): those in it are taken as gone, and the way to the edge isn't sought.)
+  _pickFollower(s, party, side, skip) {
     const game = this.game, F = this.cfg().followers;
     const zone = (c) => { const z = game._moaZoneForCycle(c); return z && z.moa; };
     const now = zone(game.cycle), next = zone(game.cycle + 1);
     const hens = party.filter(m => m.isFemale).length;
     for (const key of new Set([next, now])) {
       if (!key) continue;
-      const herd = s.moas.filter(m => m.alive && m.speciesKey === key && !m._follow);
+      const herd = s.moas.filter(m => m.alive && m.speciesKey === key && !m._follow && !(skip && skip.has(m)));
       if (herd.length <= (key === now ? F.keep : F.keepOther)) continue;
-      const c = herd.filter(m => !m._leaving && !m.isPregnant && !m.matingPartner && !this._small(m) && !this._hasEgg(s, m) && this._exit(s, side, m));
+      const c = herd.filter(m => !m._leaving && !m.isPregnant && !m.matingPartner && !this._small(m) && !this._hasEgg(s, m) && (skip || this._exit(s, side, m)));
       if (!c.length) continue;
       const rank = (m) => (m._homeNest ? 2 : 0) + (this._kids(s, m).length ? 2 : 0) + (m.isFemale === (hens * 2 <= party.length) ? 0 : 1);
       return c.sort((a, b) => rank(a) - rank(b))[0];
@@ -794,6 +1038,7 @@ const QUADRANTS = {
     this._load(sim, this._blank(this.game));
     t._regionCache = {};
     this.here = -1;
+    this._seen = null;
     if (this.game.clearSelection) this.game.clearSelection();
   },
 
@@ -807,6 +1052,7 @@ const QUADRANTS = {
     t._regionCache = q.region;
     this.here = i;
     sim.dynamicFloors = this.yearFloors || {};   // (the year's own: Game._beginFreeplayYear)
+    this._quietReturns();   // (returns: a kind gone from a quadrant this past year is quietly back)
     const side = YEAR_CROSSING.sideOf(party.from.col, party.from.row, q.col, q.row), focus = game.freeplayFocus || [];
     const residents = this._counts(sim);
 
@@ -818,7 +1064,7 @@ const QUADRANTS = {
     for (const key of focus) {
       if (!YEAR_CROSSING.isMoa(key)) continue;
       const herd = groups[key] || (groups[key] = []);
-      joined += YEAR_CROSSING.join(sim, key, C.floors.focus - herd.length - (residents[key] || 0), herd);
+      joined += YEAR_CROSSING.join(sim, key, C.floors.focus - (this.cfg().onTop ? 0 : herd.length) - (residents[key] || 0), herd);
     }
     for (const key in groups) {
       const herd = groups[key];
@@ -880,6 +1126,11 @@ const QUADRANTS = {
     };
     s._rememberStands();   // (as shares of the window, with the old size)
     const trees = s.countForestTrees();
+    // (Favoured plants that seeded themselves, mechanics.favouredSpread, are kept through the land's
+    // remaking, where they stood, if their ground still takes them: what was tended stays tended.)
+    const S = LEVEL_MECHANICS.favouredSpread;
+    const wild = S ? s.plants.filter(p => p.alive && S[p.type] && p.favouredSpecies && !p.parentPlaceable)
+      .map(p => ({ type: p.type, x: p.pos.x * fx, y: p.pos.y * fy, kind: p.favouredSpecies, matured: !!p.matured, growth: p.growth, born: p._bornAt || 0, eaten: p._eatenAt || 0 })) : [];
     s._buildSpatialGrids(t.mapWidth, t.mapHeight);
     for (const l of [s.plants, s.groundPlants, s.treePlants, s.placeables, s._lures, s._disturbances, s.scrambleSites]) l.length = 0;
     s._plantBatchIndex = 0;
@@ -888,6 +1139,15 @@ const QUADRANTS = {
     s._replantStands();
     s._forestLegacyTarget = Math.round(Math.max(0, trees - s.countForestTrees()) * this.cfg().forestKept);
     s._restoreForestLegacy();
+    for (const w of wild) {
+      const R = S[w.type], b = t.isWalkable(w.x, w.y) ? t.getBiomeAt(w.x, w.y) : null;
+      const biomes = R.biomes || (PLACEABLES[w.type] && PLACEABLES[w.type].allowedBiomes) || null;
+      if (!b || !b.canHavePlants || (biomes && !biomes.includes(b.key))) continue;
+      const n = new Plant(w.x, w.y, w.type, t, b.key);
+      n.favouredSpecies = w.kind; n.growth = w.growth; n._bornAt = w.born; n._eatenAt = w.eaten;
+      if (w.matured && n.mature) n.mature();
+      s.addPlant(n);
+    }
 
     for (const n of s.nestingSites) { to(n.pos); if (!t.canPlace(n.pos.x, n.pos.y)) n.alive = false; }
     this._thin(s.nestingSites, n => n.alive);

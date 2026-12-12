@@ -176,7 +176,8 @@ class HaastsEagle extends Boid {
     if (this._perch) { this._perchFlight(dt); return; }
     if (this._chase) { this._chaseFlight(dt); return; }
 
-    this.hunger = Math.min(this.hunger + this.hungerRate * dt, this.maxHunger);
+    const pace = typeof QUADRANTS !== 'undefined' ? QUADRANTS.huntPace() : 1;   // (slower where nobody is watching, if the level says)
+    this.hunger = Math.min(this.hunger + this.hungerRate * pace * dt, this.maxHunger);
     if (this._hungerRamp) this._stepHungerRamp(dt);
 
     // On an errand off the land (sendAway): nothing else it does runs until it is back.
@@ -191,6 +192,7 @@ class HaastsEagle extends Boid {
     if (this.aimAt) this.restTimer = 0;
 
     // Emergent population model: age, maybe starve, and (when calm) maybe breed.
+    const _life = this.emergent && typeof EAGLE_LIFE !== 'undefined' && !!EAGLE_LIFE.cfg();
     if (this.emergent) {
       this.age += dt;
       if (!this.mature && this.age >= this.maturityAge) {
@@ -218,10 +220,16 @@ class HaastsEagle extends Boid {
         this.reproCheckTimer = this.reproCheckInterval;
         this._refreshPartner(simulation);
         if (this.state !== 'hunting' && this.state !== 'distracted') {
-          this._tryReproduce(simulation);
+          // (mechanics.eagleLife: a hen lays at her eyrie once she has eaten enough. mauri_eyrie.js)
+          if (_life) EAGLE_LIFE.breedCheck(this, simulation);
+          else this._tryReproduce(simulation);
         }
       }
     }
+
+    // mechanics.eagleLife: after a kill it stands where the prey fell, flies home to its eyrie and
+    // roosts there; and it goes to the eyrie to breed, or over an edge to new ground (EAGLE_LIFE.step).
+    if (_life && EAGLE_LIFE.step(this, simulation, dt)) { this.edges(); return; }
 
     const nearbyPlaceables = simulation.getNearbyPlaceables(this.pos.x, this.pos.y, 100);
     this.checkStorms(nearbyPlaceables);
@@ -260,7 +268,7 @@ class HaastsEagle extends Boid {
     // tolerates more hunger before hunting, so a moa die-off thins the surplus predators
     // by starvation instead of cropping the last herd.
     let _huntThresh = this.huntThreshold;
-    if (this.emergent) {
+    if (this.emergent && !_life) {   // (eagleLife: no ratio; a bird hunts when it is hungry)
       const _M = (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS) ? LEVEL_MECHANICS : {};
       const _moaN = simulation.getMoaPopulation();
       const _target = _moaN * (_M.eagleTargetRatio ?? (1 / 6));
@@ -520,6 +528,9 @@ class HaastsEagle extends Boid {
         for (let i = 0; i < list.length; i++) {
           const b = list[i];
           if (!b.alive || !b.isFlyer) continue;   // only flighted birds; grounded kākāpō is safe
+          // (eagleSparesFloor: not one it would only be refused at the strike, held at its floor.
+          // Without this it dived, was refused, and locked on again at once, back and forth.)
+          if (_M.eagleSparesFloor && !simulation.eagleMayTake(b)) continue;
           const dx = b.pos.x - px, dy = b.pos.y - py, dSq = dx * dx + dy * dy;
           if (dSq > huntRSq) continue;
           const eff = dSq * penalty;
@@ -538,7 +549,7 @@ class HaastsEagle extends Boid {
       const frac = cur.shelterSpotFrac || 0;
       const hidden = !!cur.inShelter && (frac <= 0 || dSq > this.huntRadius * this.huntRadius * frac * frac);
       const shunned = this._shunSpecies === cur.speciesKey && this._clock < (this._shunUntil || 0);
-      const guarded = this._offLimits(simulation, cur.speciesKey);
+      const guarded = this._offLimits(simulation, cur.speciesKey) || (!!_M.eagleSparesFloor && !simulation.eagleMayTake(cur));
       if (!hidden && !shunned && !guarded && dSq <= this.huntRadius * this.huntRadius * 1.3) {
         target = cur; targetDistSq = dSq; targetIsFlyer = !!cur.isFlyer;
       }
@@ -1129,6 +1140,8 @@ class HaastsEagle extends Boid {
   // over the place, rather than circling half off the map against its own edge-avoidance.
   _relocateTerritory(x, y) {
     const c = this._onLand(x, y);
+    // (eagleLife: only its hunting range moves; the eyrie stays, unless the range is now far off.)
+    if (this.emergent && this.eyrie && typeof EAGLE_LIFE !== 'undefined' && EAGLE_LIFE.cfg()) { EAGLE_LIFE.moveRange(this, c); return; }
     this.nest.set(c.x, c.y);
     this.patrolCenter.set(c.x, c.y);
     const mate = this.partner;

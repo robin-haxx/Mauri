@@ -251,6 +251,28 @@ $('fast').onclick = () => send('fast');
 const angle = (done) => send('angle', { tilt: +$('tilt').value, relief: +$('relief').value, done });
 for (const k of ['tilt', 'relief']) { $(k).oninput = () => angle(false); $(k).onchange = () => { angle(true); $(k).blur(); }; }
 $('angle0').onclick = () => { $('tilt').value = 0.28; $('relief').value = 1; angle(true); };
+// The mouse's side buttons slide the angle while held, as in the game (forward leans it lower). They
+// are not clicks here, and don't leave the page.
+// (The pointer press is not cancelled: a browser then sends no mouse events for it. The first of the
+// pointer and mouse press begins the slide; the mouse press and release are swallowed.)
+let sliding = null, sideDown = -1;
+const sideBtn = (e) => e.button === 3 || e.button === 4, swallow = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
+const slideStop = () => { sideDown = -1; if (sliding) { clearInterval(sliding); sliding = null; angle(true); } };
+const slideStart = (e) => {
+  if (sideDown === e.button) return;
+  slideStop();
+  sideDown = e.button;
+  const dir = e.button === 4 ? 1 : -1, t = $('tilt');
+  const step = () => { t.value = (+t.value + dir * 0.01).toFixed(2); $('tiltv').textContent = (+t.value).toFixed(2); angle(false); };
+  step();
+  sliding = setInterval(step, 55);
+};
+window.addEventListener('pointerdown', (e) => { if (sideBtn(e)) { e.stopImmediatePropagation(); slideStart(e); } }, true);
+window.addEventListener('mousedown', (e) => { if (sideBtn(e)) { swallow(e); slideStart(e); } }, true);
+window.addEventListener('pointerup', (e) => { if (sideBtn(e)) { e.stopImmediatePropagation(); slideStop(); } }, true);
+window.addEventListener('mouseup', (e) => { if (sideBtn(e)) { swallow(e); slideStop(); } }, true);
+for (const t of ['click', 'auxclick']) window.addEventListener(t, (e) => { if (sideBtn(e)) swallow(e); }, true);
+window.addEventListener('blur', slideStop);
 
 // ---- The map ------------------------------------------------------------------------------------------------
 const cv = $('map'), ctx = cv.getContext('2d');

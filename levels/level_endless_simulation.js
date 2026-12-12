@@ -114,8 +114,8 @@ const ENDLESS_SIM_CAST = [
 //           and leaves its quadrant more forest the next time round.
 //   emergent  the living rules with Pouākai that live by their prey: each pair has an eyrie on the
 //           high ground, goes home to it after a kill (standing a moment where the prey fell first),
-//           and breeds there only when well fed, so their numbers follow the moa's; grown young
-//           move to where the hunting is better. No kind but the year's own has a floor in the
+//           and breeds there only when fed and with moa enough round it, and old ones die, so their
+//           numbers follow the moa's; grown young move to where the hunting is better. No kind but the year's own has a floor in the
 //           year: one that dies out of a quadrant is quietly back the next. In winter, kea from a
 //           full flock uphill come down to nest in a downhill quadrant's forest; and the Rimu
 //           Scramble's fallen fruit seeds young trees.
@@ -182,13 +182,16 @@ ENDLESS_SIM_RULES.living.dial = {
 
 ENDLESS_SIM_RULES.emergent.dial = {
   // Pouākai (mauri_eyrie.js): an eyrie on the highest ground within 220 of where a pair hunts, 90
-  // from any other; two seconds standing where the prey fell; home to roost until it is 60% of the
-  // way to a hunt; grown at two; a hen lays one egg in spring at the eyrie, with her mate there,
-  // once she has made two kills since she last laid; a quadrant with eight moa and no Pouākai is
-  // found by one.
+  // from any other; two seconds standing where the prey fell; a moa feeds it 25 more than its
+  // hunger shows (without that, each killed more than the old Pouākai, which held off above their
+  // share: ENDLESS_BENCH.md, \`emergent2\`); home to roost until it is 60% of the way to a hunt;
+  // grown at two, old at about eight; a hen lays one egg in spring at the eyrie,
+  // with her mate there, once she has made two kills since she last laid and where there are six
+  // moa within 300 of the eyrie for each grown Pouākai nesting near; a quadrant with eight moa and
+  // no Pouākai is found by one.
   eagleLife: {
-    eyrie: { radius: 220, apart: 90 }, perchSec: 2, roost: 0.6, matureYears: 2,
-    breed: { lay: 'spring', from: 0.1, to: 0.7, fed: 2, clutch: 1, wait: 25 },
+    eyrie: { radius: 220, apart: 90 }, perchSec: 2, meal: 25, roost: 0.6, matureYears: 2, lifeYears: 8,
+    breed: { lay: 'spring', from: 0.1, to: 0.7, fed: 2, prey: 6, range: 300, clutch: 1, wait: 25 },
     colonise: { moa: 8 }
   },
   // No floor in the year for kinds that aren't the year's own; one that dies out of a quadrant is
@@ -279,7 +282,7 @@ function buildEndlessSim() {
       forestBoost: Object.assign({ cost: 35, colorway: 'mauri' }, D.forestSeed ? {
                     description: "Sprouts trees for kākā, and draws one in from next door. The forest here will have spread by the next time you come back." } : {}),
       rimuScramble: Object.assign({ cost: 40, colorway: 'mauri' }, D.scrambleSeeds ? {
-                    description: "Shakes the rimu for fruit, and the fallen seed grows young rimu round them." } : {}),
+                    description: "Shakes the rimu for fruit, and the fallen seed grows young trees round them." } : {}),
       ...(D.berryPatch ? {} : { keaLure: { cost: 30, description: "Berries draw kea to the nearest nest: set a cache by a rival herd's, away from your own." } }),
       Storm: Object.assign({}, CHAPTERS_KIT.STORM, { duration: D.stormSec * 60,
                description: "Cloud cover. The Pouākai can't see a moa under it, and walking moa lean toward it." })

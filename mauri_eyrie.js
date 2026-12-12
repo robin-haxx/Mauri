@@ -9,9 +9,13 @@
 //   - each pair has an eyrie, the highest ground near where it hunts. It flies home there after a
 //     kill, and roosts until it is getting hungry again;
 //   - straight after a kill it lands where the prey fell, for a moment, before it flies home;
-//   - a hen lays only in her season, at the eyrie, with her mate there, and only once she has
-//     eaten enough since the last (`breed.fed` kills). Where the prey is thin, no egg;
-//   - a hungry bird still starves (HaastsEagle: eagleStarveThreshold, eagleStarveTimeout);
+//   - a hen lays only in her season, at the eyrie, with her mate there, once she has eaten enough
+//     since the last (`breed.fed` kills), and only where the hunting is good: as many moa within
+//     reach of the eyrie for each Pouākai that hunts there as `breed.prey`. Where the prey is thin,
+//     no egg. (A kill alone tells her little: a hungry Pouākai finds something, if only a bird, so
+//     how often she eats hardly changes with the moa's numbers. What she can see from her eyrie does.);
+//   - a hungry bird still starves (HaastsEagle: eagleStarveThreshold, eagleStarveTimeout), and an
+//     old one dies, at about `lifeYears` (so with no young, the Pouākai dwindle);
 //   - a grown young bird with no mate leaves for the neighbouring quadrant where the moa are most
 //     for each Pouākai, or where a mate is; and a quadrant with moa and no Pouākai at all is found
 //     by one from next door, or after two seasons by one from beyond the land.
@@ -21,12 +25,16 @@
 //   eyrie        { radius, apart }: an eyrie is the highest walkable ground within `radius` of
 //                where its pair hunts, `apart` or more from any other
 //   perchSec     how long it stands where its prey fell
+//   meal         a moa feeds it this much more than its hunger shows: it carries it, and grows no
+//                hungrier till that is gone (a bird is a small meal, and doesn't)
 //   roost        it roosts at the eyrie until its hunger is this share of the way to a hunt
 //   matureYears  a young one is grown, and can breed, at this age
-//   breed        { lay, from, to, fed, clutch, wait }: in season `lay` (from..to of the way
-//                through it), a grown hen with a mate, who has eaten `fed` times since she last
-//                laid, flies to the eyrie and waits there up to `wait` seconds for him; with both
-//                there she lays `clutch`
+//   lifeYears    and dies of age at about this (a founder has lived part of it already)
+//   breed        { lay, from, to, fed, prey, range, clutch, wait }: in season `lay` (from..to of
+//                the way through it), a grown hen with a mate, who has eaten `fed` times since
+//                she last laid, and sees `prey` moa or more within `range` of her eyrie for each
+//                grown Pouākai whose eyrie is in that range, flies to the eyrie and waits there up
+//                to `wait` seconds for him; with both there she lays `clutch`
 //   colonise     { moa }: a quadrant with this many moa and no Pouākai is found by one
 //
 // Called from: HaastsEagle.behave (step, breedCheck), HaastsEagle._relocateTerritory (moveRange),
@@ -42,13 +50,17 @@ const EAGLE_LIFE = {
   // others. (Simulation._findCragEyrie samples; a few tries for one far enough from the rest.)
   makeEyrie(sim, x, y) {
     const E = this.cfg().eyrie || {}, R = E.radius ?? 220, apart = E.apart ?? 90;
-    const list = sim.eyries || (sim.eyries = []);
-    let best = null;
-    for (let i = 0; i < 4 && !best; i++) {
+    const list = sim.eyries || (sim.eyries = []), t = sim.terrain, inset = 40;
+    // (Not hard on an edge, where the land runs on into the next quadrant.)
+    const inside = (p) => p.x > inset && p.y > inset && p.x < t.mapWidth - inset && p.y < t.mapHeight - inset;
+    let best = null, fallback = null;
+    for (let i = 0; i < 6 && !best; i++) {
       const p = sim._findCragEyrie(x, y, R);
+      if (!inside(p)) continue;
+      fallback = fallback || p;
       if (!list.some(o => o.alive && Math.hypot(o.pos.x - p.x, o.pos.y - p.y) < apart)) best = p;
     }
-    if (!best) best = sim._findCragEyrie(x, y, R);
+    if (!best) best = fallback || { x: Math.max(inset, Math.min(t.mapWidth - inset, x)), y: Math.max(inset, Math.min(t.mapHeight - inset, y)) };
     const ey = new Eyrie(best.x, best.y);
     list.push(ey);
     return ey;
@@ -77,6 +89,7 @@ const EAGLE_LIFE = {
   // A chick hatched at its parents' eyrie: it lives there till it is grown.
   hatched(sim, eaglet, egg) {
     const L = this.cfg(), years = L.matureYears ?? 2;
+    eaglet._hatched = true;
     eaglet.eyrie = egg._eyrie || null;
     eaglet._natal = eaglet.eyrie;
     if (eaglet.eyrie) eaglet.nest.set(eaglet.eyrie.pos.x, eaglet.eyrie.pos.y);
@@ -84,9 +97,20 @@ const EAGLE_LIFE = {
   },
 
   // ---- Each frame (HaastsEagle.behave): true when its life took the frame over ---------------------
+  _year() { return 4 * ((typeof CONFIG !== 'undefined' && CONFIG.seasonDuration) || 3600); },
+
   step(e, sim, dt) {
     const L = this.cfg();
     e._simRef = sim;   // (moveRange is called without one)
+    // Old age. (A founder, or one met over an edge for the first time, has lived some of its life.)
+    if (e._dieAt == null) e._dieAt = e.age + this._year() * (L.lifeYears ?? 8) * (e._hatched ? random(0.8, 1.2) : random(0.3, 1.1));
+    if (e.age >= e._dieAt) {
+      e.alive = false;
+      if (sim.stats && sim.stats.eagleDeaths !== undefined) sim.stats.eagleDeaths++;
+      sim._invalidateCache();
+      if (sim.game) sim.game.addNotification('An old Pouākai dies.', 'info');
+      return true;
+    }
     if (!e.eyrie || !e.eyrie.alive) this.settle(sim, e);
     // A pair keeps one eyrie: the cock goes to the hen's. A young hen who pairs while still at her
     // parents' makes one of her own, near where she hunts.
@@ -94,10 +118,18 @@ const EAGLE_LIFE = {
     if (mate && e.isFemale && e._natal && e.eyrie === e._natal) this._home(e, this.makeEyrie(sim, e.patrolCenter.x, e.patrolCenter.y));
     if (mate && !e.isFemale && mate.eyrie && mate.eyrie !== e.eyrie && mate.eyrie.alive && !(mate._natal && mate.eyrie === mate._natal)) this._home(e, mate.eyrie);
 
+    // What it carries of its last moa: taken first, before it grows hungry again.
+    if (e._full > 0) {
+      const pace = typeof QUADRANTS !== 'undefined' ? QUADRANTS.huntPace() : 1, d = Math.min(e._full, e.hungerRate * pace * dt);
+      e._full -= d;
+      e.hunger = Math.max(0, e.hunger - d);
+    }
     // A kill since last frame: it stands where the prey fell, then goes home.
     if (e._killsSeen == null) e._killsSeen = e.kills;
     if (e.kills !== e._killsSeen) {
       e._killsSeen = e.kills;
+      if (e._ateMoa) e._full = L.meal ?? 0;
+      e._ateMoa = false;
       e._meals = (e._meals || 0) + 1;
       e._life = { phase: 'perch', t: (L.perchSec ?? 2) * 60, x: e.pos.x, y: e.pos.y };
       e.restTimer = 0;
@@ -152,12 +184,22 @@ const EAGLE_LIFE = {
     if (e._laidYear === year || (e._meals || 0) < (B.fed ?? 2) || e.hunger > e.huntThreshold) return;
     const mate = e.partner;
     if (!mate || !mate.alive || !mate.mature || mate._life && mate._life.phase === 'leave') return;
+    if (B.prey && this.preyPer(e, sim) < B.prey) return;   // (the hunting round her eyrie is too thin)
     const cap = (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.eagleMaxPopulation) ?? 12;
     const pending = sim.eggs.filter(g => g.alive && !g.hatched && g.offspringType === 'eagle').length;
     if (sim.countAliveEagles() + pending >= cap) return;
     const t = (B.wait ?? 20) * 60;
     e._life = { phase: 'nest', t };
     mate._life = { phase: 'nest', t };
+  },
+
+  // Moa within `breed.range` of her eyrie, for each grown Pouākai whose eyrie is in that range.
+  preyPer(e, sim) {
+    const B = this.cfg().breed, R = B.range ?? 300, ey = e.eyrie.pos, near = (p) => Math.hypot(p.x - ey.x, p.y - ey.y) <= R;
+    let moa = 0, hunters = 0;
+    for (const m of sim.moas) if (m.alive && near(m.pos)) moa++;
+    for (const b of sim.eagles) if (b.alive && b.mature && near(b.eyrie ? b.eyrie.pos : b.pos)) hunters++;
+    return moa / Math.max(1, hunters);
   },
 
   _layIfMateHome(e, sim) {
@@ -181,7 +223,7 @@ const EAGLE_LIFE = {
 
   // ---- Each season's turn, in each quadrant (QUADRANTS._seasonTurn) -----------------------------------
   // Eyries no Pouākai holds are gone; in autumn a grown young bird without a mate may leave; and a
-  // quadrant with moa enough and no Pouākai is found by one.
+  // quadrant with moa enough and no Pouākai (or none that could pair) is found by one.
   // (Called while q is being stepped: its neighbours are read where they lie, QUADRANTS._stateOf,
   // never opened, since QUADRANTS.inside can't be called within itself. A bird next door sent on
   // its way is only told to go: it flies when its own quadrant is stepped.)
@@ -205,19 +247,28 @@ const EAGLE_LIFE = {
         if (go) { this._sendOver(e, q, go); break; }   // (one a season from a quadrant)
       }
     }
-    // Moa and no Pouākai: one from next door with more than a pair, else, after two seasons, from beyond.
-    const C = L.colonise || {};
-    if (s.countAliveEagles() > 0 || s.getMoaPopulation() < (C.moa ?? 8) || s.eggs.some(g => g.alive && !g.hatched && g.offspringType === 'eagle')) { q.eagleRoom = 0; return; }
+    // Moa and no Pouākai, or none that could ever pair (all hens, or all cocks, and no egg): one from
+    // next door with more than a pair, else, after two seasons, a young one from beyond the land.
+    const C = L.colonise || {}, live = s.eagles.filter(e => e.alive && !going(e));
+    const sexes = new Set(live.map(e => e.isFemale));
+    const want = live.length === 0 ? null : sexes.size === 1 ? !live[0].isFemale : undefined;   // (null: either; undefined: no need)
+    if (want === undefined || s.getMoaPopulation() < (C.moa ?? 8) || s.eggs.some(g => g.alive && !g.hatched && g.offspringType === 'eagle')) { q.eagleRoom = 0; return; }
     q.eagleRoom = (q.eagleRoom || 0) + 1;
     if (Q._neighbours(q).some(o => state(o.q.i).eagles.some(b => going(b) && b._life.to === q))) return;   // (one is on its way)
-    const from = Q._neighbours(q).map(o => ({ ...o, n: eagles(o.q.i) })).filter(o => o.n > 2).sort((a, b) => b.n - a.n)[0];
+    const fits = (x) => x.alive && x.mature && !going(x) && (want === null || x.isFemale === want);
+    const from = Q._neighbours(q).map(o => ({ ...o, n: eagles(o.q.i) })).filter(o => o.n > 2 && state(o.q.i).eagles.some(fits)).sort((a, b) => b.n - a.n)[0];
     if (from) {
-      const b = state(from.q.i).eagles.filter(x => x.alive && x.mature && !going(x)).sort((a, c) => !!(a.partner && a.partner.alive) - !!(c.partner && c.partner.alive))[0];
-      if (b) { this._sendOver(b, from.q, { q, side: OPPOSITE[from.side] }); q.eagleRoom = 0; return; }
+      const b = state(from.q.i).eagles.filter(fits).sort((a, c) => !!(a.partner && a.partner.alive) - !!(c.partner && c.partner.alive))[0];
+      this._sendOver(b, from.q, { q, side: OPPOSITE[from.side] });
+      q.eagleRoom = 0;
+      return;
     }
     if (q.eagleRoom >= 2) {
       q.eagleRoom = 0;
+      const n = s.eagles.length;
       s.spawnEagle();
+      const e = s.eagles[n];
+      if (e && want !== null) e.isFemale = want;
       s.game.addNotification('A young Pouākai has come to hunt here.', 'info');
     }
   },
@@ -243,7 +294,7 @@ const EAGLE_LIFE = {
     sim._invalidateCache();
     const Q = QUADRANTS, t = e.terrain;
     life.from.out++; life.to.in++;
-    const who = { isFemale: e.isFemale, age: e.age, mature: e.mature, maturityAge: e.maturityAge, hunger: Math.min(e.hunger, 60),
+    const who = { isFemale: e.isFemale, age: e.age, _dieAt: e._dieAt, _hatched: e._hatched, mature: e.mature, maturityAge: e.maturityAge, hunger: Math.min(e.hunger, 60),
                   wingspan: e.wingspan, adultWingspan: e.adultWingspan, speciesKey: e.speciesKey, _meals: e._meals || 0, u: e.pos.x / t.mapWidth, v: e.pos.y / t.mapHeight };
     const side = OPPOSITE[life.side], to = life.to;
     Q._flights.push(() => Q.inside(to, (n) => this._comeIn(n, who, side)));
@@ -256,7 +307,7 @@ const EAGLE_LIFE = {
     const y = side === 'south' ? H - inset : side === 'north' ? inset : Math.max(inset, Math.min(H - inset, who.v * H));
     const e = n._createFromRegistry('eagle', who.speciesKey, x, y, HaastsEagle);
     if (!e) return;
-    Object.assign(e, { isFemale: who.isFemale, age: who.age, mature: who.mature, maturityAge: who.maturityAge, hunger: who.hunger, _meals: who._meals,
+    Object.assign(e, { isFemale: who.isFemale, age: who.age, _dieAt: who._dieAt, _hatched: who._hatched, mature: who.mature, maturityAge: who.maturityAge, hunger: who.hunger, _meals: who._meals,
                        wingspan: who.wingspan, adultWingspan: who.adultWingspan, bodyLength: who.wingspan * 0.45, emergent: true });
     n._assignEagleNest(e, x, y);
     n.eagles.push(e);

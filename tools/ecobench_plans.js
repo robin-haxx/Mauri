@@ -256,6 +256,34 @@ const PLANS = {
     }
   },
 
+  // The Emergent rules (Living land with Pouākai that live by their prey from eyries; no floors in
+  // the year but the year's own, a kind gone from a quadrant quietly back the next year; kea down
+  // from the tops to nest in winter; the Scramble seeding young trees) against Living land as it now
+  // is (no "none caught" goal, and the Pouākai no longer chasing a bird held at its floor, in both),
+  // and Emergent without its eagles and without its returns, on fresh seeds and ten years, long
+  // enough for the Pouākai to rise and fall.
+  emergent: {
+    seeds: '31-42', years: 10, players: ['none', 'learner+tend', 'tender'],
+    variants: {
+      living: { rules: 'living' },
+      emergent: { rules: 'emergent' },
+      'emergent, old eagles': { rules: 'emergent', eagleLife: null },
+      'emergent, floors kept': { rules: 'emergent', returns: null }
+    }
+  },
+
+  // Emergent with a moa a meal that lasts (eagleLife.meal: the Pouākai grows no hungrier until it
+  // has used up so much more than its hunger shows), against Emergent as benched in \`emergent\`
+  // (whose runs are the measure: meal 0), on the same seeds. Under Emergent a Pouākai hunts whenever
+  // it is hungry, where the old ones held off above their share, so early on each killed more.
+  emergent2: {
+    seeds: '31-42', years: 10, players: ['none', 'learner+tend', 'tender'],
+    variants: {
+      'emergent, meal 25': { rules: 'emergent', 'eagleLife.meal': 25 },
+      'emergent, meal 45': { rules: 'emergent', 'eagleLife.meal': 45 }
+    }
+  },
+
   // The finished preset, once more, on seeds nothing was chosen by.
   final: {
     seeds: '301-310', years: 12, players: ['none', 'learner', 'good', 'good-bird'],

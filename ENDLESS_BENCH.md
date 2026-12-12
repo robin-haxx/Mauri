@@ -4,11 +4,11 @@ What hundreds of automatic runs say about Endless Simulation's goals, its popula
 player's tools are worth, and the preset built from them. Sits beside `LIVING_WORLD_PLAN.md` (the
 mode's plan). The tool is `tools/ecobench.js`.
 
-**Status (2026-12-12):** the level's start screen offers four rule sets, each built on the one before:
+**Status (2026-12-13):** the level's start screen offers five rule sets, each built on the one before:
 **First build** (the default: the mode as it was, apart from the fixes in section 5), **Tuned**
-(sections 1 to 4), **Tended** and **Living land** (section 7). The choice is kept for the next visit;
-`?rules=tuned` (or `first`, `tended`, `living`) picks one for a single visit. The old Endless and the
-story levels are unchanged.
+(sections 1 to 4), **Tended**, **Living land** (section 7) and **Emergent** (section 8). The choice is
+kept for the next visit; `?rules=tuned` (or `first`, `tended`, `living`, `emergent`) picks one for a
+single visit. The old Endless and the story levels are unchanged.
 
 ---
 
@@ -59,6 +59,10 @@ sends one more moa on with you, and the list now says so ("+1 moa").
 
 (`confirm`, 12 seeds; the mast row is from `final`, with the target at 460. The good player's bird
 goal varied most between benches: 60%, 52% and 47%.)
+
+**"None caught" is no longer served (2026-12-13, every rule set).** The stand-ins met it, but a real
+22-year Living land run met it in 4 years of 22. A real player can't cover every moa from every
+Pouākai, and stand-ins that answer every strike at once can. Storms still count toward the herd goal.
 
 The bird goal works only because **birds now breed for being fed** (`fedClutch`). A hen the player has
 fed lays for sure, and a full clutch; others lay a half to two thirds as
@@ -116,6 +120,9 @@ preset adds 40 for each goal met: nobody 1,108, learner 2,029, good 2,462 (`fina
 - Kea and kākā goals could ask for more birds than a flock can hold.
 - In 7 of 40 runs the first year's kea were all hens or all cocks, so they could not breed.
 - The glades' planting was shuffled in a way that differed between browsers for the same seed.
+- *(Found in a real run, 2026-12-13.)* A Pouākai went after birds held at their floor, a kōkako say:
+  it dived, the strike was refused, and it locked on again at once, back and forth. It now leaves
+  them be (`mechanics.eagleSparesFloor`, every rule set).
 
 ## 6. What is still open
 
@@ -231,7 +238,65 @@ lone hens (5.1) and lancewood as cover (5.4). Goals met hardly moved in any of t
 goal counts from the herd the year opens with, so a fuller herd on the return raises the bar with it.
 That is why Tended's score counts the land's moa.
 
-## 8. Running it
+## 8. Emergent (`emergent`, `emergent2`)
+
+From a real 22-year Living land run, the user asked for Pouākai that rise and fall with their prey,
+from an eyrie they go home to; no floors for kinds other than the year's own, with a kind that dies
+out quietly back the next year; kea from a full flock uphill coming down to nest in a downhill
+quadrant's forest in winter; and a Rimu Scramble that seeds forest. These are the **Emergent** rule
+set, built on Living land (`LIVING_WORLD_PLAN.md` has how each works). Seeds 31-42, 10 years, three
+players; 216 runs.
+
+**The first version failed.** A hen laid once she had made two kills since she last laid. Across the
+land the Pouākai went from 10 to 19 while the moa fell from 67 to 16 (22 runs; stopped there). A hungry
+Pouākai always finds something, a bird if not a moa, so how often it eats hardly changes with the moa's
+numbers, and nothing died of age. So now a hen also needs six moa within 300 of her eyrie for each
+grown Pouākai nesting near, and an old one dies at about eight. With that the Pouākai fell with their
+prey, and a quadrant with more moa held more of them:
+
+| Pouākai in the land at each year's close (all players) | 1 | 4 | 6 | 8 | 10 |
+|---|---|---|---|---|---|
+| Living land (counted as a share of the moa, more each loop) | 9.0 | 9.4 | 13.3 | 13.4 | 13.6 |
+| Emergent | 9.3 | 9.2 | 7.6 | 7.8 | 7.6 |
+| *Moa in the land, Living / Emergent* | *71 / 66* | *72 / 62* | *57 / 49* | *50 / 48* | *40 / 43* |
+
+(By quadrant, moa against Pouākai: r = 0.32 under Emergent, 0.0 under Living land, where they are
+dealt out as a share whatever happens.)
+
+**A moa is a meal that lasts** (`eagleLife.meal`, `emergent2`). Without it, each Pouākai killed more
+than the old ones, which held off hunting above their share: fewer Pouākai, but fewer of the year's
+moa in the land too. A moa now feeds one 25 more than its hunger shows, so it grows no hungrier for a
+while.
+
+| Goals a year: nobody / learner / tender | Score | Year's moa in the land after 4, 8 years (tender) | Of the year's moa caught in view a year (tender) |
+|---|---|---|---|
+| Living land: 0.48 / 0.93 / 2.03 | 1,257 / 1,574 / 2,045 | 54, 41 | 0.63 |
+| Emergent, no meal: 0.48 / 1.02 / 2.07 | 1,259 / 1,626 / 2,073 | 41, 35 | 0.29 |
+| **Emergent (meal 25): 0.68 / 1.19 / 2.09** | **1,483 / 1,764 / 2,157** | **49, 49** | 0.25 |
+| Emergent, meal 45: 0.67 / 1.07 / 2.09 | 1,499 / 1,729 / 2,165 | 51, 50 | 0.22 |
+
+What a player tends lasts longer: the learner's moa of the year in the land after eight years, 33
+under Living land, 43 under Emergent. Nobody playing does better too (10 years in all 12 runs, 8.8
+under Living land), and meets the herd goal more often (33% against 18%), so the herd goal tells
+nobody from the tender less well than before (84% for the tender). The meal of 45 changed little
+more. Emergent's other parts, each taken away in turn (`emergent`, without the meal):
+
+| Tender, 10 years | Goals a year | Year's moa in the land after 4, 8 | Moa in the land, year 10 (all players) |
+|---|---|---|---|
+| Emergent, no meal | 2.07 | 41, 35 | 31 |
+| ... with the old Pouākai | 2.12 | 54, 45 | 36 |
+| ... with the floors kept | 2.02 | 39, 32 | 40 |
+
+The floors' going costs moa across the land (40 to 31): a kind that dies out in a quadrant is back
+the next year, but as two. A single run kept watch on the returns: about three kinds brought
+back across the land each year.
+
+Not measured: kea coming downhill (the stand-ins don't play for it; one pair came down in the one
+run watched, and a later change keeps them by their forest perch until spring, where before they
+could climb back to the tops) and the Scramble's young trees (the stand-in shakes the rimu once or
+twice a run).
+
+## 9. Running it
 
 ```
 node tools/ecobench.js run --name confirm       plays a plan (about 45 minutes on 18 of 20 threads)
@@ -266,3 +331,5 @@ node tools/ecobench.js run --name mine --players none,learner,good --seeds 1-8 -
 | `berry` | 48 | Pātōtara for kea or moa: Living land before and after, without the takeover, without the berry meal |
 | `berry2` | 64 | Before and after on 16 seeds, 5 years, the empty-patch search widened |
 | `berry3` | 64 | Again, with the patch a nesting ground for kea |
+| `emergent` | 144 | Emergent against Living land; without its Pouākai, without its returns |
+| `emergent2` | 72 | A moa a meal that lasts, two sizes |

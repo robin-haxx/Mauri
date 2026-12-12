@@ -160,6 +160,12 @@ picking up future tasks. The other docs:
   scarce, ages to **maturity**, and **lays an egg in its nest** with a varied,
   prey-driven **reproduction** drive (`_tryReproduce`). So a level's eagle
   population is an emergent outcome of individual births and deaths.
+- **`mauri_eyrie.js`**; `EAGLE_LIFE` and `Eyrie`: Pouākai that live by their prey, with no
+  target ratio (`mechanics.eagleLife`, Endless Simulation's Emergent rules). Each pair has an
+  eyrie on the high ground; after a kill the bird stands where the prey fell, then flies home
+  to roost; a hen lays in spring at the eyrie once she has eaten and where the moa within reach
+  are many for each Pouākai there; old ones die at about eight; grown young with no mate
+  move to the neighbouring quadrant with the most moa for each Pouākai.
 - **`mauri_egg.js`**; `Egg`: incubates in place (faster near a nest), then hatches the
   parent's species.
 - **`mauri_kereru.js`**; `Kereru`, the base class for every flighted bird (hop to a
@@ -265,14 +271,18 @@ picking up future tasks. The other docs:
   Endless Simulation, a second endless mode on Free Play's land, on the story levels' rules: all
   four quadrants live on off-screen (`mechanics.livingQuadrants`), a few moa go on with the view
   each year, and herds winter at glades set into the land. Its start screen offers rule sets
-  (`ENDLESS_SIM_RULES`: First build, Tuned, Tended, Living land; see `LIVING_WORLD_PLAN.md`), which
+  (`ENDLESS_SIM_RULES`: First build, Tuned, Tended, Living land, Emergent; see `LIVING_WORLD_PLAN.md`), which
   switch on the self-seeding favoured plants (`mechanics.favouredSpread`), the pātōtara patch as the
   berry cache whose grown berries feed any moa well (`mechanics.berryPatch`), kea raids that go by
   the kea's numbers and let enough of them take a nest (`keaRaid.margin`, `keaRaid.takeover`,
   `Simulation.keaTakeNest`), forest stands in the lowland (`worldGrid.lowlandForest`,
   `TerrainGenerator._mixForest`) that hide moa from the Pouākai (`mechanics.forestCover`), and
   Forest Seed that draws kākā and widens its quadrant's forest band (`mechanics.forestSeed`,
-  `TerrainGenerator.forestGain`). Other levels don't use any of it.
+  `TerrainGenerator.forestGain`); and, under Emergent, Pouākai that live by their prey from eyries
+  (`mechanics.eagleLife`, `mauri_eyrie.js`), no floors in the year but the year's own kinds with a
+  kind gone from a quadrant quietly back the next year (`livingQuadrants.returns`), kea that come
+  down from a full flock uphill to nest in winter (`livingQuadrants.keaDownhill`), and a Rimu
+  Scramble that seeds young trees (`mechanics.scrambleSeeds`). Other levels don't use any of it.
   The endless levels' start screen also sets the start zoom (`START_ZOOM` in `mauri_sketch.js`),
   which goes with the seed. A kind gone from the quadrant in view is told in red under the goals
   (`QUADRANTS._watchKinds`, `UI.renderGonePanel`).

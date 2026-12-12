@@ -1078,6 +1078,7 @@ class Simulation {
     const _said = !!(this.game && this.game._onEagleCatch && this.game._onEagleCatch(eagle, moa));
 
     eagle.kills++;
+    eagle._ateMoa = true;   // (eagleLife: a moa is a meal that lasts, EAGLE_LIFE.step)
     if (this.stats) this.stats.eagleStrikes = (this.stats.eagleStrikes || 0) + 1;
     eagle.hunger = Math.max(0, eagle.hunger - 90);
     eagle.vel.mult(0.1);

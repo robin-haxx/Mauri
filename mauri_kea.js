@@ -868,6 +868,9 @@ class Kea extends Kereru {
   _bandwardPoint() {
     const t = this.terrain;
     if (!t || typeof t.getElevationAt !== 'function') return null;
+    // (Come down from the tops to nest in this quadrant's forest for the winter, it stays by its
+    // perch tree till spring, whatever the height: QUADRANTS._keaDownhill.)
+    if (this._downhill != null) return null;
     const band = this._preferredElevBand();
     const here = t.getElevationAt(this.pos.x, this.pos.y);
     if (here >= band.lo && here <= band.hi) return null;

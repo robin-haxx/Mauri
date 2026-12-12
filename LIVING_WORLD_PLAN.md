@@ -262,12 +262,13 @@ user's notes (section 9) it was rebuilt so that places live on and only a few mo
       of any other kind can't be hunted or starve; a kind with hens and no cock (or the reverse)
       gets a stranger from beyond the land when no neighbour can spare one; birds have a
       ceiling; Pouākai are counted as a tenth of the moa, and more each loop (a young one comes in
-      from beyond the land where there is room for it).
+      from beyond the land where there is room for it). *The Emergent rules (below) take away the
+      floors for kinds other than the year's own, and the count of the Pouākai.*
 - [ ] **Still not simulated:** the ground between two quadrants. An animal that leaves one edge is
       set down on the next (Phase 1 and Phase 5).
 
 **Rule sets (2026-12-12, `ENDLESS_BENCH.md`).** The level's start screen has a row of rule sets to
-choose between (kept for the next visit; `?rules=first|tuned|tended|living` for one visit). Each is a
+choose between (kept for the next visit; `?rules=first|tuned|tended|living|emergent` for one visit). Each is a
 set of changes to the dial, built on the one before it:
 - **First build**: the mode as it was first built (the default).
 - **Tuned**: fewer kinds of moa to a quadrant and more of each, followers on top of the floor, gentler
@@ -289,6 +290,37 @@ set of changes to the dial, built on the one before it:
   are a rich meal for any moa (1.3 times), and they count as her own favoured food toward a second
   egg. Forest Seed draws a kākā in from a neighbouring quadrant (or from beyond the land), up to two
   a year, and the quadrant's forest band reaches further from the next loop, against the ice.
+- **Emergent** (2026-12-13): Living land with less held up by calculation.
+  - *Pouākai live by their prey* (`mechanics.eagleLife`, `mauri_eyrie.js`). No ratio to the moa, and
+    no holding back from the hunt above it. Each pair has an eyrie, the highest ground near where it
+    hunts, drawn with the nests. After a kill a Pouākai stands two seconds where its prey fell, flies
+    home and roosts until it is getting hungry. A hen lays one egg in spring, at the eyrie with her
+    mate there, once she has made two kills since she last laid, and only where there are six moa
+    within 300 of the eyrie for each grown Pouākai nesting near. The young are grown at two; an old
+    one dies at about eight. Hungry birds starve as before. (Kills alone weren't enough: a hungry
+    Pouākai always finds something, a bird if not a moa, so how often it eats hardly changes with
+    the moa's numbers. In the first bench the Pouākai climbed from 10 to 19 across the land while the
+    moa fell from 67 to 16.) A grown young one with no mate leaves in autumn for the neighbouring
+    quadrant with a mate for it, or the most moa for each Pouākai. A quadrant with eight moa and no
+    Pouākai, or none that could pair, is found by one from next door, or after two seasons by a young
+    one from beyond the land. The flock cap (6) stays. Moving its hunting range no longer moves its
+    eyrie, unless the range is now far from it.
+  - *Quiet returns* (`livingQuadrants.returns`): no floor in the year for any kind but the year's own,
+    in view or out of it. A kind that dies out of a quadrant is back as the next year begins, a hen
+    and a cock over an edge the land doesn't share, with nothing said (`QUADRANTS._quietReturns`).
+  - *Kea come downhill* (`livingQuadrants.keaDownhill`): the two quadrants lower than the land's
+    middle height are downhill. As winter comes to one in view, an uphill neighbour with more than
+    four kea sends a pair down to nest in its forest; in spring they fly home if there is room.
+  - *The Rimu Scramble seeds forest* (`mechanics.scrambleSeeds`): two young trees round each rimu
+  it shakes, the player's sowing (they count as Forest Seed's do).
+
+**For every rule set (2026-12-13).** The "none caught" goal is no longer served (it was missed in
+nearly every year of a real 22-year run, and Storm's cover is rewarded through the herd goal anyway).
+A Pouākai no longer chases a bird it would be refused at the strike, one held at its floor
+(`mechanics.eagleSparesFloor`): it used to lock on, dive, be refused and lock on again at once, back
+and forth over a kōkako. Forest Seed and the Scramble wear the Mauri colours, and tapping a pātōtara
+for berries in winter shakes it with a pale blue frost outline. (In every level, the tools now swap at
+a season's turn with an eased slide and fade, and the Mauri dial and tool panel ease along with them.)
 
 `tools/ecobench.js` plays the mode hundreds of times with stand-in players. The dial is
 `ENDLESS_SIM_DIAL` at the top of `levels/level_endless_simulation.js`, who lives where at the start is
@@ -474,6 +506,9 @@ teaching how one species becomes two.
 | 2026-12-12 | Old levels unchanged by the view work: all 30 other levels, the old Endless into its fifth year, the endless chapters into their third | Every animal in the same place, the same Mauri |
 | 2026-12-12 | Benchmark: 962 runs of 8 to 20 years by 16 kinds of stand-in player (`ENDLESS_BENCH.md`) | As it was: nobody playing met 30% of goals, a learner 33%, a good player 72%. Tuned: 17%, 43%, 64%. One crash found and fixed |
 | 2026-12-12 | Old levels unchanged by the tuned rules: the old Endless for 30,000 frames with tools placed, two classic levels and three story modules for 9,000, against the last commit | Every animal in the same place, the same Mauri |
+| 2026-12-13 | Old levels unchanged by the Emergent work: the old Endless for 30,000 frames, two classic levels and three story modules for 14,000, tools placed, same seed, against the code before it | Every animal in the same place, the same Mauri. Endless Simulation's First build the same too with the floor-chase fix switched off; with it on (as shipped) it differs from about the end of the first season, as expected |
+| 2026-12-13 | Emergent, nobody playing, seed 3 for 5 years, run without drawing | No errors. Eyries made, eggs laid at them, young Pouākai crossing to new quadrants, a kea pair down from the tops, kinds quietly back. Lost in year 5 |
+| 2026-12-13 | In the browser: the tools' slide and fade at a season's turn, the frost outline, the eyrie drawn in 2D and 3D, the Scramble's young trees (3 rimu shaken, 6 trees), the five rule sets on the start screen | As intended. Only the old missing sound and sprite files in the console |
 
 **Not checked:** drawing the whole land, tablets, and any run with a real player. The stand-in is a
 simple script, so its results say whether a run is stable, not whether it is fun.

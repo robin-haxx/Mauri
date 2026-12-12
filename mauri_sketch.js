@@ -6525,20 +6525,26 @@ class Game {
     ry += startH + gapStart;
     // The rule sets: a pill for each, the one in force lit, and under them a line on what it is.
     if (sets) {
-      const segAll = rightW - 24, segW = segAll / sets.length, sx0 = rcx - segAll / 2, r = segH / 2;
+      const segAll = rightW - 24, sx0 = rcx - segAll / 2, r = segH / 2;
+      // (s.tag: a shorter name for the pill, where four or more share the row. Each pill is as
+      // wide as its name asks, out of the row's width, so a long one isn't squeezed small.)
+      smallTextSize(10);
+      const labels = sets.map(s => (sets.length > 3 && s.tag || s.name).toUpperCase());
+      const asks = labels.map(l => textWidth(l) + 12), askAll = asks.reduce((a, b) => a + b, 0);
+      let bx = sx0;
       sets.forEach((s, i) => {
-        const bx = sx0 + i * segW, on = s.key === L.rules, hv = !on && over(bx, ry, segW, segH);
+        const segW = segAll * asks[i] / askAll, on = s.key === L.rules, hv = !on && over(bx, ry, segW, segH);
         const first = i === 0, last = i === sets.length - 1;
         fill(on ? [62, 128, 82] : hv ? [46, 80, 58] : [30, 44, 36]);
         stroke(on || hv ? [200, 240, 210] : CACHED_COLORS.btnStroke); strokeWeight(on ? 2 : 1.5);
         rect(bx + 1, ry, segW - 2, segH, first ? r : 4, last ? r : 4, last ? r : 4, first ? r : 4);
         noStroke(); fill(on ? 255 : hv ? [200, 240, 210] : CACHED_COLORS.menuText);
         textAlign(CENTER, CENTER); smallTextSize(10);
-        // (s.tag: a shorter name for the pill, where four or more share the row.)
-        const label = (sets.length > 3 && s.tag || s.name).toUpperCase(), room = segW - 10;
+        const label = labels[i], room = segW - 8;
         if (textWidth(label) > room) textSize(textSize() * room / textWidth(label));
         text(label, bx + segW / 2, ry + segH / 2);
         if (!on) this._splashScoreBtns.push({ x: bx, y: ry, w: segW, h: segH, action: () => { touchSound('tick'); useRules(s.key); } });
+        bx += segW;
       });
       const cur = sets.find(s => s.key === L.rules);
       fill(muted); smallTextSize(10); textAlign(CENTER, CENTER);

@@ -5,7 +5,8 @@ into the vertex colours. `mauri_glstyles.js` adds others. Each is its own shader
 mesh, projection and gameplay colours. This file is the living plan for them: what each look is
 for, how it works, what it costs, and what is still open.
 
-**Last updated:** 2026-12-13. **Status:** built and pushed on branch `claude/render-styles`; not merged.
+**Last updated:** 2026-12-13. **Status:** merged into `main` and `claude/pensive-archimedes-kyoqfi`
+(merge `e5267ab`); built on `claude/render-styles`.
 
 ---
 
@@ -287,6 +288,13 @@ Full frames, CPU-synced, stayed within 8.9–9.9 ms for every look.
   sits in a band in the foothills (floor 0.36, top 0.64), lit pale by the snow.
 - **2026-12-13:** every seasonal phase shares one cloud scale and one mist scale, and drift
   accumulates per frame. Otherwise a blend between scales slides the cloud field across the land.
+- **2026-12-13:** merged into `main` and `claude/pensive-archimedes-kyoqfi` (no conflicts with
+  the Endless Simulation work there). Rechecked on the merged code:
+  - the three looks in Free Play;
+  - Endless Simulation with Seasons through summer, autumn and winter, with its longer seasons;
+  - the plain-Node runner.
+
+  The Nature of Code guide's exercise 15.6 and its file map were updated to match.
 
 ## 9. Lessons
 

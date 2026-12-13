@@ -57,17 +57,59 @@ const GLTerrain = {
     return this.enabled && typeof GLBatch !== 'undefined' && GLBatch.enabled && GLBatch.gl;
   },
 
-  // The render-cell step between mesh vertices for this terrain (1 = every render cell).
+  // The render-cell step between mesh vertices for this terrain (1 = every render cell). A look
+  // that carves the land in facets (GLStyle, mauri_glstyles.js) asks for a coarser one.
   _meshStride(terrain) {
+    const facet = (typeof GLStyle !== 'undefined') ? GLStyle.meshStride(terrain) : 0;
+    if (facet) return facet;
     return this.decimate ? Math.max(1, Math.round((terrain && terrain.detail) || 1)) : 1;
   },
 
-  // (Re)compile the terrain program when it's missing or its water quality changed.
+  // Whether the vertex colours carry the topo bands ('baked', Classic's look) or not ('clean': a
+  // style draws its own lines, or none).
+  _colourMode() {
+    return (typeof GLStyle !== 'undefined') ? GLStyle.colourMode() : 'baked';
+  },
+
+  // The program for the current look and water quality: Classic's (below) or a style's
+  // (GLStyle.buildTerrainProgram). Each is compiled once and kept, so switching back is free.
+  _progs: null,
+  _progKey: null,
   _ensureProgram(gl) {
-    if (this._prog && this._progWaterSteps === this.waterSteps) return;
-    if (this._prog) gl.deleteProgram(this._prog);
-    this._prog = null;
-    this._buildProgram(gl);
+    const look = (typeof GLStyle !== 'undefined') ? GLStyle.programKey() : 'classic';
+    const key = look + '/' + this.waterSteps;
+    if (this._prog && this._progKey === key) return;
+    const cache = this._progs || (this._progs = {});
+    let e = cache[key];
+    if (!e) {
+      if (look === 'classic') e = this._buildProgram(gl);
+      else {
+        try { e = GLStyle.buildTerrainProgram(gl, look, this.waterSteps); }
+        catch (err) { GLStyle.fail(err && err.message); return this._ensureProgram(gl); }
+      }
+      cache[key] = e;
+    }
+    this._prog = e.prog; this._loc = e.loc;
+    this._aWorld = e.a.aWorld; this._aNormal = e.a.aNormal;
+    this._aColCur = e.a.aColCur; this._aColNext = e.a.aColNext;
+    this._aOld = e.a.aOld; this._aOldN = e.a.aOldN; this._aOldCol = e.a.aOldCol;
+    this._progKey = key;
+    this._progWaterSteps = this.waterSteps;
+    this._styled = look !== 'classic';
+  },
+
+  // A linked terrain program's uniform and attribute locations: the names every terrain program
+  // shares, plus `extra` uniforms of its own.
+  _entryFor(gl, p, extra) {
+    const U = ['uK','uLIFT','uBASE','uMorph','uScrollX','uScrollY','uViewX','uViewY','uViewZoom','uSS','uW','uH',
+               'uSeasonBlend','uWorldH','uSun','uAmbient','uFrost','uFrostCol','uHazeCol','uHazeAmt',
+               'uTime','uWaterCol','uSunCol','uSkyCol','uCold','uColdTint','uSnowLine','uSnowCol',
+               'uAlpha','uWaterOnly'].concat(extra || []);
+    const loc = {};
+    for (const u of U) loc[u] = gl.getUniformLocation(p, u);
+    const a = {};
+    for (const n of ['aWorld', 'aNormal', 'aColCur', 'aColNext', 'aOld', 'aOldN', 'aOldCol']) a[n] = gl.getAttribLocation(p, n);
+    return { prog: p, loc, a };
   },
 
   // ---- program -----------------------------------------------------------------
@@ -166,21 +208,7 @@ const GLTerrain = {
     gl.attachShader(p, co(gl.FRAGMENT_SHADER, fs));
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-    this._prog = p;
-    this._progWaterSteps = this.waterSteps;
-    const U = ['uK','uLIFT','uBASE','uMorph','uScrollX','uScrollY','uViewX','uViewY','uViewZoom','uSS','uW','uH',
-               'uSeasonBlend','uWorldH','uSun','uAmbient','uFrost','uFrostCol','uHazeCol','uHazeAmt',
-               'uTime','uWaterCol','uSunCol','uSkyCol','uCold','uColdTint','uSnowLine','uSnowCol',
-               'uAlpha','uWaterOnly'];
-    this._loc = {};
-    for (const u of U) this._loc[u] = gl.getUniformLocation(p, u);
-    this._aWorld = gl.getAttribLocation(p, 'aWorld');
-    this._aNormal = gl.getAttribLocation(p, 'aNormal');
-    this._aColCur = gl.getAttribLocation(p, 'aColCur');
-    this._aColNext = gl.getAttribLocation(p, 'aColNext');
-    this._aOld = gl.getAttribLocation(p, 'aOld');
-    this._aOldN = gl.getAttribLocation(p, 'aOldN');
-    this._aOldCol = gl.getAttribLocation(p, 'aOldCol');
+    return this._entryFor(gl, p);
   },
 
   // ---- geometry (static; rebuilt only when the terrain grid changes) -----------
@@ -189,28 +217,38 @@ const GLTerrain = {
   // tile carried on from the one before keeps the same seed and size but fits the heights to
   // its own area (and plans its own tarns), so a key of size + seed alone kept the last tile's
   // mesh: its heights and its sea, drawn as water over the new tile's lowland (the "sea bug").
-  _keyOf(terrain) {
+  // The land alone (its ground, whatever look it is drawn in); _keyOf adds the mesh's spacing and
+  // colour mode, which a change of look can alter without the land changing.
+  _landKey(terrain) {
     if (!terrain._glBuildId) terrain._glBuildId = ++this._buildSerial;
     return terrain.renderCols + 'x' + terrain.renderRows + '@' + terrain.worldW + 'x' + terrain.worldH + '#' +
-      (terrain.glacialAdvance || 0) + ':' + (terrain.seed || 0) + '/' + this._meshStride(terrain) + '~' + terrain._glBuildId;
+      (terrain.glacialAdvance || 0) + ':' + (terrain.seed || 0) + '~' + terrain._glBuildId;
+  },
+  _keyOf(terrain) {
+    return this._landKey(terrain) + '/' + this._meshStride(terrain) + '|' + this._colourMode();
   },
 
   // Make the mesh for this land, if it isn't the one in hand already: the one prepared for it
-  // ahead of time (prepareSteps), or a new one, all in one go.
+  // ahead of time (prepareSteps), or a new one, all in one go. A new look on the same land reuses
+  // that land's ground (the sampled skirt is the slow part), so the change is a short hitch.
   build(terrain) {
     if (!this.available() || !terrain || !terrain.renderHeightMap) return false;
     const key = this._keyOf(terrain);
     if (this._mesh && this._mesh.dims.key === key) return true;   // already built for this land
     let mesh = this._ready && this._ready.dims.key === key ? this._ready : null;
     if (!mesh) {
-      const out = {};
-      for (const _ of this._meshSteps(terrain, null, out)) { /* straight through */ }
+      const out = {}, land = this._landKey(terrain);
+      const reuse = [this._mesh, this._ready].find(m => m && m.src && m.landKey === land) || null;
+      for (const _ of this._meshSteps(terrain, null, out, reuse)) { /* straight through */ }
       mesh = out.mesh;
     }
     if (!mesh) return false;
+    // A new look on the land on screen leaves a next land made ahead of time where it is (it is
+    // redrawn in the new look from its own ground when its turn comes); anything else supersedes it.
+    const restyle = !!(this._mesh && this._mesh.landKey && this._mesh.landKey === mesh.landKey);
     this._free(this._mesh);   // (or the per-season colour buffers leak a full set each time)
-    if (this._ready && this._ready !== mesh) this._free(this._ready);
-    this._ready = null;
+    if (this._ready && this._ready !== mesh && !restyle) this._free(this._ready);
+    if (!restyle || this._ready === mesh) this._ready = null;
     this._mesh = mesh;
     this._buffers = mesh.buffers; this._dims = mesh.dims;
     return true;
@@ -232,6 +270,7 @@ const GLTerrain = {
     const gl = GLBatch.gl, b = mesh.buffers;
     [b.pos, b.nrm, b.idx, b.old, b.oldNrm, b.oldCol].forEach(x => x && gl.deleteBuffer(x));
     for (const k in b.colByKey) gl.deleteBuffer(b.colByKey[k]);
+    if (typeof GLStyle !== 'undefined') GLStyle.freeMesh(mesh);
   },
 
   // Whether the mesh for this land is one that can ease in over the land before it.
@@ -251,8 +290,10 @@ const GLTerrain = {
     for (const k of ['old', 'oldNrm', 'oldCol']) { gl.deleteBuffer(b[k]); b[k] = null; }
   },
 
-  // The mesh's build. Stops after each row of each pass.
-  *_meshSteps(terrain, from, out) {
+  // The mesh's build. Stops after each row of each pass. `reuse`, a mesh of this same land, lends
+  // its ground (heights, biomes, base colours of the world and skirt rows) so only the mesh is
+  // made again (a change of look: another spacing or colour mode).
+  *_meshSteps(terrain, from, out, reuse) {
     const gl = GLBatch.gl, key = this._keyOf(terrain);
     const cols = terrain.renderCols, rows = terrain.renderRows;
     const worldW = terrain.worldW, worldH = terrain.worldH;
@@ -279,11 +320,14 @@ const GLTerrain = {
         : er >= skirt + rows ? worldH + margin * (er - skirt - rows + 1) / skirt
           : ((er - skirt) / Math.max(1, rows - 1)) * worldH;
     }
-    const geom = { cols, rows, skirt, extRows, worldYs, worldW, worldH };
+    let geom = { cols, rows, skirt, extRows, worldYs, worldW, worldH };
+    if (reuse && reuse.geom && reuse.geom.extRows === extRows && reuse.geom.cols === cols) geom = reuse.geom;
+    else reuse = null;
 
-    // The extended source (world rows verbatim + sampled skirt rows) at render resolution.
-    const src = {};
-    yield* this._sourceSteps(terrain, geom, null, src);
+    // The extended source (world rows verbatim + sampled skirt rows) at render resolution. Kept
+    // on the mesh: a change of look rebuilds from it, and the styles' light bake reads its heights.
+    const src = reuse ? reuse.src : {};
+    if (!reuse) yield* this._sourceSteps(terrain, geom, null, src);
     // ...and, to ease in over the land on screen, that land's ground at the same points.
     const old = from ? {} : null;
     if (from) yield* this._sourceSteps(from.terrain, geom, from.terrain, old);
@@ -365,14 +409,22 @@ const GLTerrain = {
     // relief lift (see _drawVisible).
     const eMin = new Float32Array(nBlocks * mRows), eMax = new Float32Array(nBlocks * mRows);
     let k = 0;
+    // A faceted look (GLStyle) splits its quads along alternate diagonals, so the facets tile as
+    // diamonds rather than a one-way sawtooth. (Same quads, same painter's order.)
+    const alt = (typeof GLStyle !== 'undefined') && GLStyle.meshStride(terrain) > 0;
     for (let bi = 0; bi < nBlocks; bi++) {
       const c0 = bi * BLOCK, c1 = Math.min(qCols, c0 + BLOCK);   // quad columns [c0, c1)
       blocks.push({ first: k, perRow: (c1 - c0) * 6 });
       for (let r = 0; r < qRows; r++) {
         for (let c = c0; c < c1; c++) {
           const a = r * mCols + c, b = a + 1, d = a + mCols, e = d + 1;
-          idx[k++] = a; idx[k++] = d; idx[k++] = b;
-          idx[k++] = b; idx[k++] = d; idx[k++] = e;
+          if (alt && ((r + c) & 1)) {
+            idx[k++] = a; idx[k++] = d; idx[k++] = e;
+            idx[k++] = a; idx[k++] = e; idx[k++] = b;
+          } else {
+            idx[k++] = a; idx[k++] = d; idx[k++] = b;
+            idx[k++] = b; idx[k++] = d; idx[k++] = e;
+          }
         }
       }
       for (let r = 0; r < mRows; r++) {
@@ -432,12 +484,24 @@ const GLTerrain = {
       else for (let i = 0, j = 0; i < full.length; i += 3, j += 4) { rgba[j] = full[i]; rgba[j + 1] = full[i + 1]; rgba[j + 2] = full[i + 2]; }
       return yield* upload('col', gl.ARRAY_BUFFER, rgba);
     };
-    for (const s of ['summer', 'autumn', 'winter', 'spring']) buffers.colByKey[s] = yield* colours(terrain, src, s);
+    // 'clean' colours (a style that draws its own lines, or none): the same ground without the
+    // topo bands. Bit 0 of a base colour's 4th byte is its contour flag (bits 1-7, a trail's
+    // strength, stay), so clearing it is all _computeSeasonCellColors needs.
+    const clean = this._colourMode() === 'clean';
+    const cleaned = (s) => {
+      if (!clean) return s;
+      const bc = new Uint8Array(s.baseColors);
+      for (let i = 3; i < bc.length; i += 4) bc[i] &= 0xFE;
+      return Object.assign({}, s, { baseColors: bc });
+    };
+    const csrc = cleaned(src);
+    for (const s of ['summer', 'autumn', 'winter', 'spring']) buffers.colByKey[s] = yield* colours(terrain, csrc, s);
     if (old) {
       buffers.old = yield* upload('old', gl.ARRAY_BUFFER, oldE);
       buffers.oldNrm = yield* upload('oldNrm', gl.ARRAY_BUFFER, oldN);
-      buffers.oldCol = yield* colours(from.terrain, old, from.season || 'summer');
+      buffers.oldCol = yield* colours(from.terrain, cleaned(old), from.season || 'summer');
     }
+    mesh.src = src; mesh.geom = geom; mesh.landKey = this._landKey(terrain);
     out.mesh = mesh;
   },
 
@@ -614,6 +678,9 @@ const GLTerrain = {
     if (!this.available() || !this._buffers) return;
     const gl = GLBatch.gl;
     this._ensureProgram(gl);   // recompiles after a water-quality change (setQuality)
+    // A style's per-frame work (its weather; its light bake, when the land or sun is new) runs
+    // before anything below binds a target. A no-op in Classic.
+    if (this._styled) GLStyle.frame(game);
     const ss = (typeof spriteSS === 'function') ? spriteSS() : 1;
     const cap = (typeof CONFIG !== 'undefined' && CONFIG.terrainMaxSS != null) ? CONFIG.terrainMaxSS : ss;
     const terrainSS = Math.min(ss, cap);
@@ -670,7 +737,9 @@ const GLTerrain = {
     // Sky fill: paint the game area with the haze colour first, so the gap above the far ridge
     // reads as sky. Cooled as the glacial deepens.
     const _hzB = (CONFIG.view3DHaze) || [206, 220, 230];
-    const _hz = [_hzB[0] * (1 - 0.16 * cold), _hzB[1] * (1 - 0.06 * cold), Math.min(255, _hzB[2] * (1 + 0.05 * cold))];
+    const _hz = this._styled ? GLStyle.skyRGB(cold)
+      : [_hzB[0] * (1 - 0.16 * cold), _hzB[1] * (1 - 0.06 * cold), Math.min(255, _hzB[2] * (1 + 0.05 * cold))];
+    this._tss = targetSS;   // (a style's lines are measured in the target's pixels)
     gl.clearColor(_hz[0] / 255, _hz[1] / 255, _hz[2] / 255, 1);
     // Offscreen: clear the whole buffer to sky (so an upscaled edge samples sky), then scissor
     // the mesh. Direct: clear only the game area (scissored).
@@ -729,6 +798,8 @@ const GLTerrain = {
     gl.uniform3f(L.uColdTint, 0.82, 0.90, 1.08);
     gl.uniform1f(L.uSnowLine, this._snowEased);
     gl.uniform3f(L.uSnowCol, 0.93, 0.96, 1.0);
+    // A style's own light, air and textures (and its say over some of the above).
+    if (this._styled) GLStyle.bindTerrain(gl, L, game, this._tss || ss);
 
     const b = this._buffers;
     const bindAttr = (buf, loc, size, type = gl.FLOAT, stride = 0) => { gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -778,6 +849,7 @@ const GLTerrain = {
     if (GLBatch._olFlush) GLBatch._olFlush();
     const ss = (typeof spriteSS === 'function') ? spriteSS() : 1;
     const clip = game._worldClip();
+    this._tss = ss;   // (straight onto the canvas, whatever the terrain's own buffer was)
     gl.useProgram(this._prog);
     gl.viewport(0, 0, GLBatch.W, GLBatch.H);
     gl.enable(gl.SCISSOR_TEST);

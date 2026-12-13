@@ -2611,6 +2611,10 @@ class Simulation {
     // Plants outlined over the foliage (PLANT_OVER_OUTLINE: wharariki), over the trees and water.
     if (!part) this._billboardList(this.groundPlants, 0, Simulation._overOutline, inView, lift, 'renderOverOutline');
 
+    // A terrain style's weather and air (mist, rain or snow, grain): over the land and the cast on
+    // it, under the Pouākai in flight. Nothing in Classic. (mauri_glstyles.js)
+    if (typeof GLStyle !== 'undefined' && typeof GLBatch !== 'undefined' && GLBatch._open) GLStyle.drawOverlay(this.game);
+
     // The Pouākai in flight, over the trees (and the water), back-to-front among themselves. One
     // about to strike was in the cast above (HaastsEagle.isStriking).
     const high = this._eagleScratch || (this._eagleScratch = []);

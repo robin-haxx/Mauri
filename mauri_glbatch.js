@@ -552,6 +552,8 @@ const GLBatch = {
     // Glacial grade, published by GLTerrain (0 when the GPU terrain isn't grading).
     if (this._uCold) gl.uniform1f(this._uCold, this._cold || 0);
     if (this._uColdTint) gl.uniform3f(this._uColdTint, 0.82, 0.90, 1.08);
+    // A terrain style's variant of this program (mauri_glstyles.js) sets its own air here.
+    if (this._preDraw) this._preDraw(gl);
     gl.drawArrays(gl.TRIANGLES, 0, this._n);
     this._n = 0;
   },

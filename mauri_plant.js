@@ -47,6 +47,43 @@ const PLANT_SHAKE_FRAMES = 30;                 // how long a tapped plant shakes
 const PLANT_FRUIT_DELAY = 45;
 const PLANT_FRUIT_JITTER = 15;
 
+// Plants the player brings on by hand (three quick taps on it; Game's _sproutTap), where the
+// level's mechanics name them. Until then a plant is `unsprouted`.
+//   flag     the mechanics switch that makes this type start unsprouted
+//   seasons  when it can be brought on (else the third tap is refused with `refuse`)
+//   leaf     the share of its food it gives before it is brought on: 0 for both (a bare
+//            pātōtara bush; a young wharariki clump, too small to eat from)
+//   grows    the taps GROW it (wharariki): until then it stands small (PLANT_YOUNG_SIZE), and
+//            grown it swells to full size and feeds in full, in any season. Pātōtara's taps
+//            bring out its berries instead.
+//   bloom    seasons a grown plant shows its flowers (null: no flowers of its own). Only its
+//            look: wharariki flowers in spring and summer by itself, and is in leaf the rest of
+//            the year, feeding in full all the same (a hardy winter food). Taps never flower it.
+const HAND_SPROUT = {
+  patotara:  { flag: 'sproutPatotara',  seasons: ['spring', 'summer', 'autumn'], leaf: 0, bloom: null,
+               refuse: "Pātōtara has no berries to sprout in winter." },
+  wharariki: { flag: 'sproutWharariki', seasons: ['spring', 'summer', 'autumn', 'winter'], leaf: 0, bloom: ['spring', 'summer'],
+               grows: true, refuse: "The wharariki can't be grown now." }
+};
+
+// A wharariki not yet grown (HAND_SPROUT.grows) stands at this share of its full size, and once
+// grown it swells to full size over PLANT_GROW_FRAMES (on the render clock).
+const PLANT_YOUNG_SIZE = 0.5;
+
+// Plants outlined over the rest of the foliage: the outline of the plant's sprite is drawn
+// again after the trees (Simulation.render, Plant.renderOverOutline), so it can be found under
+// a canopy or among other plants. col: RGB; thickness: the line, in sprite pixels; alpha: steady.
+const PLANT_OVER_OUTLINE = {
+  wharariki: { col: [236, 228, 150], thickness: 5, alpha: 0.85 }
+};
+const PLANT_GROW_FRAMES = 40;
+// A pātōtara tapped for berries out of season (winter: HAND_SPROUT.seasons) shakes with a frosty
+// outline (Plant.frostShake), so the tap reads as "not now" before any words come up. col: RGB;
+// frames: how long, on the render clock; thickness: the line, in sprite pixels.
+const PLANT_FROST = { col: [165, 215, 255], frames: 50, thickness: 4 };
+// How long a pātōtara's berries take to fall as winter comes in (Plant._drawBerryDrop).
+const BERRY_DROP_FRAMES = 80;
+
 // Sprite reference - initialized from mauri_sketch.js
 let PLANT_SPRITES = null;
 
@@ -215,6 +252,21 @@ const PlantStatics = {
     return this.swayTable[index | 0] * 0.05 * modifier;
   },
 
+  // A side-on sprite (a tree) sways from its foot, not its middle: a shear about its base
+  // line (screen y = baseY) moves its top `topDx` px while the trunk stays planted. Applied
+  // straight to the 2D context's transform (the GL batch reads that per image()), and undone
+  // with its exact inverse by leanEnd: no push/pop or save/restore per tree.
+  // Returns the shear factor to hand back to leanEnd (0 = nothing applied).
+  leanBegin(baseY, h, topDx) {
+    if (!topDx || !(h > 0) || typeof drawingContext === 'undefined' || !drawingContext.transform) return 0;
+    const k = -topDx / h;                 // x' = x + k(y - baseY): the top (y = baseY - h) moves topDx
+    drawingContext.transform(1, 0, k, 1, -k * baseY, 0);
+    return k;
+  },
+  leanEnd(baseY, k) {
+    if (k) drawingContext.transform(1, 0, -k, 1, k * baseY, 0);
+  },
+
   // Whether plants draw their ground shadow: one extra sprite per plant, of hundreds on
   // screen, so performance mode leaves it out.
   shadows() {
@@ -239,9 +291,11 @@ class Plant {
     this.spriteKey = type;   // PLANT_SPRITES key; a matured plant switches to '<type>_mature'
     this.matured = false;    // grown out of a moa's reach (see mature)
 
-    // Portrait-sprite plants pick one of 2 variants at random (fixed for life).
+    // Portrait-sprite plants pick one of their variants at random (fixed for life): as many as
+    // the plant has art for (beech 3, the rest 2; see preload).
     this.usesPortraitSprite = PORTRAIT_PLANTS.has(type);
-    this.portraitVariant = this.usesPortraitSprite ? floor(random(2)) : 0;
+    const _nVariants = (PORTRAIT_PLANT_SPRITES && PORTRAIT_PLANT_SPRITES[type] && PORTRAIT_PLANT_SPRITES[type].length) || 2;
+    this.portraitVariant = this.usesPortraitSprite ? floor(random(_nVariants)) : 0;
     
     const plantDef = PLANT_TYPES[type];
     this.baseNutrition = plantDef.nutrition;
@@ -266,8 +320,11 @@ class Plant {
     this.plantTypeModifier = 1.0;
     
     this.isSpawned = false;
+    this.sown = 0;                 // when the player sowed it (a tree: Simulation.growForestAt); 0 for the wild's own
     this.parentPlaceable = null;
     this.favouredSpecies = null;   // set by a placeable that plants a species-specific resource
+    this._bornAt = 0;              // when a favoured plant seeded itself, and when a moa last ate one
+    this._eatenAt = 0;             // (world clock: Simulation._spreadFavoured)
     this.suppressed = false;       // true when a forest tree is outside the contracted forest band
     this.winterInedible = false;   // Free Play: standing (frosted) but no winter food value
     // A level can keep some plant types standing all year (mechanics.evergreenPlants): they
@@ -276,8 +333,10 @@ class Plant {
                         LEVEL_MECHANICS.evergreenPlants.includes(type));
     // A level with mechanics.sproutPatotara (the modules): pātōtara starts unsprouted (its
     // dormant look, no berries, nothing for a bird to eat) until the player sprouts it, by
-    // pressing and holding on it (Game._sprout). Sprouted, it looks thriving in summer and mature
-    // in spring and autumn (see _getSpriteState).
+    // tapping it three times (Game._sproutTap). Sprouted, it looks thriving in summer and mature
+    // in spring and autumn, and bare in winter (see _getSpriteState). With
+    // mechanics.sproutWharariki, wharariki starts as a small young clump with nothing to eat
+    // until three taps grow it (HAND_SPROUT.grows).
     this.unsprouted = Plant.sproutsByHand(type);
     this.sprouted = false;
     this._seasonKey = null;
@@ -290,29 +349,79 @@ class Plant {
     this._lastSpriteState = 'mature';
   }
   
-  // Whether this level's `type` plants start unsprouted (see the constructor).
+  // Whether this level's `type` plants start unsprouted (see the constructor and HAND_SPROUT).
   static sproutsByHand(type) {
-    return type === 'patotara' && typeof LEVEL_MECHANICS !== 'undefined' && !!LEVEL_MECHANICS.sproutPatotara;
+    const h = HAND_SPROUT[type];
+    return !!h && typeof LEVEL_MECHANICS !== 'undefined' && !!LEVEL_MECHANICS[h.flag];
   }
 
-  // Bring out its berries (a press and hold on it; see Game._sprout). `staged` (the player's
-  // sprouting) shows it in leaf for a moment before the fruit (PLANT_FRUIT_DELAY); timed on
-  // the render clock, so it plays while a prompt has the game paused too.
+  // Whether `type` can be brought into fruit or flower in season `key` (HAND_SPROUT.seasons).
+  static canSproutIn(type, key) {
+    const h = HAND_SPROUT[type];
+    return !h || h.seasons.includes(key);
+  }
+
+  // The share of its food a `type` plant gives in leaf, before (or out of) fruit and flower.
+  static leafShare(type) {
+    const h = HAND_SPROUT[type];
+    return h ? h.leaf : 0;
+  }
+
+  // The share of its food a plant (or patch) of `type` gives now: its `leaf` share while
+  // unsprouted, else 1 (a grown wharariki feeds in full out of flower too: HAND_SPROUT.bloom is
+  // only its look). Only where the level hands the type to the player to sprout; elsewhere 1.
+  // (`seasonKey` is kept for callers; the season's own berry swing is getPlantTypeModifier's.)
+  static bloomShare(type, unsprouted, seasonKey) {
+    const h = HAND_SPROUT[type];
+    if (!h || !Plant.sproutsByHand(type)) return 1;
+    return unsprouted ? h.leaf : 1;
+  }
+
+  // Whether `type`'s taps grow it (HAND_SPROUT.grows: wharariki) rather than fruit it.
+  static growsByHand(type) {
+    const h = HAND_SPROUT[type];
+    return !!(h && h.grows);
+  }
+
+  // Nothing on it to eat: an unsprouted plant with no leaf food (a bare pātōtara bush, or a
+  // wharariki not yet grown).
+  isBare() {
+    return this.unsprouted && !Plant.leafShare(this.type);
+  }
+
+  // Bring out its berries, or grow it (three taps on it; see Game._sproutTap). `staged` (the
+  // player's doing) shows a pātōtara in leaf for a moment first (PLANT_FRUIT_DELAY), and swells a
+  // wharariki up to full size (PLANT_GROW_FRAMES); timed on the render clock, so it plays while a
+  // prompt has the game paused too.
   sprout(staged = false) {
     this.unsprouted = false;
     this.sprouted = true;
     if (this.alive && this.growth < 0.8) this.growth = 0.8;
-    if (staged) this._fruitAt = frameCount + PLANT_FRUIT_DELAY + random(PLANT_FRUIT_JITTER);
+    if (!staged) return;
+    if (Plant.growsByHand(this.type)) this._grownAt = frameCount;
+    else this._fruitAt = frameCount + PLANT_FRUIT_DELAY + random(PLANT_FRUIT_JITTER);
   }
 
   // Whether there's anything on it for a browser to eat now (what a tap's lure needs).
   hasFood() {
-    return this.alive && !this.dormant && !this.unsprouted && !this.matured && !this.winterInedible && this.growth >= 0.3;
+    return this.alive && !this.dormant && !this.isBare() && !this.matured && !this.winterInedible && this.growth >= 0.3;
   }
 
   // A tap on it (Game._tapPlant): a quick side-to-side shake on top of the sway. It runs on
   // the render clock, so it plays while a prompt has the game paused too.
   shake() { this._shakeStart = frameCount; }
+
+  // A tap for berries it can't give now (a pātōtara in winter): the same shake, with a light blue
+  // outline that fades with it (PLANT_FROST; drawn in _renderSprite).
+  frostShake() { this._shakeStart = this._frostAt = frameCount; }
+
+  // The frost outline's strength this frame, 0 to 1 (0, and forgotten, once it has faded).
+  _frostAlpha() {
+    if (this._frostAt == null) return 0;
+    const t = (frameCount - this._frostAt) / PLANT_FROST.frames;
+    if (t >= 1 || t < 0) { this._frostAt = null; return 0; }
+    return 1 - t * t;
+  }
 
   // The shake's x offset this frame, for a sprite `half` wide (0 when not shaking).
   _shakeX(half) {
@@ -324,6 +433,14 @@ class Plant {
 
   update(seasonManager) {
     this._seasonKey = seasonManager.currentKey;
+    // Pātōtara drops its berries as winter comes in (on the frost's own ramp, getWinterness),
+    // sprouted or wild, and stands bare until spring (_getSpriteState). A bush that had berries
+    // showing lets them fall (_drawBerryDrop).
+    if (this.typeId === PLANT_TYPE_ID.patotara) {
+      const gone = !!(seasonManager.getWinterness && seasonManager.getWinterness() >= 0.5);
+      if (gone && !this._berriesGone && this._lastSpriteState !== 'dormant' && this._lastSpriteState !== 'wilting') this._dropAt = frameCount;
+      this._berriesGone = gone;
+    }
     if (this.isSpawned && this.parentPlaceable) {
       if (!this.parentPlaceable.alive) {
         this.alive = false;
@@ -334,7 +451,8 @@ class Plant {
       // all (pātōtara, rimu: winterEdibility 0) bears nothing through the winter.
       if (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.placedPlantsSeasonal) {
         this.seasonalModifier = Math.max(0.35, seasonManager.getPlantModifier(this.biomeKey) * 1.2);
-        this.plantTypeModifier = seasonManager.getPlantTypeModifier(this.type);
+        this.plantTypeModifier = seasonManager.getPlantTypeModifier(this.type) *
+          Plant.bloomShare(this.type, this.unsprouted, this._seasonKey);
         this.handleGrowth();
         const def = PLANT_TYPES[this.type];
         const w = seasonManager.getWinterness ? seasonManager.getWinterness() : 0;
@@ -352,7 +470,11 @@ class Plant {
     if (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.forestContraction
         && FOREST_TREES.has(this.type)) {
       const band = seasonManager.getForestBand();
-      if (band && (this.elevation < band.min || this.elevation > band.max)) {
+      // (Where the land mixes forest in, TerrainGenerator._mixForest: a stand of forest in the
+      // lowland isn't held to the band from below, and an area given forest has a wider band.)
+      const T = this.terrain, g = T && T._forestBuiltGain ? T.forestGainHere() : 0;
+      const patch = !!(band && this.biomeKey === 'forestRefuge' && T && T._mixOn && T._worldGridCfg.lowlandForest && this.elevation < band.min);
+      if (band && ((!patch && this.elevation < band.min - g) || this.elevation > band.max + g)) {
         this.suppressed = true;
         this.dormant = false;
         this.nutrition = 0;
@@ -366,8 +488,10 @@ class Plant {
       this.seasonalModifier = newModifier;
     }
     
-    // Get plant-type specific modifier (for patotara berries, etc.)
-    this.plantTypeModifier = seasonManager.getPlantTypeModifier(this.type);
+    // Get plant-type specific modifier (for patotara berries, etc.), and a flowering plant's
+    // share in leaf (wharariki out of flower: HAND_SPROUT).
+    this.plantTypeModifier = seasonManager.getPlantTypeModifier(this.type) *
+      Plant.bloomShare(this.type, this.unsprouted, this._seasonKey);
     
     this.checkDormancy(seasonManager);
 
@@ -486,7 +610,8 @@ class Plant {
   }
 
   consume() {
-    if (this.dormant || this.unsprouted) return 0;
+    if (this.dormant || this.isBare()) return 0;
+    if (this.favouredSpecies) this._eatenAt = placeableWorldClock();   // (browsed: it stays young)
     
     const nutritionGained = this.nutrition;
     this.alive = false;
@@ -509,14 +634,21 @@ class Plant {
     if (this.dormant) {
       return 'dormant';
     }
+    // Pātōtara in winter has dropped its berries (update: _berriesGone): bare and winter-worn,
+    // sprouted or not, until spring.
+    if (this._berriesGone) return 'wilting';
     // Pātōtara waiting to be sprouted shows bare; sprouted, it's in fruit in summer (thriving)
-    // and in leaf in spring and autumn (mature). See sprout().
+    // and in berry in spring and autumn (mature). See sprout(). Wharariki (HAND_SPROUT.bloom)
+    // shows leaves alone (its 'dormant' art) while young, and grown, its flowers in spring and
+    // summer only.
     if (this.unsprouted) return 'dormant';
     if (this.sprouted) {
+      const h = HAND_SPROUT[this.type], blooms = !!(h && h.bloom && Plant.sproutsByHand(this.type));
       if (this._fruitAt != null) {
-        if (frameCount < this._fruitAt) return 'mature';   // just sprouted: in leaf first
+        if (frameCount < this._fruitAt) return blooms ? 'dormant' : 'mature';   // just sprouted: in leaf first
         this._fruitAt = null;
       }
+      if (blooms && !h.bloom.includes(this._seasonKey)) return 'dormant';
       return this._seasonKey === 'summer' ? 'thriving' : 'mature';
     }
     // Free Play: winter-inedible plants stand frosted/wilted (present, not gone).
@@ -544,9 +676,18 @@ class Plant {
     
     const px = this.pos.x;
     const py = this.pos.y;
-    // (An unsprouted pātōtara draws as dormant does, but nearly full size and with no frost.)
-    const dormant = this.dormant || this.unsprouted;
-    const dormantMult = this.dormant ? 0.5 : (this.unsprouted ? 0.9 : 1);
+    // (An unsprouted pātōtara draws as dormant does, but nearly full size and with no frost.
+    // A wharariki not yet grown is a small young clump, alive and swaying; grown by hand, it
+    // swells to full size: HAND_SPROUT.grows.)
+    const bare = this.isBare();
+    const young = bare && Plant.growsByHand(this.type);
+    const dormant = this.dormant || (bare && !young);
+    let dormantMult = this.dormant ? 0.5 : (young ? PLANT_YOUNG_SIZE : (bare ? 0.9 : 1));
+    if (this._grownAt != null) {
+      const t = (frameCount - this._grownAt) / PLANT_GROW_FRAMES;
+      if (t >= 1 || t < 0) this._grownAt = null;
+      else dormantMult *= PLANT_YOUNG_SIZE + (1 - PLANT_YOUNG_SIZE) * (1 - (1 - t) * (1 - t));   // (eased out)
+    }
     const displaySize = this.size * this.growth * dormantMult;
     
     if (displaySize < 2) return;
@@ -554,7 +695,7 @@ class Plant {
     // Food-value fade (GL only): a plant dims toward drab as its live nutrition falls, so
     // "standing food with nothing in it" reads visibly. Skipped for dormant plants.
     let _faded = false;
-    if (!dormant && typeof GLBatch !== 'undefined' && GLBatch.enabled && GLBatch._open) {
+    if (!dormant && !young && typeof GLBatch !== 'undefined' && GLBatch.enabled && GLBatch._open) {   // (a young clump stays green)
       // Fade by absolute food value against a "worthwhile browse" band, so a plant that
       // holds its value (beech) stays green while a collapsing one greys out.
       const GOOD_LO = 1.5, GOOD_HI = 6.5;
@@ -586,6 +727,7 @@ class Plant {
   
   _renderSprite(px, py, displaySize, dormant) {
     const spriteState = this._getSpriteState();
+    this._lastSpriteState = spriteState;   // (update reads it: were there berries to drop?)
     const sprites = PLANT_SPRITES[this.spriteKey];
     const sprite = sprites ? sprites[spriteState] : null;
 
@@ -628,12 +770,24 @@ class Plant {
 
     // Sway as a cheap sub-pixel x-offset rather than a per-plant push/rotate/pop, which
     // was the dominant render cost with thousands of plants on screen.
-    let drawX = px - halfSize;
+    // A side-on tree (lancewood) leans from its trunk's foot instead (PlantStatics.leanBegin),
+    // its crown moving twice as far as a clump's whole sprite does, so its middle matches.
+    const leans = TREE_SHADOW.square.has(this.type);
+    let sway = 0;
     if (!dormant && this.seasonalModifier > 0.1) {
-      drawX += PlantStatics.getSway(frameCount, this.swayPhase, this.seasonalModifier) * halfSize;
+      sway = PlantStatics.getSway(frameCount, this.swayPhase, this.seasonalModifier) * halfSize;
     }
-    if (this._shakeStart != null) drawX += this._shakeX(halfSize);
+    if (this._shakeStart != null) sway += this._shakeX(halfSize);
+    let drawX = px - halfSize, lean = 0;
+    const baseY = py + halfSize;
+    if (leans) lean = PlantStatics.leanBegin(baseY, spriteSize, sway * 2);
+    else drawX += sway;
     const dy = py - halfSize;
+    // (Where it was drawn this frame, for its outline over the trees: renderOverOutline.)
+    if (PLANT_OVER_OUTLINE[this.type]) {
+      const o = this._ol || (this._ol = {});
+      o.sprite = sprite; o.x = drawX + halfSize; o.y = py; o.size = spriteSize; o.f = frameCount;
+    }
     if (this._fadeSprite && fadeT < 1) {
       // Outgoing sprite fades out beneath the incoming one (a true crossfade).
       tint(255, (1 - fadeT) * 255);
@@ -644,10 +798,53 @@ class Plant {
     } else {
       image(sprite, drawX, dy, spriteSize, spriteSize);
     }
+    if (this._frostAt != null) {   // (tapped for berries out of season: frostShake)
+      const fa = this._frostAlpha();
+      if (fa > 0) {
+        push();
+        translate(drawX + spriteSize * 0.5, py);
+        imageMode(CENTER);
+        EntitySprites.drawSpriteOutlineOnly(sprite, spriteSize, spriteSize, PLANT_FROST.col, PLANT_FROST.thickness, fa);
+        pop();
+      }
+    }
+    PlantStatics.leanEnd(baseY, lean);
+    if (this._dropAt != null) this._drawBerryDrop(px, py, spriteSize);
 
     // Dormant indicator (the frost of a winter's dormancy, not an unsprouted plant's)
     if (this.dormant) {
       this._drawDormantIndicator(px, py - displaySize * 0.5);
+    }
+  }
+
+  // A plant in PLANT_OVER_OUTLINE, outlined again over the trees (Simulation draws this after
+  // them): the hollow outline of the sprite it drew this frame, where it drew it. Nothing if it
+  // was not drawn this frame (off screen, or too small to draw).
+  renderOverOutline() {
+    const o = this._ol, cfg = PLANT_OVER_OUTLINE[this.type];
+    if (!o || !cfg || o.f !== frameCount || !o.sprite) return;
+    push();
+    translate(o.x, o.y);
+    imageMode(CENTER);
+    EntitySprites.drawSpriteOutlineOnly(o.sprite, o.size, o.size, cfg.col, cfg.thickness, cfg.alpha);
+    pop();
+  }
+
+  // Pātōtara's berries falling as winter comes in (update sets _dropAt): a few berries drop from
+  // the bush to the ground and fade, over BERRY_DROP_FRAMES (render clock). Each bush scatters
+  // its own way (its swayPhase).
+  _drawBerryDrop(px, py, size) {
+    const t = (frameCount - this._dropAt) / BERRY_DROP_FRAMES;
+    if (t >= 1 || t < 0) { this._dropAt = null; return; }
+    noStroke();
+    const a = 235 * (1 - t * t), r = Math.max(1.4, size * 0.07), ground = py + size * 0.32;
+    for (let i = 0; i < 6; i++) {
+      const ph = this.swayPhase + i * 1.9;
+      const lag = i * 0.07, u = Math.max(0, Math.min(1, (t - lag) / (1 - lag)));
+      const x = px + Math.cos(ph) * size * 0.3;
+      const y0 = py - size * (0.05 + 0.25 * (Math.sin(ph * 1.3) + 1) * 0.5);
+      fill(214, 92, 36, a);
+      ellipse(x, y0 + (ground - y0) * u * u, r, r);
     }
   }
   
@@ -678,14 +875,17 @@ class Plant {
     if (PlantStatics.shadows()) EntitySprites.drawTreeShadow(sprite, px, py, spriteW, spriteH,
       dormant ? 0.05 : 0.10, TREE_SHADOW.squash, TREE_SHADOW.lean, spriteW * 0.9);
 
-    // Cheap sub-pixel sway offset (see _renderSprite); no per-plant matrix ops.
-    let drawX = px - halfW;
+    // Sways from its foot (py), not its middle: a lean (PlantStatics.leanBegin) whose crown
+    // moves twice as far as a clump's whole sprite does, so its middle matches.
+    let sway = 0;
     if (!dormant && this.seasonalModifier > 0.1) {
-      drawX += PlantStatics.getSway(frameCount, this.swayPhase, this.seasonalModifier) * halfW;
+      sway = PlantStatics.getSway(frameCount, this.swayPhase, this.seasonalModifier) * halfW;
     }
-    if (this._shakeStart != null) drawX += this._shakeX(halfW);
+    if (this._shakeStart != null) sway += this._shakeX(halfW);
+    const lean = PlantStatics.leanBegin(py, spriteH, sway * 2);
     // Bottom of the sprite sits on the ground point (py).
-    image(sprite, drawX, py - spriteH, spriteW, spriteH);
+    image(sprite, px - halfW, py - spriteH, spriteW, spriteH);
+    PlantStatics.leanEnd(py, lean);
 
     // Dormant indicator
     if (dormant) {

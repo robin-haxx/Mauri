@@ -2,7 +2,29 @@
 // HAAST'S EAGLE CLASS
 // ============================================
 
+// A bird an eagle is after tires: from afterSec of the chase its top speed falls, over
+// overSec, to `to` of what it was, and comes back once nothing is after it. A level can tune it
+// (mechanics.chaseTire: { afterSec, overSec, to }) or turn it off (chaseTire: false).
+const CHASE_TIRE = { afterSec: 2, overSec: 2, to: 0.55 };
+
+// The share of its top speed a hunted bird (moa or flyer) has left (see CHASE_TIRE).
+function chaseTireMult(b) {
+  if (!b || b._chasedAt == null || frameCount - b._chasedAt > 3) return 1;
+  const M = typeof LEVEL_MECHANICS !== 'undefined' ? LEVEL_MECHANICS : null;
+  if (M && M.chaseTire === false) return 1;
+  const T = Object.assign({}, CHASE_TIRE, (M && M.chaseTire) || {});
+  const k = Math.max(0, Math.min(1, ((b._chasedFrames || 0) / 60 - T.afterSec) / Math.max(0.01, T.overSec)));
+  return 1 - (1 - T.to) * k;
+}
+
+// How close (in catch radii) the bird it is after must be for the Pouākai to come down among the
+// trees to strike (`in`), and how far it must get again before the Pouākai is drawn over the
+// canopy once more (`out`). See HaastsEagle.isStriking.
+const EAGLE_STRIKE_REACH = { in: 2.5, out: 3.5 };
+
 class HaastsEagle extends Boid {
+  static WARN_COL = [255, 190, 70];   // eagleTelegraph: the outline of a bird near its hunt
+  get outlinable() { return true; }   // (its sprite takes an outline mark: EntitySprites.mark)
   constructor(x, y, terrain, config = null, speciesData = null) {
     super(x, y, terrain);
     
@@ -150,11 +172,18 @@ class HaastsEagle extends Boid {
     // Held over a place by a story (holdOver): it circles there, not hunting and not getting
     // hungrier, until the story releases it (as module 0's eagle waits through the opening).
     if (this._hold) { this._holdFlight(dt); return; }
+    // A story's landing (landAt) and its chase off the land (chaseOff): out of the hunt too.
+    if (this._perch) { this._perchFlight(dt); return; }
+    if (this._chase) { this._chaseFlight(dt); return; }
 
-    this.hunger = Math.min(this.hunger + this.hungerRate * dt, this.maxHunger);
+    const pace = typeof QUADRANTS !== 'undefined' ? QUADRANTS.huntPace() : 1;   // (slower where nobody is watching, if the level says)
+    this.hunger = Math.min(this.hunger + this.hungerRate * pace * dt, this.maxHunger);
+    if (this._hungerRamp) this._stepHungerRamp(dt);
 
     // On an errand off the land (sendAway): nothing else it does runs until it is back.
     if (this._away) { this._awayFlight(dt); return; }
+    // Carrying a bird off for a story (carryOff): the same, until the bird is gone with it.
+    if (this._carry) { this._carryFlight(dt); return; }
 
     // A chapter level's `aim` (mauri_chapters.js): for a while this bird hunts a named moa
     // first, whatever its hunger, cutting short a rest. It's still blind to it under cover
@@ -163,6 +192,7 @@ class HaastsEagle extends Boid {
     if (this.aimAt) this.restTimer = 0;
 
     // Emergent population model: age, maybe starve, and (when calm) maybe breed.
+    const _life = this.emergent && typeof EAGLE_LIFE !== 'undefined' && !!EAGLE_LIFE.cfg();
     if (this.emergent) {
       this.age += dt;
       if (!this.mature && this.age >= this.maturityAge) {
@@ -190,10 +220,16 @@ class HaastsEagle extends Boid {
         this.reproCheckTimer = this.reproCheckInterval;
         this._refreshPartner(simulation);
         if (this.state !== 'hunting' && this.state !== 'distracted') {
-          this._tryReproduce(simulation);
+          // (mechanics.eagleLife: a hen lays at her eyrie once she has eaten enough. mauri_eyrie.js)
+          if (_life) EAGLE_LIFE.breedCheck(this, simulation);
+          else this._tryReproduce(simulation);
         }
       }
     }
+
+    // mechanics.eagleLife: after a kill it stands where the prey fell, flies home to its eyrie and
+    // roosts there; and it goes to the eyrie to breed, or over an edge to new ground (EAGLE_LIFE.step).
+    if (_life && EAGLE_LIFE.step(this, simulation, dt)) { this.edges(); return; }
 
     const nearbyPlaceables = simulation.getNearbyPlaceables(this.pos.x, this.pos.y, 100);
     this.checkStorms(nearbyPlaceables);
@@ -232,7 +268,7 @@ class HaastsEagle extends Boid {
     // tolerates more hunger before hunting, so a moa die-off thins the surplus predators
     // by starvation instead of cropping the last herd.
     let _huntThresh = this.huntThreshold;
-    if (this.emergent) {
+    if (this.emergent && !_life) {   // (eagleLife: no ratio; a bird hunts when it is hungry)
       const _M = (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS) ? LEVEL_MECHANICS : {};
       const _moaN = simulation.getMoaPopulation();
       const _target = _moaN * (_M.eagleTargetRatio ?? (1 / 6));
@@ -438,7 +474,7 @@ class HaastsEagle extends Boid {
     for (let i = 0; i < nearbyMoas.length; i++) {
       const moa = nearbyMoas[i];
       if (!moa.alive) continue;
-      if (simulation.isSpeciesProtected && simulation.isSpeciesProtected(moa.speciesKey)) continue; // never target a protected floor species
+      if (this._offLimits(simulation, moa.speciesKey)) continue; // never a protected floor species, nor one a story spares (Simulation.eagleSpare)
       const dx = moa.pos.x - px;
       const dy = moa.pos.y - py;
       const dSq = dx * dx + dy * dy;
@@ -492,6 +528,9 @@ class HaastsEagle extends Boid {
         for (let i = 0; i < list.length; i++) {
           const b = list[i];
           if (!b.alive || !b.isFlyer) continue;   // only flighted birds; grounded kākāpō is safe
+          // (eagleSparesFloor: not one it would only be refused at the strike, held at its floor.
+          // Without this it dived, was refused, and locked on again at once, back and forth.)
+          if (_M.eagleSparesFloor && !simulation.eagleMayTake(b)) continue;
           const dx = b.pos.x - px, dy = b.pos.y - py, dSq = dx * dx + dy * dy;
           if (dSq > huntRSq) continue;
           const eff = dSq * penalty;
@@ -510,7 +549,7 @@ class HaastsEagle extends Boid {
       const frac = cur.shelterSpotFrac || 0;
       const hidden = !!cur.inShelter && (frac <= 0 || dSq > this.huntRadius * this.huntRadius * frac * frac);
       const shunned = this._shunSpecies === cur.speciesKey && this._clock < (this._shunUntil || 0);
-      const guarded = simulation.isSpeciesProtected && simulation.isSpeciesProtected(cur.speciesKey);
+      const guarded = this._offLimits(simulation, cur.speciesKey) || (!!_M.eagleSparesFloor && !simulation.eagleMayTake(cur));
       if (!hidden && !shunned && !guarded && dSq <= this.huntRadius * this.huntRadius * 1.3) {
         target = cur; targetDistSq = dSq; targetIsFlyer = !!cur.isFlyer;
       }
@@ -519,7 +558,7 @@ class HaastsEagle extends Boid {
     // An aimed moa out in the open (a chapter level's `aim`) is gone after from any distance,
     // ahead of nearer prey. Under cover it can't be seen, so the scan above decides.
     const aim = this.aimAt;
-    if (aim && aim.alive && !aim.inShelter && target !== aim) {
+    if (aim && aim.alive && !aim.inShelter && target !== aim && !this._offLimits(simulation, aim.speciesKey)) {
       const dx = aim.pos.x - px, dy = aim.pos.y - py;
       target = aim; targetDistSq = dx * dx + dy * dy; targetIsFlyer = false;
     }
@@ -552,6 +591,14 @@ class HaastsEagle extends Boid {
       this.target = target;
       this.huntSearchTimer = 0;
       this.lastTargetTime = frameCount;
+
+      // The hunted bird tires (chaseTireMult): how long this eagle has been after it, handed to
+      // the bird, which slows from CHASE_TIRE.afterSec on, so a chase closes rather than running
+      // the length of the land. (The count starts again on a new bird.)
+      if (this._chaseOf !== target) { this._chaseOf = target; this._chaseFrames = 0; }
+      else this._chaseFrames += dt;
+      target._chasedFrames = this._chaseFrames;
+      target._chasedAt = frameCount;
 
       // Fresh lock-on: arm the strike windup so the catch can't land in the first moments.
       if (hadNoTarget || retarget) this.huntWindupTimer = this.huntWindupDuration;
@@ -628,7 +675,7 @@ class HaastsEagle extends Boid {
         const prey = simulation.getClosestMoa(this.pos.x, this.pos.y, pr, m =>
           m.alive && !m.inShelter &&
           !(this._shunSpecies === m.speciesKey && this._clock < (this._shunUntil || 0)) &&
-          !(simulation.isSpeciesProtected && simulation.isSpeciesProtected(m.speciesKey)));
+          !this._offLimits(simulation, m.speciesKey));
         if (prey) {
           this.huntSearchTimer = 0;            // an active chase never "times out" into a relocate
           this.maxSpeed = this.huntSpeed;
@@ -660,7 +707,7 @@ class HaastsEagle extends Boid {
           }
           if (!anchor) {
             const prey = simulation.getClosestMoa
-              ? simulation.getClosestMoa(this.pos.x, this.pos.y, followR)
+              ? simulation.getClosestMoa(this.pos.x, this.pos.y, followR, m => m.alive && !this._offLimits(simulation, m.speciesKey))
               : null;
             if (prey) anchor = prey.pos;
           }
@@ -835,6 +882,14 @@ class HaastsEagle extends Boid {
 
   // Move this bird's territory onto (x, y) and drag a bonded partner to a nearby offset,
   // so a relocating pair stays inside mate range.
+  // A kind it may not hunt right now: one held at its population floor
+  // (Simulation.isSpeciesProtected), or one a story spares for a while (Simulation.eagleSpare,
+  // a chapter's eagle { spare }). Only the hunt: a spared kind still starves like any other.
+  _offLimits(simulation, key) {
+    if (simulation.eagleSpare && simulation.eagleSpare.has(key)) return true;
+    return !!(simulation.isSpeciesProtected && simulation.isSpeciesProtected(key));
+  }
+
   // Give up on `shun` (a species whose birds keep getting under cover) and take the hunt to
   // other prey: the nearest moa in the open of another kind, a plentiful kind reading as nearer
   // and a scarce one as further. The territory moves there, and the shunned kind is not seen
@@ -846,7 +901,7 @@ class HaastsEagle extends Boid {
     for (let i = 0; i < moas.length; i++) {
       const m = moas[i];
       if (!m.alive || m.inShelter || m.speciesKey === shun) continue;
-      if (simulation.isSpeciesProtected && simulation.isSpeciesProtected(m.speciesKey)) continue;
+      if (this._offLimits(simulation, m.speciesKey)) continue;
       const n = simulation.getCachedSpeciesCount ? simulation.getCachedSpeciesCount(m.speciesKey) : 1;
       const dx = m.pos.x - this.pos.x, dy = m.pos.y - this.pos.y;
       let score = Math.sqrt(dx * dx + dy * dy) / Math.max(1, n);
@@ -867,6 +922,25 @@ class HaastsEagle extends Boid {
     return true;
   }
 
+  // A story making it hungrier (a chapter's `eagle: { hunger }`): its hunger climbs to `h` at
+  // HUNGER_RAMP a frame, on top of its own hunger, so its bar is seen to drain (and its amber
+  // warning to come on) instead of jumping there. A hunger at or below where it is now (it has
+  // eaten) is set at once. A meal on the way ends the climb.
+  static HUNGER_RAMP = 0.12;   // hunger a frame: about 7 a second, 30 to 50 in under 3 s
+  hungerTo(h) {
+    h = Math.max(0, Math.min(this.maxHunger, h));
+    if (h <= this.hunger) { this.hunger = h; this._hungerRamp = null; return; }
+    this._hungerRamp = { to: h, last: this.hunger };
+  }
+
+  _stepHungerRamp(dt) {
+    const r = this._hungerRamp;
+    if (this.hunger < r.last - 0.5) { this._hungerRamp = null; return; }   // (it ate meanwhile)
+    this.hunger = Math.min(r.to, this.hunger + HaastsEagle.HUNGER_RAMP * dt);
+    r.last = this.hunger;
+    if (this.hunger >= r.to) this._hungerRamp = null;
+  }
+
   // A scripted errand off the land (a chapter's `eagle: { away }`; tile 1's Pouākai going to
   // scuffle with the kea for scraps, as module 0's did): it flies off over the nearest edge,
   // fading out, is gone for `sec` seconds, and flies back in to its patrol. `hungerBack`: its
@@ -876,30 +950,143 @@ class HaastsEagle extends Boid {
     const t = this.terrain, W = t.mapWidth, H = t.mapHeight, x = this.pos.x, y = this.pos.y;
     const out = [[x, -90, y], [x, H + 90, H - y], [-90, y, x], [W + 90, y, W - x]].sort((a, b) => a[2] - b[2])[0];
     this._away = { phase: 'out', to: { x: out[0], y: out[1] }, t: 0, frames: Math.max(1, sec) * 60, hungerBack, fade: 1 };
+    this._hungerRamp = null;
     this.hunting = false; this.target = null; this.aimAt = null;
     this.state = 'patrol'; this._chaseLoop = null; this._huntEventFired = false;
     this._coverFoils = 0; this.tutorialGraceTimer = 0;
   }
 
+  // A story moment, outside play (CHAPTERS_KIT.carryOff; the end of the journey's five years,
+  // when the Pouākai takes Pipi): it stoops on `prey` and lifts it, whatever covers it, then
+  // flies off over the nearest of `sides` with the bird hanging beneath it, fading out as
+  // sendAway does. At the edge the bird leaves the land alive (causeOfDeath 'carried': the
+  // chapters runner records it as taken, not lost), and the eagle is away for `sec` seconds
+  // before it flies back in fed. Nothing that happens in play changes: this is never a hunt.
+  carryOff(prey, { sides = ['north', 'south', 'west', 'east'], sec = 30 } = {}) {
+    if (!prey || !prey.alive) return false;
+    const t = this.terrain, W = t.mapWidth, H = t.mapHeight, x = prey.pos.x, y = prey.pos.y;
+    const edge = { north: [x, -90, y], south: [x, H + 90, H - y], west: [-90, y, x], east: [W + 90, y, W - x] };
+    const out = sides.map(s => edge[s]).filter(Boolean).sort((a, b) => a[2] - b[2])[0] || edge.north;
+    this._hold = null; this._away = null; this._perch = null; this._chase = null; this._hungerRamp = null;
+    this._carry = { phase: 'stoop', prey, to: { x: out[0], y: out[1] }, t: 0, sec, fade: 1, held: false };
+    this.hunting = false; this.target = null; this.aimAt = null;
+    this.state = 'patrol'; this._chaseLoop = null; this._huntEventFired = false;
+    return true;
+  }
+
+  get isCarrying() { return !!this._carry; }
+
+  // About to take its prey: on a hunt it can strike (no grace window), its bird within
+  // EAGLE_STRIKE_REACH catch radii, or a story's stoop that close to the bird. The Pouākai is drawn
+  // over the trees in flight and down among them only then, with the bird it strikes
+  // (Simulation.render). It lets go a little further out than it takes hold (the `out` reach), so
+  // a bird dodging about at the edge doesn't flick it above and below the canopy.
+  isStriking() {
+    let prey = null;
+    if (this._carry) prey = this._carry.phase === 'stoop' ? this._carry.prey : null;
+    else if (this.hunting && this.tutorialGraceTimer <= 0) prey = this.target;
+    if (!prey || !prey.alive || !prey.pos) return (this._strikeDraw = false);
+    const reach = this.catchRadius * (this._strikeDraw ? EAGLE_STRIKE_REACH.out : EAGLE_STRIKE_REACH.in);
+    const dx = prey.pos.x - this.pos.x, dy = prey.pos.y - this.pos.y;
+    return (this._strikeDraw = dx * dx + dy * dy < reach * reach);
+  }
+
+  _carryFlight(dt) {
+    const c = this._carry, p = c.prey;
+    this.hunting = false; this.target = null; this.state = 'patrol';
+    c.t += dt;
+    if (c.phase === 'stoop') {
+      if (!p || !p.alive) { this._carry = null; return; }   // (nothing left to take)
+      // (A fast, straight stoop: a few seconds at most, since the player can only watch.)
+      this.maxSpeed = this.baseSpeed * 2.4;
+      this.applyForce(this.seekPoint(p.pos.x, p.pos.y, 1.6));
+      // (Six seconds of chasing a bolting chick is long enough: it has it.)
+      if (Math.hypot(this.pos.x - p.pos.x, this.pos.y - p.pos.y) < 12 || c.t > 6 * 60) {
+        c.phase = 'lift'; c.held = true; c.t = 0;
+        p._carriedBy = this;
+        if (p.vel) p.vel.mult(0);   // (an egg has no velocity)
+        if (typeof audioManager !== 'undefined' && audioManager && audioManager.playEagleCatch) audioManager.playEagleCatch();
+      }
+    } else {
+      this.maxSpeed = this.baseSpeed * 1.1;
+      this.applyForce(this.seekPoint(c.to.x, c.to.y, 1));
+      if (p) p.pos.set(this.pos.x, this.pos.y + 5);
+      const d = Math.hypot(this.pos.x - c.to.x, this.pos.y - c.to.y);
+      c.fade = Math.min(c.fade, Math.max(0, Math.min(1, (d - 20) / 140)));
+      if (d < 20) {
+        if (p && p.alive) { p.alive = false; p.causeOfDeath = 'carried'; }
+        if (p) p._carriedBy = null;
+        // Off the land with it, and away a while before flying back in, fed.
+        this._carry = null;
+        this._away = { phase: 'gone', to: c.to, t: 0, frames: Math.max(1, c.sec) * 60, hungerBack: 0, fade: 0 };
+      }
+    }
+  }
+
   // A story's entrance (a chapter's `eagle: { hold }`; tile 1, as module 0): it circles a
   // point, out of the hunt, until release(). Its patrol is moved there too.
-  holdOver(x, y, r = 22) {
-    this._hold = { x, y, r, a: random(TWO_PI) };
+  // (`speed`: how fast it flies there and circles, as a share of its own; 0.6 by default.)
+  holdOver(x, y, r = 22, speed = 0.6) {
+    this._hold = { x, y, r, speed, a: random(TWO_PI) };
     this.hunting = false; this.target = null; this.aimAt = null;
     this.state = 'patrol'; this._chaseLoop = null; this._huntEventFired = false; this.restTimer = 0;
     this._relocateTerritory(x, y);
   }
 
   release() {
-    if (!this._hold) return;
-    this._hold = null;
+    if (!this._hold && !this._perch && !this._chase) return;
+    this._hold = null; this._perch = null; this._chase = null;
+    if (this.state === 'resting') this.state = 'patrol';
     this._noTargetFrames = 30;   // (its first hunt is a fresh one, with its wind-up)
+  }
+
+  // A story's landing (the end of 2f: the Pouākai that stays sets down where the nest was): it
+  // flies to (x, y) and settles there, resting, out of the hunt, until release() or another
+  // errand.
+  landAt(x, y) {
+    this._hold = null; this._carry = null; this._chase = null;
+    this._perch = { x, y };
+    this.hunting = false; this.target = null; this.aimAt = null;
+    this.state = 'patrol'; this._chaseLoop = null; this._huntEventFired = false;
+  }
+
+  _perchFlight(dt) {
+    const p = this._perch;
+    this.hunting = false; this.target = null;
+    const d = Math.hypot(this.pos.x - p.x, this.pos.y - p.y);
+    if (d < 3) { this.vel.mult(0); this.state = 'resting'; return; }
+    this.state = 'patrol';
+    this.maxSpeed = this.baseSpeed * 1.1;
+    this.applyForce(this.seekPoint(p.x, p.y, 1, 40));
+  }
+
+  // A story's chase (the end of 2f: the Pouākai drives Pukepuke off the land): it flies at
+  // `target` and keeps `gap` behind it, never closing, until the bird has left the land; then
+  // it goes off after it over the nearest edge and is away `sec` seconds. Never a hunt: it
+  // cannot catch what it chases.
+  chaseOff(target, { gap = 28, sec = 40 } = {}) {
+    if (!target || !target.alive) return false;
+    this._hold = null; this._carry = null; this._perch = null;
+    this._chase = { target, gap, sec };
+    this.hunting = false; this.target = null; this.aimAt = null;
+    this.state = 'patrol'; this._chaseLoop = null; this._huntEventFired = false;
+    return true;
+  }
+
+  _chaseFlight(dt) {
+    const c = this._chase, t = c.target;
+    this.hunting = false; this.target = null; this.state = 'patrol';
+    if (!t || !t.alive) { this._chase = null; this.sendAway(c.sec, { hungerBack: 30 }); return; }
+    const v = t.vel, m = Math.hypot(v.x, v.y) || 1;
+    const bx = t.pos.x - (v.x / m) * c.gap, by = t.pos.y - (v.y / m) * c.gap;
+    this.maxSpeed = Math.max(this.baseSpeed * 0.8, (t.maxSpeed || 1) * 1.1);
+    this.applyForce(this.seekPoint(bx, by, 1.2, 20));
   }
 
   _holdFlight(dt) {
     const h = this._hold;
     this.hunting = false; this.target = null; this.state = 'patrol';
-    this.maxSpeed = this.baseSpeed * 0.6;
+    this.maxSpeed = this.baseSpeed * (h.speed || 0.6);
     h.a += 0.02 * dt * (this.personality ? this.personality.turniness || 1 : 1);
     this.applyForce(this.seekPoint(h.x + Math.cos(h.a) * h.r, h.y + Math.sin(h.a) * h.r, 0.7));
     this.edges();
@@ -925,7 +1112,11 @@ class HaastsEagle extends Boid {
         if (a.hungerBack != null) this.hunger = Math.max(0, Math.min(this.maxHunger, a.hungerBack));
       }
     } else {
-      const c = this.patrolCenter, t = this.terrain, m = 30;
+      // Back in over its patrol, aimed well inside the land: it is back once it is over the
+      // land and seen in full. (Aimed at a patrol centre by the edge, it settled there short
+      // of the land's margin and hung at the edge of the screen, still "away": not hunting,
+      // and so not fled from.)
+      const t = this.terrain, m = 30, c = this._onLand(this.patrolCenter.x, this.patrolCenter.y);
       this.maxSpeed = this.baseSpeed;
       this.applyForce(this.seekPoint(c.x, c.y, 0.9, 30));
       a.fade = Math.min(1, a.fade + dt / 50);
@@ -936,14 +1127,28 @@ class HaastsEagle extends Boid {
     }
   }
 
+  // (x, y) kept at least `inset` inside the land (as driftPatrolCenter keeps a patrol), or at
+  // its middle on a land too small for that.
+  _onLand(x, y, inset = 80) {
+    const W = this.terrain.mapWidth, H = this.terrain.mapHeight;
+    const ix = Math.min(inset, W / 2), iy = Math.min(inset, H / 2);
+    return { x: Math.max(ix, Math.min(W - ix, x)), y: Math.max(iy, Math.min(H - iy, y)) };
+  }
+
+  // Its territory moved over (x, y) (a story's watch, aim or hold). The patrol is kept on the
+  // land: it circles a place by the edge from a little inside it, its orbit still passing
+  // over the place, rather than circling half off the map against its own edge-avoidance.
   _relocateTerritory(x, y) {
-    this.nest.set(x, y);
-    this.patrolCenter.set(x, y);
+    const c = this._onLand(x, y);
+    // (eagleLife: only its hunting range moves; the eyrie stays, unless the range is now far off.)
+    if (this.emergent && this.eyrie && typeof EAGLE_LIFE !== 'undefined' && EAGLE_LIFE.cfg()) { EAGLE_LIFE.moveRange(this, c); return; }
+    this.nest.set(c.x, c.y);
+    this.patrolCenter.set(c.x, c.y);
     const mate = this.partner;
     if (mate && mate.alive) {
-      const ox = x + random(-40, 40), oy = y + random(-40, 40);
-      mate.nest.set(ox, oy);
-      mate.patrolCenter.set(ox, oy);
+      const o = this._onLand(c.x + random(-40, 40), c.y + random(-40, 40));
+      mate.nest.set(o.x, o.y);
+      mate.patrolCenter.set(o.x, o.y);
     }
   }
 
@@ -1048,9 +1253,9 @@ class HaastsEagle extends Boid {
     // A module's scripted eagle fades out as it flies off the map and is unseen while it's
     // away (EagleLife.fade).
     const fade = (this.lifeScript && this.lifeScript.fade != null) ? this.lifeScript.fade
-               : this._away ? this._away.fade : 1;
+               : this._away ? this._away.fade : this._carry ? this._carry.fade : 1;
     if (fade <= 0) return;
-    const isActiveHunt = this.hunting && this.target !== null;
+    const isActiveHunt = (this.hunting && this.target !== null) || (!!this._carry && this._carry.phase === 'stoop') || !!this._chase;
     const spriteState = isActiveHunt ? 'hunting' : (this.state === 'resting' ? 'resting' : 'flying');
     const sprite = EntitySprites.getEagleSprite(this.animTime, spriteState);
 
@@ -1075,17 +1280,42 @@ class HaastsEagle extends Boid {
       
       imageMode(CENTER);
       const _eW = this.wingspan * 2.8, _eH = this.wingspan * 2.1;
-      // Highlight outline: field-guide selection or the player's species toggle (ember default).
-      // Free Play flags its eagle (redWhenHunting): outlined red while it hunts.
-      const _olCol = (this.redWhenHunting && this.hunting) ? [235, 45, 35]
+      // Highlight outline, first that applies: a mark on this bird (EntitySprites.mark: the
+      // selected animal); the eagleTelegraph warning, amber and pulsing, as its hunger nears the
+      // hunt (so a player can see a hunt coming and act before it starts); Free Play's eagle
+      // (redWhenHunting), red while it hunts; the field-guide selection or the player's species
+      // toggle (ember default).
+      const _mk = EntitySprites.markOf(this);
+      const _warn = !_mk && this._telegraphing();
+      const _olCol = _mk ? _mk.col
+        : _warn ? HaastsEagle.WARN_COL
+        : (this.redWhenHunting && this.hunting) ? [235, 45, 35]
         : (typeof highlightOutlineColor !== 'undefined')
           ? highlightOutlineColor(this.speciesKey, (this.config && this.config.highlightColor) || [255, 145, 90]) : null;
-      if (_olCol) EntitySprites.drawSpriteOutline(sprite, _eW, _eH, _olCol);
+      const _olA = _mk ? _mk.alpha : _warn ? 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(this.animTime * 0.15)) : null;
+      if (_olCol) EntitySprites.drawSpriteOutline(sprite, _eW, _eH, _olCol, _warn ? 7 : 6, _olA);
       image(sprite, 0, 0, _eW, _eH);
 
       pop();
     }
-    if (this._away) return;   // (on its errand: no rings or bars over a bird half gone)
+    // The bird it carries off, fading with it (Moa.render draws it only from here). Drawn over
+    // the eagle, trailing toward its tail, so the player can see what it has taken: seen from
+    // above, a chick truly under its body would be hidden. (Placed by the eagle, not where the
+    // bird was last kept: the land holds a moa inside its edge, and the eagle flies on past it.)
+    const held = this._carry && this._carry.held ? this._carry.prey : null;
+    if (held && held.alive) {
+      const v = this.vel, m = Math.hypot(v.x, v.y) || 1, back = this.wingspan * 0.4;
+      push();
+      if (fade < 1) drawingContext.globalAlpha *= fade;   // restored by pop()
+      translate(this.pos.x - (v.x / m) * back, this.pos.y - (v.y / m) * back);
+      if (!held.vel) scale(1.8);   // (an egg, drawn large enough to read in the talons)
+      translate(-held.pos.x, -held.pos.y);
+      held._drawCarried = true;
+      held.render();
+      held._drawCarried = false;
+      pop();
+    }
+    if (this._away || this._carry || this._perch || this._chase) return;   // (on its errand: no rings or bars over a bird half gone)
 
     if (this.state === 'distracted') {
       fill(255, 200, 100);
@@ -1108,20 +1338,17 @@ class HaastsEagle extends Boid {
       text("→", this.pos.x, this.pos.y - this.wingspan - 2);
     }
     
-    // eagleTelegraph: as hunger nears the hunt threshold the bird gives it away (a pulsing amber
-    // ring), so a player can see a hunt coming and act before it starts.
+    // (eagleTelegraph's amber warning is the sprite's outline, drawn with it above.)
     const _T = (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS) ? LEVEL_MECHANICS.eagleTelegraph : null;
-    if (_T && !this.hunting && this.state !== 'resting' && this.state !== 'distracted' &&
-        this.hunger >= (this._huntThreshEff ?? this.huntThreshold) - (_T.warnBelow ?? 10)) {
-      const pulse = 0.5 + 0.5 * Math.sin(this.animTime * 0.15);
-      noFill();
-      stroke(255, 190, 70, 120 + 100 * pulse);
-      strokeWeight(1.2);
-      ellipse(this.pos.x, this.pos.y, this.wingspan * (2.2 + 0.4 * pulse), this.wingspan * (1.4 + 0.25 * pulse));
-      noStroke();
-    }
-
     if (CONFIG.showHungerBars || _T) this.renderHungerBar();
+  }
+
+  // eagleTelegraph: whether the bird is giving away a hunt to come (its hunger near the hunt
+  // threshold, not hunting yet): its outline shows amber (render).
+  _telegraphing() {
+    const _T = (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS) ? LEVEL_MECHANICS.eagleTelegraph : null;
+    return !!_T && !this._away && !this._carry && !this._perch && !this._chase && !this.hunting && this.state !== 'resting' && this.state !== 'distracted' &&
+      this.hunger >= (this._huntThreshEff ?? this.huntThreshold) - (_T.warnBelow ?? 10);
   }
 
   // How the bird is doing, in a few words (a chapter level's tap-to-inspect; Game._renderInspect).
@@ -1190,4 +1417,13 @@ class HaastsEagle extends Boid {
       );
     }
   }
+}
+// The bird a Pouākai is hunting right now is drawn with a pulsing red outline (Moa.render,
+// Kereru.render), so the player can see whose life is at stake. The eagle names its quarry each
+// step (Simulation.updateEagles sets _huntedBy); this checks the hunt is still on. Render only.
+function huntedOutline(e) {
+  const h = e && e._huntedBy;
+  if (!h || !h.alive || !h.hunting || h.target !== e) return null;
+  const t = (typeof millis === 'function') ? millis() : 0;
+  return { col: [235, 40, 30], alpha: 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t / 130)) };
 }

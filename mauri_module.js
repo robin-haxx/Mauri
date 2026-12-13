@@ -31,7 +31,7 @@
 //           the trail. The eagle attacks twice; the second time, the storm over the family
 //           breaks up and the Storm tool unlocks so the player can call a new one. Birds
 //           caught in the open run, and their safety bar drains.
-//   winter  The family stays by the tarn. Storms fade away, so the player calls new ones
+//   winter  The family stays by the lake. Storms fade away, so the player calls new ones
 //           from the toolbar, while the eagle keeps coming back.
 //   spring  The family walks back up to the nest; the Storm tool has no recharge, so the
 //           player can call a path of storms. Once they reach it, have their last words
@@ -1773,7 +1773,7 @@ class ModuleDirector {
       .map(p => ({ type: p.type, x: p.pos.x, y: p.pos.y, radius: p.radius, sprouted: !p.unsprouted }));
     g.startModuleHandoff({
       levelId: this.cfg.continueTo,
-      seed: t.seed,
+      seed: t.seed, noise: g.landNoise,   // (the land's noise seed too: Game._initTerrainAndSeason)
       elevFit: t._elevFit ? Object.assign({}, t._elevFit) : null,
       sites: JSON.parse(JSON.stringify(this.sites)),
       moa, placed,
@@ -1823,7 +1823,12 @@ class ModuleDirector {
     g.fadeScreen(1, 0);
     this._intro = { phase: seen ? 'fade' : 'talk' };
     if (seen) g.fadeScreen(0, this._sec(this.cfg.fadeSec));
-    else this._beat('intro');
+    else {
+      // (The birds' own voices wait on black, so Te Whē's click is heard alone; the line with
+      // `voices` brings them in, and the rest start as the screen fades in.)
+      if (audioManager && audioManager.holdVoices) audioManager.holdVoices();
+      this._beat('intro');
+    }
     return true;
   }
 
@@ -1832,6 +1837,7 @@ class ModuleDirector {
     if (o.phase === 'talk') {
       if (!this._tutorialIdle()) return;
       o.phase = 'fade';
+      if (audioManager && audioManager.releaseVoices) audioManager.releaseVoices();
       g.fadeScreen(0, this._sec(this.cfg.fadeSec));
     } else if (g.screenFadeDone()) {
       this._intro = null;
@@ -1898,12 +1904,13 @@ class ModuleDirector {
         const lead = this._leader();
         o.handoff = {
           levelId: this.cfg.nextModule || null,
-          seed: t.seed,
+          seed: t.seed, noise: g.landNoise,   // (the land's noise seed too: Game._initTerrainAndSeason)
           elevFit: t._elevFit ? Object.assign({}, t._elevFit) : null,
           entryX: lead ? Math.max(0, Math.min(t.mapWidth, lead.pos.x)) : null,
           family: this._living().map(m => ({ role: m.lifeScript.role, female: m.isFemale })),
           mauri: g.mauri ? g.mauri.mauri : null
         };
+        YEAR_VIEW.leavePlants(g);   // (they stay standing as the view leaves them)
         g.simulation.unloadAreaEntities();
         const [col, row] = this.cfg.nextArea;
         t.panToArea(col, row);

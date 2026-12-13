@@ -55,6 +55,7 @@ const _moaSafetyBarCol = [150, 210, 250]; // scratch: a module family moa's safe
 
 class Moa extends Boid {
   static STORM_OUTLINE = [236, 240, 248];   // a plain (unhighlighted) bird's outline under a storm
+  get outlinable() { return true; }   // (its sprite takes an outline mark: EntitySprites.mark)
 
   static DEFAULTS = {
     size: { min: 8, max: 11 },
@@ -130,6 +131,7 @@ class Moa extends Boid {
     this.currentState = MOA_STATE.IDLE;
     this.panicLevel = 0;
     this.inShelter = false;
+    this._favFed = 0;        // food from her kind's favoured plant since her last clutch (mechanics.wellFed)
     
     // Hunger
     this.hunger = random(15, 35);
@@ -312,6 +314,7 @@ class Moa extends Boid {
   // ============================================
 
   isReadyToMate() {
+    if (this._noBreed) return false;   // (a story's bird, until its story says: ChapterRunner._markStoryBirds)
     const ready = this.canMate && this.mateCooldown <= 0 && this.canMateByAge() && 
       !this.isPregnant && !this.matingPartner && 
       this.hunger < this.matingHungerThreshold && 
@@ -326,6 +329,8 @@ class Moa extends Boid {
   _calendarAllows() {
     const cal = this._calendar();
     if (!cal) return true;
+    // (Where hens settle a nest before they breed: mauri_quadrants.js.)
+    if (this.isFemale && LEVEL_MECHANICS.livingQuadrants && !(this._homeNest && this._homeNest.alive)) return false;
     const sm = this._sim && this._sim.seasonManager;
     if (!sm || sm.currentKey !== cal.lay) return false;
     const prog = sm.progress ?? 0;
@@ -334,7 +339,7 @@ class Moa extends Boid {
   }
 
   canBeMate() {
-    return this.alive && this.canMate && this.mateCooldown <= 0 && this.canMateByAge() &&
+    return this.alive && !this._noBreed && this.canMate && this.mateCooldown <= 0 && this.canMateByAge() &&
       !this.isPregnant && !this.matingPartner &&
       this.hunger < this.matingHungerThreshold * 1.5 && this._calendarAllows();
   }
@@ -367,6 +372,24 @@ class Moa extends Boid {
     // is attached it does everything, and none of the behaviour below runs.
     if (this.lifeScript) { this.lifeScript.behave(simulation, mauri, seasonManager, dt); return; }
     this._sim = simulation;   // (for the calendar's year and season; see _calendar)
+    // Carried off by a Pouākai for a story (HaastsEagle.carryOff): it does nothing, and is
+    // kept at the eagle's talons until the eagle takes it off the land.
+    if (this._carriedBy) {
+      this.vel.mult(0);
+      this.pos.set(this._carriedBy.pos.x, this._carriedBy.pos.y + 5);
+      return;
+    }
+    // Held to a spot by a story (a chapter's scene: the pair standing at their nest as the
+    // Pouākai come, then scattering a few steps): it walks there and stands, and does nothing
+    // else of its own (no feeding, no fleeing) until the story lets it go (_stayAt = null).
+    if (this._stayAt) {
+      const s = this._stayAt, dx = s.x - this.pos.x, dy = s.y - this.pos.y;
+      this.animTime += dt;
+      this.maxSpeed = this.baseSpeed * (s.speed || 1);
+      if (dx * dx + dy * dy > 9) this.applyForce(this.seekPoint(s.x, s.y, 1, 20));
+      else this.vel.mult(0.6);
+      return;
+    }
     if (this._leaving) { this._leaveStep(dt); return; }   // (dispersal: on its way off the land)
 
     this.updateAge(dt);
@@ -514,7 +537,8 @@ class Moa extends Boid {
     }
     
     const terrainMult = this.getTerrainSpeedMultiplier();
-    this.maxSpeed *= terrainMult;
+    // (A moa an eagle has been after a couple of seconds tires: chaseTireMult, mauri_eagle.js.)
+    this.maxSpeed *= terrainMult * (typeof chaseTireMult === 'function' ? chaseTireMult(this) : 1);
     if (terrainMult < 0.7) this.vel.mult(0.95);
   }
 
@@ -699,6 +723,11 @@ class Moa extends Boid {
     let mult = 1;
     if (this._nearPlacedPlant) mult = 1.5;
     if (this._nearFavouredPlant) mult = 2;
+    // mateCallRadius (a level's rule, for levels whose moa keep a breeding year): a moa ready to
+    // breed calls, and is heard this far off, so a pair can find each other in the few weeks
+    // they have. (IMAGINED in part: the long looped windpipes of some moa suggest a far call.)
+    const call = (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.mateCallRadius) || 0;
+    if (call && this.isReadyToMate()) return Math.max(this.matingSearchRadius * mult, call);
     return this.matingSearchRadius * mult;
   }
 
@@ -879,7 +908,7 @@ class Moa extends Boid {
     // and eggs cluster. Gentle, so feeding/fleeing still win.
     if (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.nestingSites && simulation.getNearestNestingSite) {
       const ns = LEVEL_MECHANICS.nestingSites;
-      const site = simulation.getNearestNestingSite(this.pos.x, this.pos.y, ns.drawRadius ?? 520, this.speciesKey);
+      const site = simulation.getNearestNestingSite(this.pos.x, this.pos.y, ns.drawRadius ?? 520, this.speciesKey, this);
       if (site && !site.isInRange(this.pos)) {
         this.applyForce(this.seekPoint(site.pos.x, site.pos.y, 0.7));
       } else if (site && ns.layBoost) {
@@ -906,17 +935,20 @@ class Moa extends Boid {
       e => e.alive && !e.hatched && e.offspringType !== 'eagle');
 
     // Lay at the nearest established nesting site if one is close, so eggs cluster. Else in place.
-    let ex = this.pos.x, ey = this.pos.y, nestBonus = 1;
+    let ex = this.pos.x, ey = this.pos.y, nestBonus = 1, founded = null, theirs = false;
     if (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.nestingSites && simulation.getNearestNestingSite) {
       const snap = LEVEL_MECHANICS.nestingSites.laySnapRadius ?? 160;
-      const site = simulation.getNearestNestingSite(this.pos.x, this.pos.y, snap, this.speciesKey);
+      const site = simulation.getNearestNestingSite(this.pos.x, this.pos.y, snap, this.speciesKey, this);
       if (site) {
         ex = site.pos.x + random(-site.radius * 0.5, site.radius * 0.5);
         ey = site.pos.y + random(-site.radius * 0.4, site.radius * 0.4);
         nestBonus = LEVEL_MECHANICS.nestingSites.eggSpeedBonus ?? 1;   // a nest's clutch hatches sooner
+        if (!site.reservedFor) founded = LEVEL_MECHANICS.nestingSites.founded || null;
+        theirs = !!site.playerMade;
       }
     }
     const egg = simulation.addEgg(ex, ey);
+    egg.atFounded = theirs;                  // (laid at a nest the player founded: a goal can ask for it)
     egg.speedBonus = Math.max(this.eggSpeedBonus, nestBonus);
     if (this.speciesKey) egg.parentSpecies = this.speciesKey;
     egg.mother = this;                       // (the chick's family: Simulation's hatch reads these)
@@ -924,6 +956,28 @@ class Moa extends Boid {
     // On the calendar, her next clutch is a year or more away.
     const _cal = this._calendar();
     if (_cal) { const ev = _cal.every || [1, 1]; this._nextClutchYear = this._yearNow() + ev[0] + Math.floor(random(ev[1] - ev[0] + 1)); }
+    // mechanics.wellFed { fed, secondEgg, restYears } (a level's rule): a hen who has had `fed`
+    // hunger's worth of her kind's favoured plant (lancewood, speargrass: its plants or a stand of
+    // them) since her last clutch lays as well as at a nest the player founded, wherever she lays.
+    const WF = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.wellFed;
+    if (_cal && WF && this._favFed >= WF.fed) {
+      founded = founded ? { secondEgg: Math.max(founded.secondEgg || 0, WF.secondEgg || 0), restYears: Math.min(founded.restYears ?? 9, WF.restYears ?? 9) } : WF;
+      this._wellFedClutches = (this._wellFedClutches || 0) + 1;
+    }
+    this._favFed = 0;
+    // nestingSites.founded { secondEgg, restYears } (a level's rule): what a nest the player
+    // founded is worth to a hen who keeps the calendar. She may lay a second egg there, and she
+    // rests no longer than restYears before her next clutch.
+    if (_cal && founded) {
+      if (founded.restYears != null) this._nextClutchYear = Math.min(this._nextClutchYear, this._yearNow() + founded.restYears);
+      if (founded.secondEgg && random() < founded.secondEgg && simulation.getSpeciesCount(this.speciesKey) + 1 < _cap) {
+        const two = simulation.addEgg(ex + random(-8, 8), ey + random(-5, 5));
+        two.speedBonus = egg.speedBonus;
+        two.atFounded = theirs;
+        two.parentSpecies = egg.parentSpecies;
+        two.mother = this; two.father = egg.father;
+      }
+    }
 
     if (simulation.game?.tutorial) {
       if (aliveMoaEggs.length === 0) simulation.game.tutorial.fireEvent(TUTORIAL_EVENTS.FIRST_EGG, { egg });
@@ -948,14 +1002,37 @@ class Moa extends Boid {
   // MOVEMENT
   // ============================================
 
+  // Run from (tx, ty). By the edge of the land, running straight away would pin the bird
+  // against the edge with the eagle closing: the part of its run that goes into the edge is
+  // turned along it, the way that is still away from the eagle (toward the land's middle when
+  // the eagle is square on, or when that way is a corner), so it slides out along the edge.
   fleeFrom(tx, ty) {
     const f = this._returnForce;
-    const dx = this.pos.x - tx, dy = this.pos.y - ty;
+    let dx = this.pos.x - tx, dy = this.pos.y - ty;
     const dSq = dx * dx + dy * dy;
-    
+
     if (dSq < this.fleeRadiusSq && dSq > 0.0001) {
-      const urgency = 1 - Math.sqrt(dSq) / this.fleeRadius;
-      f.set(dx, dy);
+      const d = Math.sqrt(dSq), urgency = 1 - d / this.fleeRadius;
+      dx /= d; dy /= d;
+      const px = this.pos.x, py = this.pos.y, W = this.terrain.mapWidth, H = this.terrain.mapHeight;
+      // How hard each edge blocks the run, only if the run goes into it: 0 from 60 out, 1 by 25
+      // (where Boid.edges pushes it back in hard, and a run still into the edge stalls).
+      const block = (gap) => Math.max(0, Math.min(1, (60 - gap) / 35));
+      const bx = (dx < 0) ? block(px) : (dx > 0) ? block(W - px) : 0;
+      const by = (dy < 0) ? block(py) : (dy > 0) ? block(H - py) : 0;
+      // Which way along an edge (+ or -): away from the eagle; with the eagle square on, the way
+      // it is already going (so it doesn't dither), else toward the middle; and out of a corner,
+      // toward the middle.
+      const along = (v, p, size, blocked, moving) => {
+        if (blocked) return p < size / 2 ? 1 : -1;
+        if (Math.abs(v) > 0.2) return Math.sign(v);
+        if (Math.abs(moving) > 0.02) return Math.sign(moving);
+        return p < size / 2 ? 1 : -1;
+      };
+      const ox = dx * (1 - bx) + (by > 0 ? along(dx, px, W, bx > 0, this.vel.x) * Math.abs(dy) * by : 0);
+      const oy = dy * (1 - by) + (bx > 0 ? along(dy, py, H, by > 0, this.vel.y) * Math.abs(dx) * bx : 0);
+      f.set(ox, oy);
+      if (f.magSq() < 1e-6) f.set(px < W / 2 ? 1 : -1, py < H / 2 ? 1 : -1);
       f.setMag(this.maxSpeed * (1 + urgency));
       f.sub(this.vel);
       f.limit(this.maxForce * 2);
@@ -1038,12 +1115,27 @@ class Moa extends Boid {
     this.isFeeding = false;
     this.feedingAt = null;
     let hungerMod = 1, feedTotal = 0;
+    // mechanics.groveCover { spot } (a level's rule): a grown stand (lancewood after its first
+    // year) is cover as well: a Pouākai sees a moa in it only within `spot` of its hunting reach.
+    const grove = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.groveCover;
+    // mechanics.forestCover { spot, biomes } (a level's rule): under the forest's canopy a moa is
+    // hidden the same way, so a stand of forest is a safe way through.
+    const canopy = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.forestCover;
+    if (canopy && this.terrain && this.terrain.getBiomeAt) {
+      const b = this.terrain.getBiomeAt(this.pos.x, this.pos.y);
+      if (b && (canopy.biomes || ['forestRefuge']).includes(b.key)) { this.inShelter = true; this.shelterSpotFrac = canopy.spot ?? 0.5; }
+    }
     
     for (let i = 0; i < placeables.length; i++) {
       const p = placeables[i];
       if (!p.alive || !p.isInRange(this.pos)) continue;
       
       const d = p.def;
+      if (grove && p.matured) {
+        const spot = grove.spot ?? 0.5;
+        this.shelterSpotFrac = this.inShelter ? Math.min(this.shelterSpotFrac, spot) : spot;
+        this.inShelter = true;
+      }
       if (d.blocksEagleVision) {
         // The best cover wins: a full-hiding shelter (no eagleSpotFrac) beats a partial one.
         const spot = d.eagleSpotFrac || 0;
@@ -1054,9 +1146,12 @@ class Moa extends Boid {
       if (d.eggSpeedBonus) this.eggSpeedBonus = Math.max(this.eggSpeedBonus, d.eggSpeedBonus * p.seasonalMultiplier);
       if (d.hungerSlowdown) hungerMod = Math.min(hungerMod, d.hungerSlowdown);
       if (d.feedingRate) {
-        const fed = p.feedMoa(this, dt);
+        let fed = p.feedMoa(this, dt);
         if (fed > 0) {          // a species-exclusive feeder returns 0 to the wrong moa
+          const berries = p.type === 'patotara' && !p.unsprouted && this._berryMeal(null);   // (as _berryMeal)
+          if (berries) fed *= berries;
           feedTotal += fed;
+          if (d.favouredSpecies === this.speciesKey || berries) this._favFed += Math.min(fed, this.hunger);
           // A moa bound for a place (_boundFor: a story's walk, see _keepWalking) that is not
           // hungry takes a mouthful in passing but does not stop. Otherwise a moa standing in a
           // feeder's reach counts as feeding whatever its hunger, so a family at a waterhole
@@ -1185,22 +1280,29 @@ class Moa extends Boid {
 
         // Diet breadth. A favoured planted resource yields little to species it isn't favoured
         // by (a targeted founder subsidy); non-focal competitors instead win more from wild flora.
-        if (this.targetPlant.favouredSpecies) {
+        // (Pātōtara berries the player grew, where mechanics.berryPatch.feedsMoa: a rich meal for any
+        // moa, and one that counts as her own kind's favoured food toward mechanics.wellFed.)
+        const berries = this._berryMeal(this.targetPlant);
+        if (berries) {
+          gain *= berries;
+          this._favFed += gain;
+        } else if (this.targetPlant.favouredSpecies) {
           if (this.targetPlant.favouredSpecies !== this.speciesKey) {
             gain *= (typeof LEVEL_MECHANICS !== 'undefined' ? (LEVEL_MECHANICS.unfavouredBrowsePenalty ?? 0.25) : 0.25);
-          }
-          // else: browsing its own favoured plant; full gain.
+          } else this._favFed += gain;   // browsing its own favoured plant; full gain.
         } else if (!this.isFocal && typeof LEVEL_MECHANICS !== 'undefined') {
           gain *= (LEVEL_MECHANICS.nonFocalGeneralistBonus ?? 1); // wild plant + generalist
         } else if (this.isFocal && typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.focalWildFoodMult != null &&
-                   !this.targetPlant.isSpawned && !Plant.sproutsByHand(this.targetPlant.type)) {
+                   !this.targetPlant.isSpawned && !(Plant.sproutsByHand(this.targetPlant.type) && this.targetPlant.sprouted)) {
           // focalWildFoodMult (a level's rule, after the Stories' free play): wild browse only
           // partly feeds the focal families. What the player grows for them (a patch's plants),
-          // and pātōtara the player has sprouted, feed in full, so tended food is what carries
-          // a family through a winter.
+          // and pātōtara or wharariki the player has sprouted, feed in full, so tended food is
+          // what carries a family through a winter.
           gain *= LEVEL_MECHANICS.focalWildFoodMult;
         }
 
+        // Out of view on a living land, a meal goes further (livingQuadrants.awayFood).
+        if (typeof QUADRANTS !== 'undefined' && QUADRANTS._in) gain *= QUADRANTS.awayFood();
         this.hunger = Math.max(0, this.hunger - gain);
         mauri.earnFromEating(mauri.onMoaEat, this.pos.x, this.pos.y);
         this.targetPlant = null;
@@ -1239,8 +1341,9 @@ class Moa extends Boid {
       if (!p.alive || p.growth < 0.5) continue;
       // Nothing to eat on it: an unsprouted pātōtara (a bare bush waiting for the player's hand;
       // consume() gives nothing), or a plant eaten down to nothing. Without this a wild moa
-      // stands at a bare bush beside its nest and starves.
-      if (p.unsprouted || !(p.nutrition > 0)) continue;
+      // stands at a bare bush beside its nest and starves. (Wharariki waiting to flower is in
+      // leaf, and feeds: Plant.isBare.)
+      if (p.isBare() || !(p.nutrition > 0)) continue;
       if (this._unreachable && this._unreachable.get(p) > frameCount) continue;   // (given up on, for now: see forage)
       // Free Play: a winter-inedible plant still stands (frosted) but has no food value;
       // skip it as forage, so the flock must seek the evergreen refuge.
@@ -1267,11 +1370,20 @@ class Moa extends Boid {
       if (p.favouredSpecies) {
         if (p.favouredSpecies === this.speciesKey) score *= 0.6;  // prefer own resource
         else score *= 4.0;                                        // largely ignore others'
-      }
+      } else if (this._berryMeal(p)) score *= 0.6;                 // grown berries, as good as her own
       
       if (score < bestScore) { bestScore = score; best = p; }
     }
     return best;
+  }
+
+  // Pātōtara berries the player grew (a patch's plant, sprouted), where mechanics.berryPatch.feedsMoa
+  // is set: how much more the meal is worth, for a moa of any kind. Else 0. (p null: whether the rule is on.)
+  _berryMeal(p) {
+    const BP = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.berryPatch;
+    if (!BP || !BP.feedsMoa) return 0;
+    if (p && !(p.isSpawned && p.type === 'patotara' && !p.unsprouted)) return 0;
+    return BP.feedsMoa;
   }
 
   // ============================================
@@ -1498,7 +1610,13 @@ class Moa extends Boid {
     // seconds of walking and no nearer, and it gives the walk up. Time spent feeding or hiding
     // on the way is not counted. The place is still its home, and draws it.)
     if (b.best == null || dSq < b.best - 400) { b.best = dSq; b.stuck = 0; }
-    else if (this.currentState === MOA_STATE.MIGRATING && ++b.stuck > 720) { this._boundFor = null; this.isMigrating = false; this.migrationTarget = null; return; }
+    else if (this.currentState === MOA_STATE.MIGRATING && ++b.stuck > 720) {
+      // (b.tries: a walk begun again from where a chase or a meal has taken the bird, this many
+      // times, since the way back to where it left off reads as no progress: mauri_crossing.js.)
+      if (b.tries > 0) { b.tries--; b.best = dSq; b.stuck = 0; return; }
+      this._boundFor = null; this.isMigrating = false; this.migrationTarget = null;
+      return;
+    }
     if (!this.isMigrating || !this.migrationTarget) {
       if (!this._boundVec) this._boundVec = createVector(b.x, b.y); else this._boundVec.set(b.x, b.y);
       this.migrationTarget = this._boundVec;
@@ -1510,15 +1628,16 @@ class Moa extends Boid {
   // Dispersal (mechanics.dispersal; Game._seasonalArrivals picks the bird): a grown young bird
   // walks to the edge of the land and is gone, to found a family elsewhere. It can still be
   // caught on the way. After forty seconds without reaching the edge it is taken as gone.
-  beginLeaving(x, y) {
-    this._leaving = { x, y, t: 0 };
+  beginLeaving(x, y, { speed = 1.15 } = {}) {
+    this._stayAt = null;
+    this._leaving = { x, y, t: 0, speed };
     this.targetPlant = null; this.targetMate = null; this.matingPartner = null; this.isMigrating = false;
   }
   _leaveStep(dt) {
     const L = this._leaving;
     L.t += dt;
     this.currentState = MOA_STATE.MIGRATING;
-    this.maxSpeed = this.baseSpeed * 1.15;
+    this.maxSpeed = this.baseSpeed * (L.speed || 1.15);
     this._leaveTarget = this._leaveTarget || createVector(L.x, L.y);
     this.applyForce(this.seek(this._leaveTarget, 0.9, 10));
     const avoid = this.avoidUnwalkable();
@@ -1526,6 +1645,7 @@ class Moa extends Boid {
     this.applyForce(avoid);
     const dx = L.x - this.pos.x, dy = L.y - this.pos.y;
     if (dx * dx + dy * dy < 16 * 16 || L.t > 2400) {
+      if (L.onEdge) { L.onEdge(this); return; }   // (it goes on somewhere: mauri_quadrants.js)
       this.alive = false;
       this.causeOfDeath = 'dispersed';
     }
@@ -1545,7 +1665,9 @@ class Moa extends Boid {
     const name = title(this);
     const fed = this.hunger > this.criticalHunger ? 'starving'
       : (this.hunger > this.hungerThreshold + 20 ? 'hungry' : (this.hunger > this.hungerThreshold ? 'peckish' : 'well fed'));
-    const doing = this._leaving ? 'leaving for the pass'
+    const doing = this._follow ? 'waiting at the edge, to go on with you'
+      : this._boundFor && this._boundFor.why ? (this._boundFor.why === 'glade' ? 'walking to the glade' : 'walking home')
+      : this._leaving ? 'leaving for the pass'
       : ({ fleeing: 'fleeing', mating: 'courting', seeking_mate: 'courting', foraging: 'looking for food',
            feeding: 'feeding', migrating: 'on the move', idle: 'resting' }[this.currentState] || '');
     const state = [fed, doing, this.inShelter ? 'under cover' : '', this.isPregnant ? 'about to lay' : ''].filter(Boolean).join(' · ');
@@ -1561,6 +1683,7 @@ class Moa extends Boid {
 
   render() {
     if (!this.alive) return;
+    if (this._carriedBy && !this._drawCarried) return;   // (a carried bird is drawn by its eagle)
 
     const variant = this.speciesConfig.spriteSet;
     const isMating = this.currentState === MOA_STATE.MATING;
@@ -1595,9 +1718,13 @@ class Moa extends Boid {
     const _drawSize = this.size * 2.5 * (this.speciesConfig.spriteScale || 1);
     // Highlight outline (field-guide selection or the player's species toggle), drawn in
     // this rotated/mirrored frame so it lines up.
-    const _olCol = (typeof highlightOutlineColor !== 'undefined')
+    // A mark on this one bird (EntitySprites.mark: the storm's cover preview, the selected
+    // animal) outlines it in its own colour, over any species highlight.
+    // (The Pouākai's quarry first: a pulsing red outline, huntedOutline in mauri_eagle.js.)
+    const _mk = (typeof huntedOutline === 'function' && huntedOutline(this)) || EntitySprites.markOf(this);
+    const _olCol = _mk ? _mk.col : (typeof highlightOutlineColor !== 'undefined')
       ? highlightOutlineColor(this.speciesKey, this.speciesConfig.highlightColor) : null;
-    if (_olCol) EntitySprites.drawSpriteOutline(sprite, _drawSize, _drawSize, _olCol, this.speciesConfig.outlineThickness || 6);
+    if (_olCol) EntitySprites.drawSpriteOutline(sprite, _drawSize, _drawSize, _olCol, this.speciesConfig.outlineThickness || 6, _mk ? _mk.alpha : null);
     // On the GL layer a live tint() is free (the batch multiplies the per-quad colour), so
     // use it; on 2D fall back to the cached pre-tinted frame.
     if (_tint && typeof GLBatch !== 'undefined' && GLBatch.enabled && GLBatch._open) {
@@ -1618,7 +1745,8 @@ class Moa extends Boid {
   // other gets a thinner, steady pale line.
   renderOverStorm(storm) {
     if (!this.alive) return;
-    const hl = (typeof highlightOutlineColor !== 'undefined')
+    const mk = EntitySprites.markOf(this);
+    const hl = mk ? mk.col : (typeof highlightOutlineColor !== 'undefined')
       ? highlightOutlineColor(this.speciesKey, this.speciesConfig.highlightColor) : null;
     const variant = this.speciesConfig.spriteSet;
     const sprite = EntitySprites.getMoaSprite(this.animTime, this.vel.magSq() > 0.01, this.isJuvenile(), variant,
@@ -1640,7 +1768,7 @@ class Moa extends Boid {
     scale(flip * EntitySprites.getMoaFaceSign(variant), 1 + (1 - Math.abs(flip)) * 0.18);
     imageMode(CENTER);
     const size = this.size * 2.5 * (this.speciesConfig.spriteScale || 1);
-    if (hl) EntitySprites.drawSpriteOutlineOnly(sprite, size, size, hl, this.speciesConfig.outlineThickness || 6);
+    if (hl) EntitySprites.drawSpriteOutlineOnly(sprite, size, size, hl, this.speciesConfig.outlineThickness || 6, mk ? mk.alpha : null);
     else EntitySprites.drawSpriteOutlineOnly(sprite, size, size, Moa.STORM_OUTLINE, 4, 0.75);
     if (clip) dc.restore();
     pop();
@@ -1651,6 +1779,7 @@ class Moa extends Boid {
   renderLowPopRing() {}
 
   renderIndicators() {
+    if (this._carriedBy) return;
     const px = this.pos.x, py = this.pos.y, s = this.size;
     const yOff = -s * 0.8 - 4;
 

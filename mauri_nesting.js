@@ -49,6 +49,17 @@ class NestingSite {
     ellipse(0, 0, r * 1.15, r * 0.7);
     noStroke();
 
+    // Taken by the kea (Simulation.keaTakeNest): a ring in the kea's olive round it while they hold it.
+    const sim = this.keaHeld && typeof game !== 'undefined' && game && game.simulation;
+    if (sim && sim.keaHolds && sim.keaHolds(this)) {
+      stroke(150, 170, 70, 200); strokeWeight(2.5);
+      drawingContext.setLineDash([6, 5]);
+      noFill();
+      ellipse(0, 0, r * 1.7, r * 1.05);
+      drawingContext.setLineDash([]);
+      noStroke();
+    }
+
     // A small clutch of pale eggs when the site holds one (unless the eggs draw themselves:
     // a module level's nests, whose eggs are real Egg entities, set hideClutch).
     const eggs = this.hideClutch ? 0 : Math.min(4, this.eggCount);

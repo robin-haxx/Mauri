@@ -33,7 +33,7 @@ const JOURNEY_MEETING = (() => {
   const FOCUS = 'upland_moa';
   const WEST = ['koukou', 'baby'], NORTH = ['pukepuke', 'mama', 'papa'], ALL = [...WEST, ...NORTH, 'chick'];
   const TAUGHT = ['summer', 'autumn', 'winter'];
-  const nests = (x) => (x.runner.sim.nestingSites || []).filter(s => s.alive !== false && s.playerMade).length;
+  const nests = (x) => (x.runner.sim.nestingSites || []).filter(s => s.alive !== false && s.playerMade && !s.grove).length;
   const want = (x) => x.runner.vars.wantNests || 1;
   const clan = (x) => x.runner.sim.getSpeciesCount(FOCUS);
   const chick = (x) => { const c = x.runner.castEnts.chick; return !!(c && c.alive); };
@@ -94,7 +94,7 @@ const JOURNEY_MEETING = (() => {
 
     cast: {
       koukou:   { title: "Koukou",   species: FOCUS, manual: true, pitch: 0.9 },
-      baby:     { title: "the baby", species: FOCUS, manual: true },
+      baby:     { title: "Pipi", species: FOCUS, manual: true },
       pukepuke: { title: "Pukepuke", species: FOCUS, manual: true },
       mama:     { title: "Mama",     species: FOCUS, manual: true, pitch: 0.85 },
       papa:     { title: "Papa",     species: FOCUS, manual: true },
@@ -116,7 +116,7 @@ const JOURNEY_MEETING = (() => {
         nesting: { species: FOCUS, plant: 'speargrass' },
         goals: [
           { id: 'nests', name: "{$nestLine}", done: (x) => nests(x) >= want(x), reward: 25 },
-          { id: 'chick', name: "Koukou and Pukepuke's chick hatches", done: chick, reward: 30 }
+          { id: 'chick', name: "Hatch a chick for Koukou and Pukepuke", done: chick, reward: 30 }
         ],
         // The one guaranteed beat: the new chick's egg.
         beats: [{ id: 'new_egg', when: { seasonProgress: ['>=', D.chickBy] },
@@ -127,7 +127,7 @@ const JOURNEY_MEETING = (() => {
       { id: 'autumn', title: "Autumn",
         tools: ['speargrass', 'lancewood', 'Storm'],
         start: [{ fade: { type: 'Storm', sec: 60, refreshOnMove: true } }, K.eagleComes('koukou', 41)],
-        goals: [{ id: 'autumn_safe', name: "The whole clan through the autumn", keep: (x) => clan(x) >= (x.runner.vars.clanAutumn || 0), reward: 20 }],
+        goals: [{ id: 'autumn_safe', name: "Keep the whole clan alive through autumn", keep: (x) => clan(x) >= (x.runner.vars.clanAutumn || 0), reward: 20 }],
         reactions: [{ id: 'autumn_count', on: 'chapter_start', if: K.opens('autumn'), do: [(x) => { x.runner.vars.clanAutumn = clan(x); }] }]
       },
       { id: 'winter', title: "Winter",
@@ -136,19 +136,20 @@ const JOURNEY_MEETING = (() => {
           { spawn: { type: 'little_bush_moa', at: 'meet', count: 3, radius: 45, sexes: 'pair', hunger: 40 } },
           (x) => { x.runner.vars.clanWinter = clan(x); }
         ],
-        goals: [{ id: 'winter_all', name: "Every upland moa through the winter", keep: (x) => clan(x) >= (x.runner.vars.clanWinter || 0), reward: 25 }]
+        goals: [{ id: 'winter_all', name: "Keep every upland moa alive through winter", keep: (x) => clan(x) >= (x.runner.vars.clanWinter || 0), reward: 25 }]
       },
       { id: 'spring', title: "Spring", transfer: true,
         tools: ['speargrass', 'lancewood', 'Storm'],
         start: [K.eagleComes('chick', 42)],
         reactions: [{ id: 'spring_press', when: { after: 24 }, do: [K.eagleComes('koukou', 47)] }],
-        goals: [{ id: 'own', name: "Meet a problem with no help", done: { gained: ['unaided', '>=', 1] }, stretch: true, reward: 30 }],
+        goals: [{ id: 'own', name: "Solve a problem before any hint", done: { gained: ['unaided', '>=', 1] }, stretch: true, reward: 30 }],
         next: 'finale'
       },
       { id: 'finale', title: "A year where the paths met", tools: [],
         start: [
           { moment: { on: 'chick', text: "One family again", sec: 3 } },
-          { say: [['guide', "A year where the two paths met. {$meetWords}", { lit: ALL }]] }
+          { say: [['guide', "A year where the two paths met. {$meetWords}", { lit: ALL }],
+                  ['koukou', "There is so much I have to tell you.", { lit: ['koukou', 'pukepuke'] }]] }   // (FULLGAMESCRIPT 7)
         ],
         until: { after: 4 }, next: 'win' }
     ],
@@ -158,7 +159,9 @@ const JOURNEY_MEETING = (() => {
         do: [
           { flag: 'staged' },
           { spawn: { type: 'little_bush_moa', at: 'meet', count: D.herd, radius: 40, sexes: 'pair', hunger: 34 } },
-          K.party([{ name: 'koukou', female: true }, { name: 'baby' }], ['southEdge', 'meet'], { walkTo: 'meet' }),
+          // (Pipi was carried off at the end of 2f and is not with Koukou: finding her here is stage K,
+          // CAMPAIGN_PLAN.md section 14. Koukou's parents joining her here is stage K too.)
+          K.party([{ name: 'koukou', female: true }], ['southEdge', 'meet'], { walkTo: 'meet' }),
           K.party([{ name: 'pukepuke', female: false }, { name: 'mama', female: true }, { name: 'papa', female: false }], ['eastEdge', 'meet'], { walkTo: 'meet' }),
           // Pukepuke's younger siblings, as the record has them.
           (x) => { const n = (x.runner.record && x.runner.record.siblings) || 0;
@@ -169,7 +172,7 @@ const JOURNEY_MEETING = (() => {
           (x) => {
             const f = x.runner.flags, v = x.runner.vars;
             v.wantNests = f.elders_both ? 2 : 1;
-            v.nestLine = v.wantNests === 2 ? "Two nests: one for Koukou and Pukepuke, one for Mama and Papa" : "A nest for Koukou and Pukepuke";
+            v.nestLine = v.wantNests === 2 ? "Make two nests: one for Koukou and Pukepuke, one for Mama and Papa" : "Make a nest for Koukou and Pukepuke";
             v.eldersWords = f.elders_both ? "Mama and Papa are with him, and will want a nest of their own."
               : (f.elders_one ? `Only ${v.elders} is with him now. One nest, and a place beside it for the winter.`
                               : "He has come alone. Mama and Papa did not live to see this place.");
@@ -177,7 +180,11 @@ const JOURNEY_MEETING = (() => {
               : (f.elders_one ? `One nest stands here, and ${v.elders} winters beside it.` : "One nest stands here. The young have made it on their own.");
           },
           { say: [
-            ['guide', "Koukou and her grown chick have walked up from the south. Pukepuke has come in from the east. {$eldersWords}", { lit: ALL }],
+            ['guide', "Koukou has walked up from the south. Pukepuke has come in from the east. {$eldersWords}", { lit: ALL }],
+            // (FULLGAMESCRIPT 7. Pukepuke's "the kea won't be a bother any more" waits until the kea stop
+            // raiding here: on this tile as built they still come for the eggs. CAMPAIGN_PLAN.md §14.)
+            ['koukou', "I waited so long, making the deep forest bountiful, so upland moa could live there.", { lit: ['koukou'] }],
+            ['pukepuke', "And I helped grow new feeding grounds for the kea, up in the high forest.", { lit: ['pukepuke'] }],
             ['guide', "Bush moa feed on this ground, kea are watching, and the Pouākai is never far. You know what each of them wants.", { lit: ['little_bush_moa', 'kea', 'haasts_eagle'] }]
           ] }
         ] },
@@ -201,7 +208,7 @@ const JOURNEY_MEETING = (() => {
       ...K.arrivals(),
       { id: 'raid_failed', on: 'nest_raid', if: { success: false }, once: false, cooldown: 20, notify: "The moa drove a kea off a nest." },
       { id: 'raid_won', on: 'nest_raid', if: { success: true }, once: false, cooldown: 15, notify: ["A kea took an egg.", 'error'] },
-      ...K.leadLost({ koukou: "Koukou", baby: "the baby", pukepuke: "Pukepuke", chick: "the new chick" }),
+      ...K.leadLost({ koukou: "Koukou", baby: "Pipi", pukepuke: "Pukepuke", chick: "the new chick" }),
       ...K.elderLost({ mama: "Mama", papa: "Papa" })
     ], ['gave_up', 'gave_up_again', 'arrived', 'raid_failed', 'raid_won'], TAUGHT),
 

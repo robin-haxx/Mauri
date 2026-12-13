@@ -30,7 +30,10 @@
 
     <!-- Terrain and seasons -->
     <script src="mauri_projection.js"></script>  <!-- plan-oblique 3D projection (before terrain: the relief bake reads it) -->
+    <script src="mauri_engine_land.js"></script>  <!-- the Engine editor's land generator (generated; before terrain, which reads it for editor levels) -->
     <script src="mauri_terrain.js"></script>
+    <script src="mauri_secondscreen.js"></script>  <!-- tells second_screen.html (Q) what is happening everywhere -->
+    <script src="mauri_landview.js"></script>  <!-- what is seen beyond the window, the view's move from year to year, the 3D view's angle -->
     <script src="mauri_climate_drift.js"></script>  <!-- Free Play deepening-glacial curve (pure; before seasons/sketch read it) -->
     <script src="mauri_seasons.js"></script>
 
@@ -40,15 +43,19 @@
     <!-- Entities -->
     <script src="mauri_moa.js"></script>
     <script src="mauri_eagle.js"></script>
+    <script src="mauri_eyrie.js"></script>  <!-- Endless Simulation's Emergent rules: Pouākai that live by their prey, with eyries -->
     <script src="mauri_kereru.js"></script>  <!-- flighted-bird base (frugivore flyer) -->
     <script src="mauri_kokako.js"></script>  <!-- extends Kereru (must load after it) -->
     <script src="mauri_kea.js"></script>     <!-- alpine parrot; extends Kereru (load after it) -->
     <script src="mauri_kaka.js"></script>    <!-- forest parrot; extends Kereru (load after it) -->
     <script src="mauri_kakapo.js"></script>  <!-- flightless ground parrot; extends Kereru (load after it) -->
     <script src="mauri_egg.js"></script>
+    <script src="mauri_raid.js"></script>    <!-- a raid on a nest, counted down: the odds, the count, and mana for either side -->
     <script src="mauri_plant.js"></script>
     <script src="mauri_placeable.js"></script>
     <script src="mauri_nesting.js"></script>  <!-- moa nesting sites (Kea Raid v2) -->
+    <script src="mauri_crossing.js"></script>  <!-- Endless Simulation: walking in over the edge of a quadrant -->
+    <script src="mauri_quadrants.js"></script>  <!-- Endless Simulation: all four quadrants live on, with glades, settled nests, and a few who cross -->
     <script src="mauri_module.js"></script>   <!-- module levels: story director, moa family + eagle scripts -->
     <script src="mauri_module_patotara.js"></script>   <!-- module 1 director + scripted kea (after mauri_module.js) -->
     <script src="mauri_module_freeplay.js"></script>   <!-- the Free Play years after module 1 (after mauri_module_patotara.js) -->
@@ -63,6 +70,7 @@
     <script src="mauri_level_format.js"></script>
     <script src="mauri_progress.js"></script>
     <script src="mauri_campaign.js"></script>  <!-- the journey's map and its saved record (who is alive, how each herd fared) -->
+    <script src="mauri_save.js"></script>  <!-- seeds, attempts, high scores; the save exported/imported as one file -->
 
 
     <!-- Level definitions (registration order = level order) -->
@@ -75,8 +83,10 @@
     <script src="levels/level_freeplay_kahurangi.js"></script>  <!-- endless deepening-glacial Free Play -->
     <script src="levels/chapters_prototype.js"></script>  <!-- the module engine's worked example (debug mode only; after levels 2 and Free Play, which it borrows from) -->
     <script src="levels/_chapters_kit.js"></script>  <!-- the lesson kit: hint ladders and the unprompted stretch, shared by the "Clues" sketches -->
+    <script src="levels/level_endless_simulation.js"></script>  <!-- Endless Simulation: Free Play with the story levels' rules and four quadrants that live on (after Free Play, whose land it shares, and the kit, whose Storm it uses) -->
     <script src="levels/chapters_storms.js"></script>  <!-- the Storm lesson on the chapters engine (guided and open sketches; borrows Module 0's land) -->
     <script src="levels/chapters_patotara.js"></script>  <!-- the Pātōtara lesson on the chapters engine (after chapters_storms, whose land it shares) -->
+    <script src="levels/journey_02f_story.js"></script>  <!-- the journey, 2f's ending: the egg, the two Pouākai, the scatter (before chapters_freeplay, which uses it) -->
     <script src="levels/chapters_freeplay.js"></script>  <!-- the five years on the chapters engine (after the two lessons, whose land it shares) -->
     <script src="levels/chapters_endless.js"></script>  <!-- the endless game on the lessons' rules: one land, small herds, the same animals year after year -->
     <script src="levels/journey_01_storm.js"></script>  <!-- the journey, tile 1: the Storm lesson told in module 0's sequence and voices -->
@@ -87,12 +97,18 @@
     <script src="levels/journey_06_crested.js"></script>  <!-- tile 6, the crested one; and 6f, the giant moa -->
     <script src="levels/journey_07_meeting.js"></script>  <!-- tile 7, where the paths meet -->
     <script src="levels/_template_chapters.js"></script>  <!-- a copyable module template (debug mode only) -->
+    <!-- Levels sent from the Engine editor (levels/editor/). The lines between the two markers
+         below are written by the editor (Engine/tools/to-mauri.js): don't edit them by hand. -->
+    <!-- editor-levels:start -->
+    <script src="levels/editor/ed_kahurangi.js"></script>  <!-- Kahurangi (kahurangi/kahurangi) -->
+    <!-- editor-levels:end -->
     <script src="mauri_encyclopedia.js"></script>
 
     <!-- Per-level tutorial scripts (register with TUTORIAL_REGISTRY) -->
     <script src="levels/tutorial_01_kahurangi.js"></script>
     <script src="levels/tutorial_02_glacial_kahurangi.js"></script>
     <script src="levels/tutorial_freeplay_kahurangi.js"></script>
+    <script src="levels/tutorial_endless_simulation.js"></script>
     <script src="levels/tutorial_module_kit.js"></script>  <!-- shared scene/banner helpers for module scripts -->
     <script src="levels/tutorial_module_bookends.js"></script>  <!-- Te Whē's welcome + farewell, added to every module -->
     <script src="levels/tutorial_module_00_storms.js"></script>

@@ -16,6 +16,37 @@
 // Berry Cache seeds across its habitats, so a cache draws the flock wherever it's placed.
 const KEA_BERRY_PLANTS = new Set(['coprosma', 'patotara', 'dracophyllum', 'toatoa', 'pohuehue']);
 
+// How far from the berries it is drawn to a kea goes for a moa nest (Kea._berryRaidEgg):
+// mechanics.keaRaid.lureReach, 150 by default; 0 leaves berries out of it (a kea raids only
+// what it comes across).
+function keaBerryRaidReach() {
+  const M = (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS) ? LEVEL_MECHANICS : {};
+  return (M.keaRaid && M.keaRaid.lureReach != null) ? M.keaRaid.lureReach : 150;
+}
+
+// The un-hatched moa egg nearest (x, y) within `reach`, or null (kea rob moa nests only).
+// How long a kea raid at the odds counts down before it is rolled, in seconds
+// (mechanics.keaRaid.rollSec; 4 by default, 0 to roll the moment the kea reach the egg). While
+// it counts, the player can lean on the odds with mana (RAIDS, mauri_raid.js).
+function keaRaidRollSec() {
+  const M = (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS) || {};
+  return (M.keaRaid && M.keaRaid.rollSec != null) ? M.keaRaid.rollSec : 4;
+}
+
+function nearestRaidableEgg(sim, x, y, reach) {
+  if (!sim || !sim.getNearbyEggs) return null;
+  const eggs = sim.getNearbyEggs(x, y, reach);
+  let best = null, bestSq = reach * reach;
+  for (let i = 0; i < eggs.length; i++) {
+    const e = eggs[i];
+    if (!e.alive || e.hatched || e._story) continue;   // (a story's egg is the story's: 2f's Pipi)
+    if (e.offspringType && e.offspringType !== 'moa') continue;
+    const dx = e.pos.x - x, dy = e.pos.y - y, d2 = dx * dx + dy * dy;
+    if (d2 <= bestSq) { bestSq = d2; best = e; }
+  }
+  return best;
+}
+
 class Kea extends Kereru {
   constructor(x, y, terrain, config, speciesData) {
     super(x, y, terrain, config, speciesData);
@@ -85,28 +116,40 @@ class Kea extends Kereru {
     // skips its own life entirely.
     if (this.lifeScript) { this.lifeScript.behave(sim, mauri, seasonManager, dt); return; }
     this._sm = seasonManager;
+    this._simRef = sim;   // (for the storm checks in helpers that aren't passed it)
     this._shielded = this._starveImmune(sim);   // for the security bar (see _renderExtra)
     if (this._raidCooldown > 0) this._raidCooldown -= dt;
+    this._checkStormDrop(sim);
 
     // Perch tree: each kea holds a fruiting forest tree (chosen by nearby food) as its home
     // perch, refreshed when lost or on a timer. _anchorPoint() feeds it to the base loop.
     this._perchSearchTimer = (this._perchSearchTimer || 0) - dt;
+    if (this._perchValid() && this._stormAt(sim, this._perchTree.pos.x, this._perchTree.pos.y)) this._perchTree = null;   // (a storm over it)
     if (!this._perchValid() || this._perchSearchTimer <= 0) {
       this._perchSearchTimer = 120;
       this._choosePerchTree(sim);
     }
 
     super.behave(sim, mauri, seasonManager, dt);
+    this._watchTarget(dt);
 
     // Berry Cache feed: in a cache's ring the cache tops the kea up, so net hunger goes DOWN
     // (overrides the base hunger tick, see _cacheFeed). Keeps the flock fed and breeding where
     // you place the cache. Skipped for a bird that died this tick.
     if (this.alive) {
       const fed = this._cacheFeed(sim);
-      if (fed > 0) this.hunger = Math.max(0, this.hunger - fed * dt);
+      if (fed > 0) { this.hunger = Math.max(0, this.hunger - fed * dt); this._treatedTurn = sim.seasonTurns || 0; }
+      // (Where a patch is a nesting ground, mechanics.berryPatch.nest: a hen in its ring is fed
+      // enough to lay, and may, perched or on the wing, as one perched at her own tree may.)
+      const BP = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.berryPatch;
+      this._patchFed = !!(fed > 0 && BP && BP.nest);
+      if (this._patchFed && this.state !== KERERU_STATE.PERCHED && (this._reproCheckTimer -= dt) <= 0) {
+        this._reproCheckTimer = this._reproCheckFrames;
+        this._tryReproduce(sim);
+      }
     }
 
-    if (!this._grounded && !this._fleeingStorm && this.state === KERERU_STATE.FLYING) {
+    if (!this._grounded && !this._fleeingStorm && !this._refuge && this.state === KERERU_STATE.FLYING) {
       // Spacing: push off nearby non-mate kea so unpartnered birds spread across trees instead of
       // stacking on one. A mate is exempt (they may pair and breed). Below the forage/cache pulls.
       const away = this._separateAway(sim);
@@ -127,7 +170,9 @@ class Kea extends Kereru {
         }
       }
       const lure = this._lureChoice;
-      if (lure) {
+      if (lure && this._raiding) {
+        // (Off to the nest by the berries: the berries' own pull waits till it's back.)
+      } else if (lure) {
         const lr = (lure.def && lure.def.radius) || 70;
         const dx = lure.pos.x - this.pos.x, dy = lure.pos.y - this.pos.y;
         // Only pull toward the cache while still arriving; once on the patch, let the perch
@@ -242,6 +287,7 @@ class Kea extends Kereru {
     for (let i = 0; i < trees.length; i++) {
       const p = trees[i];
       if (!p.alive || p._consumed || p.dormant || p.unsprouted || p.growth < 0.5 || !isForest.has(p.type)) continue;
+      if (this._stormAt(sim, p.pos.x, p.pos.y)) continue;   // it would only be flushed off it
       const near = sim.getNearbyPlants(p.pos.x, p.pos.y, 60);
       let food = 0;
       for (let j = 0; j < near.length; j++) {
@@ -256,9 +302,11 @@ class Kea extends Kereru {
         const dx = o._perchTree.pos.x - p.pos.x, dy = o._perchTree.pos.y - p.pos.y;
         if (dx * dx + dy * dy < crowdR2) crowd++;
       }
-      let siteBonus = 0;
+      let siteBonus = 0, heldBonus = 0;
       for (let s = 0; s < sites.length; s++) {
         const st = sites[s];
+        // (A nest the kea hold draws them as a berry patch does: Simulation.keaTakeNest.)
+        if (st.keaHeld && sim.keaHolds && sim.keaHolds(st) && (st.pos.x - p.pos.x) ** 2 + (st.pos.y - p.pos.y) ** 2 < siteR2) heldBonus = this._perchLureBonus;
         if (!st.alive || (st.eggCount || 0) <= 0) continue;
         const dx = st.pos.x - p.pos.x, dy = st.pos.y - p.pos.y;
         if (dx * dx + dy * dy < siteR2) { siteBonus = this._perchSiteBonus; break; }
@@ -270,7 +318,7 @@ class Kea extends Kereru {
         if (dx * dx + dy * dy < lureR2) lureBonus = this._perchLureBonus;
       }
       // Small jitter breaks ties so kea choosing at the same moment don't all land on one tree.
-      const score = food + siteBonus + lureBonus - crowd * this._perchCrowdWeight + random() * 0.5;
+      const score = food + siteBonus + Math.max(lureBonus, heldBonus) - crowd * this._perchCrowdWeight + random() * 0.5;
       if (score > bestScore) { bestScore = score; best = p; }
     }
     if (best) this._perchTree = best;
@@ -291,6 +339,7 @@ class Kea extends Kereru {
     const c = this._lureChoice;
     const r = this._lureRange(c);
     if (!r) return false;
+    if (this._stormAt(this._simRef, c.pos.x, c.pos.y)) return false;   // a storm over it: no draw until it clears
     const dx = c.pos.x - this.pos.x, dy = c.pos.y - this.pos.y;
     return dx * dx + dy * dy <= r * r;
   }
@@ -312,18 +361,37 @@ class Kea extends Kereru {
   // Feed-per-frame a kea gets from standing in a Berry Cache's ring; 0 outside every cache. The
   // ring is the cache's visible coverage radius. The amount cancels the base hunger tick
   // (this.hungerRate) plus a net bonus, so hunger falls net-positive while inside any cache.
+  // (A level with mechanics.berryPatch { ring }: a pātōtara patch is the berry cache, and feeds
+  // kea out to `ring` from it.)
   _cacheFeed(sim) {
     const list = sim.placeables;
     if (!list) return 0;
     const px = this.pos.x, py = this.pos.y;
+    const BP = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.berryPatch;
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
-      if (!p.alive || p.type !== 'keaLure') continue;
-      const r = (p.def && (p.def.coverRadius || p.def.radius)) || 150;
+      if (!p.alive || (p.type !== 'keaLure' && !(BP && p.type === 'patotara'))) continue;
+      const r = p.type === 'patotara' ? (BP.ring || 90) : (p.def && (p.def.coverRadius || p.def.radius)) || 150;
       const dx = p.pos.x - px, dy = p.pos.y - py;
       if (dx * dx + dy * dy <= r * r) return this.hungerRate + this._cacheFeedBonus;
     }
+    // (A nest the kea have taken, Simulation.keaTakeNest, feeds them as a patch does while they hold it.)
+    const held = this._heldNestNear(sim);
+    if (held) return this.hungerRate + this._cacheFeedBonus;
     return 0;
+  }
+
+  // A nest the kea hold (Simulation.keaTakeNest) within keaRaid.takeover.ring (90) of this kea, or null.
+  _heldNestNear(sim) {
+    const T = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.keaRaid && LEVEL_MECHANICS.keaRaid.takeover;
+    if (!T || !sim.keaHolds) return null;
+    const r = T.ring ?? 90, sites = sim.nestingSites || [];
+    for (let i = 0; i < sites.length; i++) {
+      const s = sites[i];
+      if (!s.keaHeld || !sim.keaHolds(s)) continue;
+      if ((s.pos.x - this.pos.x) ** 2 + (s.pos.y - this.pos.y) ** 2 <= r * r) return s;
+    }
+    return null;
   }
 
   // Choose which in-range Berry Cache to head for. Each is scored by nutrition per bird
@@ -338,6 +406,7 @@ class Kea extends Kereru {
       const p = list[i];
       const r = this._lureRange(p);
       if (!r) continue;
+      if (this._stormAt(sim, p.pos.x, p.pos.y)) continue;   // under a storm
       const dx = p.pos.x - px, dy = p.pos.y - py, d2 = dx * dx + dy * dy;
       if (d2 <= r * r) caches.push({ c: p, d: Math.sqrt(d2), r });
     }
@@ -400,7 +469,23 @@ class Kea extends Kereru {
   }
   _raidCfg() {
     const M = (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS) ? LEVEL_MECHANICS : {};
-    return { radius: M.keaRaidRadius ?? 95, nutrition: M.keaRaidNutrition ?? 46, cooldown: (M.keaRaidCooldownSec ?? 5) * 60 };
+    return { radius: M.keaRaidRadius ?? 95, nutrition: M.keaRaidNutrition ?? 46, cooldown: (M.keaRaidCooldownSec ?? 5) * 60,
+             lureReach: keaBerryRaidReach() };
+  }
+
+  // Berries direct a raid: a kea drawn to berries (its committed lure: a Berry Cache, or
+  // sprouted pātōtara where keaBerryLureRadius is set) goes for the moa egg nearest those
+  // berries, within keaRaid.lureReach of them, from wherever it is. So berries set beside a nest
+  // bring the kea down on it, whoever's nest it is: a tool against a rival herd (a raid that
+  // takes an egg moves that herd off: Simulation.unsettleHerd), and a risk beside the player's
+  // own, answered by the moa gathered there (the odds), by moving the berries, or by a storm
+  // over them (berries under a storm draw no kea). With no berries drawing it, a kea still takes
+  // an egg it comes across (_findMoaEgg).
+  _berryRaidEgg(sim) {
+    const reach = this._raidCfg().lureReach;
+    if (!reach || !sim.getNearbyEggs || !this._lureValid()) return null;
+    const c = this._lureChoice;
+    return nearestRaidableEgg(sim, c.pos.x, c.pos.y, reach);
   }
 
   // Driven off a nest: fly clear of it for a moment (no feeding, no raiding).
@@ -421,9 +506,194 @@ class Kea extends Kereru {
     this.edges();
   }
 
+  // A storm deters a kea only when it is set down or moved onto it. A storm already standing
+  // is no wall: a kea on its way to berries flies straight through one (though it still won't
+  // choose to feed, perch or land under one). So a kea only looks at the storms dropped since
+  // its last tick (PlaceableObject.stormDrops; each storm keeps its own _dropN), and one that
+  // lands on it (its flush range covers the kea) flushes it: _flushedBy, until it is clear.
+  _checkStormDrop(sim) {
+    const n = (typeof PlaceableObject !== 'undefined') ? PlaceableObject.stormDrops : 0;
+    const since = this._stormDropsSeen;
+    if (n === since) return;
+    this._stormDropsSeen = n;
+    if (since === undefined) return;   // its first look: storms already standing aren't drops on it
+    const list = sim.placeables;
+    if (!list) return;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      if (p.alive && p.type === 'Storm' && p._dropN > since && this._inFlush(p)) this._flushedBy = p;
+    }
+  }
+
+  // Is the kea inside this storm's flush range (see _stormFlushMult)?
+  _inFlush(p) {
+    const r = (p.radius || 70) * this._stormFlushMult(), dx = p.pos.x - this.pos.x, dy = p.pos.y - this.pos.y;
+    return dx * dx + dy * dy <= r * r;
+  }
+
+  // The storm the kea is fleeing: only the one dropped on it (_checkStormDrop), while it is
+  // still under it. (The base's nearest covering storm, which made every storm a wall.)
+  _nearestStorm(sim) {
+    const p = this._flushedBy;
+    if (!p) return null;
+    if (p.alive && p.type === 'Storm' && this._inFlush(p)) return p;
+    this._flushedBy = null;
+    return null;
+  }
+
+  // A storm dropped on it flushes the kea (the base _fleeStorm carries it out from under the cloud). Then it
+  // picks a REFUGE outside the storm, somewhere to land (_findStormRefuge), and flies on to it
+  // (_refugeStep). Without one it got just clear of the cloud, its food, perch or lure pulled
+  // it straight back under, and it was flushed again, hovering at the storm's edge until it
+  // starved. Also chosen when it is under a storm with no straight way out (pinned against
+  // the edge of the land), so it can go round.
+  _fleeStorm(sim, dt) {
+    // Escaping to a refuge because the straight flush got nowhere (below): keep to that route,
+    // through the cloud if it must, rather than being flushed back to where it was stuck.
+    if (this._refuge && this._refuge.escape) return false;
+    const fled = super._fleeStorm(sim, dt);
+    // A flush that gets no further from the storm for STUCK_SEC (its way out blocked: the
+    // land's edge, water) gives up and heads for a refuge instead.
+    if (fled) {
+      const s = this._nearestStorm(sim);
+      const d = s ? Math.hypot(this.pos.x - s.pos.x, this.pos.y - s.pos.y) : 0;
+      const pr = this._fleeProgress || (this._fleeProgress = { best: d, t: 0 });
+      if (d > pr.best + 2) { pr.best = d; pr.t = 0; }
+      else if ((pr.t += dt) > Kea.REFUGE.stuckSec * 60) {
+        this._fleeProgress = null;
+        const r = this._findStormRefuge(sim);
+        if (r) { r.escape = true; this._refuge = r; this._fledStorm = false; return false; }
+      }
+    } else this._fleeProgress = null;
+    if (!fled && !this._refuge && this._nearestStorm(sim)) {   // flushed, but no straight way out
+      this._refugeSearch = (this._refugeSearch || 0) - dt;
+      if (this._refugeSearch <= 0) { this._refugeSearch = 30; this._refuge = this._findStormRefuge(sim); }
+    }
+    if (fled) this._fledStorm = true;
+    else if (this._fledStorm) {   // just out from under it: where to land (kept if it had one)
+      this._fledStorm = false;
+      if (!this._refuge) this._refuge = this._findStormRefuge(sim);
+    }
+    return fled;
+  }
+
+  // Somewhere outside every storm (with a margin) for a flushed kea to land: the nearest grown
+  // plant it could feed on or perch in (food first, then any), else a clear spot on the land
+  // further round from the storm. { x, y, plant, t } (t: frames before it gives up), or null.
+  static REFUGE = { radius: 420, pad: 30, giveUpSec: 25, stuckSec: 0.75 };
+  _findStormRefuge(sim) {
+    const R = Kea.REFUGE, px = this.pos.x, py = this.pos.y;
+    const t = this.terrain, W = t.mapWidth, H = t.mapHeight, edge = Math.max(this._edgeMargin(), Kereru.REACH_EDGE);
+    const ins = (typeof CONFIG !== 'undefined' && CONFIG.viewInsetX) ? CONFIG.viewInsetX : 0;
+    const inside = (x, y) => x >= ins + edge && x <= W - ins - edge && y >= edge && y <= H - edge;
+    let best = null, bestScore = Infinity;
+    const plants = sim.getNearbyPlants ? sim.getNearbyPlants(px, py, R.radius) : [];
+    for (let i = 0; i < plants.length; i++) {
+      const p = plants[i];
+      if (!p.alive || p._consumed || p.unsprouted || p.growth < 0.5) continue;
+      if (!inside(p.pos.x, p.pos.y) || !this._passable(p.pos.x, p.pos.y)) continue;
+      if (this._stormAt(sim, p.pos.x, p.pos.y, R.pad)) continue;
+      const d = Math.hypot(p.pos.x - px, p.pos.y - py);
+      let score = d * (p.dormant ? 1.6 : 1);   // a plant in fruit over a bare perch
+      // One whose straight way there crosses a storm only if nothing better: it would be
+      // flushed again on the way.
+      if (!this._clearWay(sim, p.pos.x, p.pos.y)) score *= 3;
+      if (score < bestScore) { bestScore = score; best = p; }
+    }
+    const frames = R.giveUpSec * 60;
+    if (best) return { x: best.pos.x, y: best.pos.y, plant: best, t: frames };
+    // No plant clear of it: a clear spot, out from the storm and fanning round, nearest first.
+    const storm = this._nearestStorm(sim) || this._stormAt(sim, px, py, R.radius);
+    const cx = storm ? storm.pos.x : px, cy = storm ? storm.pos.y : py;
+    const base = Math.atan2(py - cy, px - cx);
+    for (const dist of [90, 160, 240, 340]) {
+      for (const a of [0, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6, 2.3, -2.3, Math.PI]) {
+        const r = (storm ? (storm.radius || 70) * this._stormFlushMult() : 0) + dist;
+        const x = cx + Math.cos(base + a) * r, y = cy + Math.sin(base + a) * r;
+        if (inside(x, y) && this._passable(x, y) && !this._stormAt(sim, x, y, R.pad)) return { x, y, plant: null, t: frames };
+      }
+    }
+    return null;
+  }
+
+  // On the way to the refuge; on arrival it lands: feeding if the plant there is in fruit and
+  // it is hungry, else perching for a rest. Re-chosen when a storm moves over it or the plant
+  // goes; dropped after giveUpSec. Returns true while it takes the tick.
+  _refugeStep(sim, dt) {
+    const r = this._refuge;
+    r.t -= dt;
+    const gone = r.plant && (!r.plant.alive || r.plant._consumed);
+    if (r.t <= 0) { this._refuge = null; return false; }
+    if (gone || this._stormAt(sim, r.x, r.y, Kea.REFUGE.pad * 0.5)) {
+      const next = this._findStormRefuge(sim);
+      this._refuge = next ? Object.assign(next, { t: r.t, escape: r.escape }) : null;
+      return !!this._refuge;
+    }
+    this.state = KERERU_STATE.FLYING;
+    this.maxSpeed = this.speciesData?.config?.baseSpeed || 1.4;
+    const dx = r.x - this.pos.x, dy = r.y - this.pos.y;
+    if (dx * dx + dy * dy < 14 * 14) {
+      this._refuge = null;
+      if (r.plant && this._treeValid(r.plant) && this.crop <= 0) {
+        this._targetTree = r.plant;
+        this.state = KERERU_STATE.FEEDING;
+        this._feedTimer = this._feedFrames;
+      } else {
+        this._targetTree = null;
+        this.state = KERERU_STATE.PERCHED;
+        this._restTimer = this._restFrames;
+      }
+      return true;
+    }
+    this._target.set(r.x, r.y);
+    this.applyForce(this.seek(this._target, 1.2, 24));
+    return true;
+  }
+
+  // A safety net under the storm and edge checks: a kea flying at a food plant that gets no
+  // closer to it for STALL_SEC (something holds it off: an edge, water, a storm's flush) gives
+  // that plant up for AVOID_SEC and looks for another, instead of hovering short of it until
+  // it starves.
+  static STALL_SEC = 3;
+  static AVOID_SEC = 10;
+  _watchTarget(dt) {
+    if (this._avoidT > 0 && (this._avoidT -= dt) <= 0) this._avoidTree = null;
+    const tr = this._targetTree;
+    if (!this.alive || !tr || this.state !== KERERU_STATE.FLYING) { this._stall = null; return; }
+    const d = Math.hypot(tr.pos.x - this.pos.x, tr.pos.y - this.pos.y);
+    const s = (this._stall && this._stall.tree === tr) ? this._stall : (this._stall = { tree: tr, best: d, t: 0 });
+    if (d < s.best - 1) { s.best = d; s.t = 0; return; }
+    if ((s.t += dt) > Kea.STALL_SEC * 60) {
+      this._avoidTree = tr; this._avoidT = Kea.AVOID_SEC * 60;
+      this._targetTree = null; this._treeSearchTimer = 0; this._stall = null;
+    }
+  }
+
+  // Is the straight way from here to (x, y), and (x, y) itself, clear of every storm?
+  _clearWay(sim, x, y) {
+    const px = this.pos.x, py = this.pos.y;
+    for (let f = 0.25; f <= 1; f += 0.25) {
+      if (this._stormAt(sim, px + (x - px) * f, py + (y - py) * f)) return false;
+    }
+    return true;
+  }
+
+  // A dispersal hop never sets down under a storm or flies through one (it would only be
+  // flushed again): a few tries for a clear one, else it flies to a refuge outside the storm.
+  _pickHop() {
+    const sim = this._simRef;
+    for (let i = 0; i < 5; i++) {
+      super._pickHop();
+      if (this._clearWay(sim, this._target.x, this._target.y)) return;
+    }
+    const r = sim && this._findStormRefuge(sim);
+    if (r) { this._refuge = r; this._target.set(r.x, r.y); }
+  }
+
   // Raiding overrides foraging: while airborne and off cooldown, a moa egg in reach makes
   // the kea divert to rob it. Inside _runState so the base bookkeeping still runs.
   _runState(sim, dt) {
+    this._raiding = false;   // (set by _raidStep: behave leaves the lure's pull off while it raids)
     if (this._shoo) { this._shooStep(dt); return; }
     // Player-directed egg raid (tap a moa egg): the assigned kea flies to it and eats it.
     if (this._directedEgg) {
@@ -435,9 +705,32 @@ class Kea extends Kereru {
         return;
       }
     }
+    // Flushed by a storm: on to somewhere outside it to land (see _fleeStorm). (A kea flushed
+    // while it waited on a raid's count has left that raid.)
+    // (While a lesson holds the raid's count, its kea stay put: the lesson is about that raid.)
+    if (this._refuge && this._standoff) {
+      if (this._standoff.hold && this._standoff.hold()) this._refuge = null;
+      else this._leaveStandoff();
+    }
+    if (this._refuge && this._refugeStep(sim, dt)) return;
+    // At a nest, waiting on a raid's count (RAIDS): it hovers over the egg until the roll.
+    if (this._standoff) {
+      const st = this._standoff;
+      if (st.done || !st.egg.alive || st.egg.hatched) { this._leaveStandoff(); }
+      else {
+        this._raiding = true;
+        this.state = KERERU_STATE.FLYING;
+        this.maxSpeed = ((this.speciesData && this.speciesData.config && this.speciesData.config.baseSpeed) || 0.4) * 0.6;
+        const slot = this._slot || { x: 0, y: 0 };
+        this._target.set(st.egg.pos.x + slot.x, st.egg.pos.y + slot.y);
+        this.applyForce(this.seek(this._target, 1.0, 12));
+        return;
+      }
+    }
     // A raid of its own (keaRaidsEggs: true, or 'odds'). OFF in Free Play, where the player raids.
+    // The nest by the berries it is drawn to first (_berryRaidEgg), else one it has come across.
     if (this._raidMode() && this._raidCooldown <= 0 && this.state === KERERU_STATE.FLYING) {
-      const egg = this._findMoaEgg(sim);
+      const egg = this._berryRaidEgg(sim) || this._findMoaEgg(sim);
       if (egg) { this._raidStep(sim, egg, dt); return; }
     }
     super._runState(sim, dt);
@@ -451,7 +744,7 @@ class Kea extends Kereru {
     let best = null, bestSq = Infinity;
     for (let i = 0; i < eggs.length; i++) {
       const e = eggs[i];
-      if (!e.alive || e.hatched) continue;
+      if (!e.alive || e.hatched || e._story) continue;
       if (e.offspringType && e.offspringType !== 'moa') continue;   // only moa nests
       const dx = e.pos.x - px, dy = e.pos.y - py, d2 = dx * dx + dy * dy;
       if (d2 < bestSq) { bestSq = d2; best = e; }
@@ -461,33 +754,113 @@ class Kea extends Kereru {
 
   // Fly to the egg; on arrival, rob it, take the meal, start the cooldown, and perch.
   _raidStep(sim, egg, dt) {
+    this._raiding = true;
     this.maxSpeed = (this.speciesData && this.speciesData.config && this.speciesData.config.baseSpeed) || 0.4;
     const dx = egg.pos.x - this.pos.x, dy = egg.pos.y - this.pos.y;
     if (dx * dx + dy * dy < 13 * 13) {
-      const cfg = this._raidCfg(), mode = this._raidMode();
+      const mode = this._raidMode();
       const site = (sim.nestingSites || []).find(s => s.alive !== false && s.isInRange && s.isInRange(egg.pos)) || null;
+      // At the odds with a count (keaRaid.rollSec): the kea gather over the nest and the raid
+      // is rolled when the count runs out, with whatever mana the player gave each side.
+      if (mode === 'odds' && !this._directedEgg && keaRaidRollSec() > 0 && sim.game && typeof RAIDS !== 'undefined') {
+        this._joinStandoff(sim, egg, site);
+        return;
+      }
       // At the odds: the moa around the nest decide it. A kea that loses is driven off.
-      const success = mode === 'odds' && sim.raidSuccessChance ? random() < sim.raidSuccessChance(site, egg.pos) : true;
-      if (success) {
-        if (sim.raidMoaEgg) sim.raidMoaEgg(egg, this);
-        const scale = (typeof CONFIG !== 'undefined' && CONFIG.faunaNutritionScale) ? CONFIG.faunaNutritionScale : 1;
-        this.hunger = Math.max(0, this.hunger - cfg.nutrition * scale);
-        this._raidCooldown = cfg.cooldown;
-        this.state = KERERU_STATE.PERCHED;
-        this._restTimer = this._restFrames;
-      } else {
-        this._raidCooldown = cfg.cooldown * 2;
-        this._shoo = { x: egg.pos.x, y: egg.pos.y, t: 150 };
-        this.state = KERERU_STATE.FLYING;
-        if (sim.game && sim.game.addNotification) sim.game.addNotification("The moa drove a kea off the nest.", 'info');
-      }
-      if (mode === 'odds' && sim.game && sim.game.tutorial && typeof TUTORIAL_EVENTS !== 'undefined') {
-        sim.game.tutorial.fireEvent(TUTORIAL_EVENTS.NEST_RAID, { site, success, kea: this, egg });
-      }
+      const success = mode === 'odds' && sim.raidSuccessChance ? random() < sim.raidSuccessChance(site, egg.pos, egg.parentSpecies, 1) : true;
+      if (success) this._raidWon(sim, egg, mode);
+      else this._raidLost(sim, egg);
+      if (mode === 'odds') this._raidEvent(sim, site, success, egg);
       return;
     }
     this._target.set(egg.pos.x, egg.pos.y);
     this.applyForce(this.seek(this._target, 1.2, 20));
+  }
+
+  // The raid worked: the egg is taken, the herd that laid it may move on, and the kea feeds.
+  _raidWon(sim, egg, mode) {
+    const cfg = this._raidCfg();
+    if (sim.raidMoaEgg) sim.raidMoaEgg(egg, this);
+    // (The herd whose egg it was moves off, unless it is one the player keeps.)
+    const moved = mode === 'odds' && sim.unsettleHerd ? sim.unsettleHerd(egg) : 0;
+    if (moved && sim.game && sim.game.addNotification) {
+      const g = sim.game, name = g._freeplaySpeciesName ? g._freeplaySpeciesName(egg.parentSpecies) : 'moa';
+      g.addNotification(`The kea raid moved the ${name} herd on.`, 'info');
+    }
+    const scale = (typeof CONFIG !== 'undefined' && CONFIG.faunaNutritionScale) ? CONFIG.faunaNutritionScale : 1;
+    this.hunger = Math.max(0, this.hunger - cfg.nutrition * scale);
+    this._raidCooldown = cfg.cooldown;
+    this.state = KERERU_STATE.PERCHED;
+    this._restTimer = this._restFrames;
+  }
+
+  // The raid failed: driven off the nest, and slower to try again.
+  _raidLost(sim, egg) {
+    const cfg = this._raidCfg();
+    this._raidCooldown = cfg.cooldown * 2;
+    this._shoo = { x: egg.pos.x, y: egg.pos.y, t: 150 };
+    this.state = KERERU_STATE.FLYING;
+    if (sim.game && sim.game.addNotification) sim.game.addNotification("The moa drove a kea off the nest.", 'info');
+  }
+
+  _raidEvent(sim, site, success, egg) {
+    if (sim.game && sim.game.tutorial && typeof TUTORIAL_EVENTS !== 'undefined') {
+      sim.game.tutorial.fireEvent(TUTORIAL_EVENTS.NEST_RAID, { site, success, kea: this, egg });
+    }
+  }
+
+  // Into the raid counting down at this egg (RAIDS), or one opened here now. The first kea
+  // there opens it; others that come while it counts join it. At nought one roll decides it
+  // for all of them: the first takes the egg, or every one of them is driven off.
+  _joinStandoff(sim, egg, site) {
+    const g = sim.game, moaR = (LEVEL_MECHANICS.keaRaid && LEVEL_MECHANICS.keaRaid.moaRadius) ?? 90;
+    let raid = RAIDS.find(egg);
+    if (!raid) {
+      const at = site ? { x: site.pos.x, y: site.pos.y } : { x: egg.pos.x, y: egg.pos.y };
+      const kea = [];
+      const rc = LEVEL_MECHANICS.keaRaid || {};
+      raid = RAIDS.open(g, {
+        key: egg, egg, kea, at, radius: moaR, sec: keaRaidRollSec(), attacker: 'kea', defender: egg.parentSpecies || 'upland_moa',
+        mana: rc.mana, quiet: !!rc.teach,   // (keaRaid.mana: the level's own; teach: it says how itself)
+        attackers: () => kea.filter(k => k.alive && k._standoff === raid).length,
+        // (Only the nest's own kind defend it, and are shown: another herd by it is no help.)
+        defenders: () => sim.moaNear(at, moaR, egg.parentSpecies),
+        chance: () => sim.raidSuccessChance(site, egg.pos, egg.parentSpecies, kea.filter(k => k.alive && k._standoff === raid).length),
+        alive: () => egg.alive && !egg.hatched && kea.some(k => k.alive && k._standoff === raid),
+        onRoll: (success) => {
+          const here = kea.filter(k => k.alive && k._standoff === raid);
+          for (const k of here) { k._standoff = null; k._slot = null; }
+          if (!here.length) return;
+          if (success) {
+            const guard = sim.moaNear(at, moaR, egg.parentSpecies);
+            here[0]._raidWon(sim, egg, 'odds');
+            for (const k of here.slice(1)) { k._raidCooldown = k._raidCfg().cooldown; }
+            // (Enough of them over the nest's moa: they take the nest, Simulation.keaTakeNest.)
+            if (sim.keaTakeNest && sim.keaTakeNest(site, here.length, guard) && g && g.addNotification) {
+              const name = g._freeplaySpeciesName ? g._freeplaySpeciesName(egg.parentSpecies) : 'moa';
+              g.addNotification(`${here.length} kea took the ${name} nest from ${guard}. It's theirs through next season.`, 'error');
+            }
+          } else {
+            for (const k of here) k._raidLost(sim, egg);
+          }
+          here[0]._raidEvent(sim, site, success, egg);
+        },
+        onCancel: () => { for (const k of kea) if (k._standoff === raid) { k._standoff = null; k._slot = null; } }
+      });
+    }
+    // (A level that teaches the raid, keaRaid.teach: its first raid waits, count held, until
+    // the lesson has been given: RAIDS.lessonDone, set by the level's own reaction.)
+    const rc2 = LEVEL_MECHANICS.keaRaid || {};
+    if (rc2.teach && !RAIDS.lessonDone && !raid.hold) raid.hold = () => !RAIDS.lessonDone;
+    if (!raid.kea.includes(this)) raid.kea.push(this);
+    this._standoff = raid;
+    const i = raid.kea.indexOf(this);
+    this._slot = { x: Math.cos(i * 2.4) * 9, y: Math.sin(i * 2.4) * 6 - 4 };
+  }
+
+  _leaveStandoff() {
+    this._standoff = null;
+    this._slot = null;
   }
 
   // The nearest walkable step (of 8) whose elevation is closer to the band centre; one
@@ -495,6 +868,9 @@ class Kea extends Kereru {
   _bandwardPoint() {
     const t = this.terrain;
     if (!t || typeof t.getElevationAt !== 'function') return null;
+    // (Come down from the tops to nest in this quadrant's forest for the winter, it stays by its
+    // perch tree till spring, whatever the height: QUADRANTS._keaDownhill.)
+    if (this._downhill != null) return null;
     const band = this._preferredElevBand();
     const here = t.getElevationAt(this.pos.x, this.pos.y);
     if (here >= band.lo && here <= band.hi) return null;
@@ -504,6 +880,7 @@ class Kea extends Kereru {
       const a = i * (Math.PI / 4);
       const rx = this.pos.x + Math.cos(a) * R, ry = this.pos.y + Math.sin(a) * R;
       if (!this._passable(rx, ry)) continue;   // a kea may step across alpine rock, not water
+      if (this._stormAt(this._simRef, rx, ry)) continue;   // nor into a storm
       const e = t.getElevationAt(rx, ry);
       const s = Math.abs(e - band.center);
       if (s < bestScore) { bestScore = s; best = { x: rx, y: ry }; }
@@ -543,14 +920,24 @@ class Kea extends Kereru {
     const canElev = t && typeof t.getElevationAt === 'function';
     const px = this.pos.x, py = this.pos.y;
     let bestIn = null, bestInSq = Infinity, bestOut = null, bestOutSq = Infinity;
+    // Nor a plant too near the map's edge to reach (to within the 14 it lands from): the edge
+    // steering (Boid.edges at 25, _landward at the level's margin) holds the bird off it, and it
+    // hovered there, trying, until it starved.
+    const W = t.mapWidth, H = t.mapHeight, ins = (typeof CONFIG !== 'undefined' && CONFIG.viewInsetX) ? CONFIG.viewInsetX : 0;
+    const E = Math.max(18, this._edgeMargin() - 12);
     for (let i = 0; i < plants.length; i++) {
       const p = plants[i];
       if (!p.alive || p._consumed || p.dormant || p.unsprouted || p.growth < 0.5) continue;
+      if (p.pos.x < ins + E || p.pos.x > W - ins - E || p.pos.y < E || p.pos.y > H - E) continue;
+      if (p === this._avoidTree) continue;   // it stalled short of this one (_watchTarget)
+      if (this._stormAt(sim, p.pos.x, p.pos.y)) continue;   // under a storm: it would only be flushed off it
       const dx = p.pos.x - px, dy = p.pos.y - py;
       let dSq = dx * dx + dy * dy;
       if (p._lured) dSq *= PLANT_LURE.pull * PLANT_LURE.pull;   // tapped by the player (Simulation.lurePlant)
       let inBand = true;
-      if (canElev) { const e = t.getElevationAt(p.pos.x, p.pos.y); inBand = (e >= band.lo && e <= band.hi); }
+      // (One come down from the tops to nest in this forest feeds in it, whatever the height:
+      // QUADRANTS._keaDownhill. A hen lays only with food in her crop.)
+      if (canElev && this._downhill == null) { const e = t.getElevationAt(p.pos.x, p.pos.y); inBand = (e >= band.lo && e <= band.hi); }
       if (inBand) { if (dSq < bestInSq) { bestInSq = dSq; bestIn = p; } }
       else        { if (dSq < bestOutSq) { bestOutSq = dSq; bestOut = p; } }
     }
@@ -578,9 +965,76 @@ class Kea extends Kereru {
     else this.applyForce(this.wander(dt));
   }
 
+  update(dt = 1) {
+    super.update(dt);
+    this._stepWings(dt);
+  }
+
+  // The kea's wings: which sprite it shows in the air. Perched, its perched pose. Leaving a
+  // perch, the two takeoff frames, then a few flaps; once it is up at its cruising height it
+  // SOARS, holding the wings-out frame for a few seconds, with a short burst of flaps between
+  // soars. Still climbing, or flying from a storm or a moa, it flaps without a break. Landing,
+  // the takeoff plays backward. It runs on its own clock (not animTime), so a soar can hold
+  // its frame for as long as it lasts. Visual only: Math.random, so the sim's random() is not
+  // disturbed.
+  static WINGS = {
+    takeoffSpeed: 0.055,      // takeoff frames a tick: ~18 ticks (0.3 s) each
+    flapSpeed:    0.07,       // flap frames a tick: ~14 ticks each, a wingbeat in about a second
+                              // (as slow as the upland moa's walk, 0.06; the eagle's flap is 0.15)
+    soarFrame:    2,          // keaAnim.fly[2], wings out level: held while soaring
+    soarSec:      [1.5, 4],   // how long a soar lasts
+    beats:        [1, 3],     // wingbeats between soars
+    climbBy:      4,          // further than this below its cruising height: still climbing
+  };
+
+  _stepWings(dt) {
+    const K = Kea.WINGS, perched = this._isPerched();
+    let w = this._wings;
+    if (!w) {   // (a kea spawned in the air starts somewhere in a flap, so a flock isn't in step)
+      w = this._wings = { mode: perched ? 'perch' : 'flap', t: 0, phase: Math.random() * 4, beats: 1, hold: 0 };
+    }
+    const rnd = (r) => r[0] + Math.random() * (r[1] - r[0]);
+
+    if (perched) {
+      // (Landing partway through a takeoff runs it back from where it got to.)
+      if (w.mode !== 'perch' && w.mode !== 'land') { w.t = w.mode === 'takeoff' ? Math.min(1.999, w.t) : 1.999; w.mode = 'land'; }
+      if (w.mode === 'land') {
+        w.t -= dt * K.takeoffSpeed;
+        if (w.t <= 0) w.mode = 'perch';
+      }
+      return;
+    }
+
+    if (w.mode === 'perch' || w.mode === 'land') { w.t = w.mode === 'land' ? Math.max(0, w.t) : 0; w.mode = 'takeoff'; }
+    if (w.mode === 'takeoff') {
+      w.t += dt * K.takeoffSpeed;
+      if (w.t < 2) return;
+      w.mode = 'flap'; w.phase = 0; w.beats = 2;
+    }
+
+    const busy = this._altitude < this._cruiseAlt - K.climbBy || this._fleeingStorm || !!this._shoo || !!this._refuge;
+    if (w.mode === 'soar') {
+      w.hold -= dt;
+      if (w.hold > 0 && !busy) return;
+      w.mode = 'flap'; w.phase = K.soarFrame + 1; w.beats = Math.round(rnd(K.beats));
+    }
+
+    // Flapping: a beat ends each time the cycle wraps. With its beats done and nothing to hurry
+    // it, it holds the wings-out frame the next time the cycle comes round to it, and soars.
+    w.phase += dt * K.flapSpeed;
+    if (w.phase >= 4) { w.phase -= 4; w.beats--; }
+    if (w.beats <= 0 && !busy && Math.floor(w.phase) === K.soarFrame) {
+      w.mode = 'soar'; w.hold = rnd(K.soarSec) * 60;
+    }
+  }
+
   _getSprite(perched) {
-    return (typeof EntitySprites !== 'undefined' && EntitySprites.getKeaSprite)
-      ? EntitySprites.getKeaSprite(perched) : null;
+    const E = (typeof EntitySprites !== 'undefined') ? EntitySprites : null;
+    if (!E || !E.getKeaSprite) return null;
+    const w = this._wings;
+    if (!w || w.mode === 'perch') return E.getKeaSprite();
+    if (w.mode === 'takeoff' || w.mode === 'land') return E.getKeaFlightSprite('takeoff', Math.max(0, Math.min(1, Math.floor(w.t))));
+    return E.getKeaFlightSprite('fly', w.mode === 'soar' ? Kea.WINGS.soarFrame : Math.floor(w.phase) % 4);
   }
 
   // Status bars above each kea: a HUNGER bar (green when fed → red as it starves) and, when the

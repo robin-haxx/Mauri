@@ -74,6 +74,7 @@ const Lens = {
     for (const r of this._rows) {
       if (mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h) {
         this.toggle(r.id);
+        touchSound('tick');
         return true;
       }
     }
@@ -99,7 +100,8 @@ Lens.register({
     // Gather caches + committed kea (crowd per cache).
     const caches = [];
     const list = sim.placeables || [];
-    for (const p of list) if (p.alive && p.type === 'keaLure') caches.push(p);
+    const BP = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.berryPatch;   // (pātōtara as the cache: Kea._cacheFeed)
+    for (const p of list) if (p.alive && (p.type === 'keaLure' || (BP && p.type === 'patotara'))) caches.push(p);
     const idxOf = new Map(); caches.forEach((c, i) => idxOf.set(c, i));
 
     const kea = [];
@@ -132,8 +134,8 @@ Lens.register({
     // Caches; attract reach (faint), effect radius (solid), a core sized by current draw.
     caches.forEach((c, i) => {
       const col = Lens.colOf(i);
-      const rEff = (c.def && (c.def.coverRadius || c.def.radius)) || 70;
-      const rAtt = (c.def && c.def.keaAttractRadius) || 520;
+      const rEff = c.type === 'patotara' ? (BP.ring || 90) : (c.def && (c.def.coverRadius || c.def.radius)) || 70;
+      const rAtt = c.type === 'patotara' ? (LEVEL_MECHANICS.keaBerryLureRadius || 400) : (c.def && c.def.keaAttractRadius) || 520;
       noFill();
       stroke(col[0], col[1], col[2], 42); strokeWeight(lw);
       circle(c.pos.x, c.pos.y, rAtt * 2);                    // full pull reach (wide → kept faint)

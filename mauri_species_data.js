@@ -14,12 +14,20 @@ const SPECIES_UI_COLORS = {
   kakapo:          [190, 240, 115],  // moss green
   kokako:          [250, 165, 80],   // orange; the South Island kōkako's wattle
   moa:             [200, 160, 115],  // tan; any moa
-  eagle:           [255, 145, 90]    // ember; Haast's eagle
+  eagle:           [255, 145, 90],   // ember; Haast's eagle
+  mauri:           [110, 225, 140]   // the Mauri dial's green: a tool whose work feeds the mauri (toolColorKey)
 };
 
 // A fauna key's UI colour as [r,g,b], or the neutral UI green for an unknown/absent key.
 function speciesUIColor(key) {
   return (key && SPECIES_UI_COLORS[key]) || [110, 170, 125];
+}
+
+// The colour key a toolbar tool is dressed in: its `colorway` where a level gives it one (Endless
+// Simulation's Forest Seed and Rimu Scramble wear the Mauri dial's: what they grow counts toward
+// the mast), else the fauna it is for.
+function toolColorKey(def) {
+  return def ? (def.colorway || def.fauna) : null;
 }
 
 // ============================================

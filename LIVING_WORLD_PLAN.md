@@ -1,0 +1,543 @@
+# Avian Age: Mauri; the Living World build plan (Endless)
+
+The living build plan for turning Endless mode (`levels/level_freeplay_kahurangi.js`) into one
+continuous land whose four quadrants all stay alive, with only the one in view drawn. Sits beside
+`YEARS_PLAN.md` (the year structure it replaces parts of) and `FREEPLAY_PLAN.md` (the mode's
+ecology). Code-issue post-mortems go in `MISTAKES.md`.
+
+**Status:** a first playable step, Phase 0.5 "Endless Simulation", is built: a second Endless
+level with the story levels' rules, whose four quadrants all live on while you are in one of them.
+They are still four separate windows that animals step between, not one piece of land; that, and
+everything in Phases 1 to 9, is not built. The measurements in section 2 came from a throwaway probe in
+a running game.
+
+> **Governing principle.** An animal is in a place because it walked there. Nothing sets a
+> population: a count is something the game *reads*, never something it *writes*. The player and
+> the climate get levers (food, cover, weather, ice); what the animals do about them is theirs.
+
+---
+
+## 1. The short version
+
+1. **Run the whole land as one simulation, at full detail, and draw one quadrant of it.** This
+   is cheaper than expected: about half a millisecond a tick (section 2). Rain World needs a
+   simplified off-screen simulation because its rooms are expensive. Ours are not, so we can keep
+   its best idea (a creature is a lasting individual, not a spawn) and skip its worst cost (two
+   versions of every behaviour that must be kept in agreement).
+2. **The missing piece is long-range choice, not simulation.** Today a moa looks 50 to 150 units
+   around itself and walks in a straight line. It has no way to know that the next quadrant
+   exists, or to find the pass into it. That layer has to be built (Phase 5).
+3. **The floors and the yearly reset are hiding an ecology that does not stand up alone.** With
+   them off, upland moa were 91 to 100% of all moa by year 4, and heavy-footed moa were gone
+   within a year on all three test lands. This is the largest risk in the plan, so it gets its
+   own phase (Phase 4) *before* the year-start formulas are removed.
+4. **The ice can advance smoothly.** Rescaling stored heights gives exactly the land the generator
+   makes, in about 9 ms. The hard part of glaciation is the trees and the drawn mesh.
+
+Build it as a new level beside the old one (`levels/level_living_kahurangi.js`, behind
+`LEVEL_MECHANICS.livingWorld`), so today's Endless keeps working until the new one is better.
+
+---
+
+## 2. What was measured
+
+A probe in the running game (2026-12-11, seeded, no player, desktop PC) made the simulation's
+bounds the whole 2×2 land instead of one window, put four times the opening cast on it, switched
+every floor off and multiplied the population caps by four. Treat these as first readings: few
+seeds, one machine, and no player helping anyone.
+
+**Cost.** Whole land: **0.34 to 0.53 ms a tick** on average, 4.3 ms for the worst single tick,
+against 16.7 ms for a 60 fps frame. Today's single window cost 0.2 to 0.36 ms in the same
+session. Tablets are unmeasured.
+
+**The cast without floors** (moa alive across the land):
+
+| Land | Start | After 1 year | After 4 years |
+|---|---|---|---|
+| Seed 1 | 64, five species | 35, three species | 85: upland 77, giant 8 |
+| Seed 2 | 64, five species | 21, three species | 58: upland 57, giant 1 |
+| Seed 3 | 64, five species | 19, three species | 80: upland 80 |
+
+- Starvation caused about 78% of moa deaths, eagles 22%.
+- **The same thing happens in today's single window** with its floors off: two of three had no
+  moa left by the end of year 2. The living world does not cause this; it uncovers it.
+- Started at full ice (advance 0.6, cold 0.9), both test lands had lost every moa within a year.
+
+**Who crosses on their own.** Moves to another quadrant that lasted at least 30 seconds, over four
+years, per land (one animal can count more than once): upland moa 81 to 145; little bush moa 5 to 9; stout-legged 1
+to 6; giant 0 to 13; heavy-footed 0 to 5; kākā 4 to 72; kea 4 to 39; kōkako 3 to 18; kākāpō 1
+to 4. Upland moa already mix freely. For everyone else a crossing is rare.
+
+**A deliberate crossing.** 180 moa were sent from the middle of one quadrant to the middle of the
+next by the story's walking code (`_boundFor`), with no eagles. 36% arrived, 45% gave up, 19%
+starved on the way. Those that arrived took **about one season** (half a season to 1.7). The
+walk has no route finding, which is why so many give up.
+
+**Stepping off-screen animals less often is not free.** At 2 frames a step, births fell about 16%;
+at 4 frames, about 43% (three lands, two years). Some rules roll once a tick whatever the step
+length; the courtship roll at `mauri_moa.js:587` is one. The game's step
+follows the frame rate, so today's Endless probably also breeds more slowly on a slow computer.
+
+**The ice on 12 test lands** (median share of each quadrant, and the worst land in brackets):
+
+| Glacial advance | NE walkable | NE forest | SE walkable | SE forest | NW forest | SW forest |
+|---|---|---|---|---|---|---|
+| 0 (year 1) | 86% (61) | 24% (9) | 89% (54) | 34% (14) | 15% (7) | 21% (0) |
+| 0.22 (loop 2) | 64% (30) | 17% (1) | 76% (36) | 34% (5) | 18% (9) | 21% (2) |
+| 0.44 (loop 3) | 47% (9) | 11% (0) | 66% (15) | 22% (2) | 17% (9) | 19% (5) |
+| 0.6 (loop 4 on) | 38% (2) | 10% (0) | 58% (10) | 17% (1) | 17% (9) | 21% (7) |
+
+- The east empties and the west holds, so the western forest is the refuge. That is the story we
+  want, and it comes from the land itself.
+- No border between quadrants is shut in year 1. At full ice 5 of the 48 borders tested were shut,
+  3 of them between NE and SE. Animals that stay too long in the east can be cut off.
+
+---
+
+## 3. How it works
+
+### 3.1 What we take from Rain World
+
+(From general knowledge of the game; not checked against its source.)
+
+| Rain World | Here |
+|---|---|
+| An abstract creature: a record that lasts when its body is not loaded | A **life record** on every animal: id, species, sex, birth, parents, home, journeys, fate |
+| A realized creature: the physical body in a loaded room | The animals we have (`Moa`, `HaastsEagle`, `Kereru` and the rest), always live |
+| Rooms joined by exits | **Patches** of land (about 90 × 100 units, 12 × 8 of them) joined by passable borders |
+| Abstract AI that picks a far destination | **Journeys**: an animal picks a patch worth walking to, then walks a route to it |
+| Rooms load around the player | The view draws one quadrant. Everything else runs silent and undrawn |
+| Dens outside the region | The edge of the land: animals can leave over it or arrive from it, on foot |
+
+**Two tiers, not three.** *In view* (drawn, heard, announced) and *out of view* (the same rules,
+every tick, silent). A third, coarse tier is designed for but not built: only if a target tablet
+spends more than about 3 ms a tick in Phase 0. Full detail has three more advantages. There are
+no off-screen hunting and feeding rates to invent. Where the camera looks cannot change what
+happens, so a seed still replays. And nothing pops or jumps when a quadrant comes into view.
+
+### 3.2 One land, one set of coordinates
+
+Today an animal's position is relative to the active window, and every lookup adds the window's
+origin (`getElevationAt`, `mauri_terrain.js:616`). In a living world the simulation's bounds are
+the whole land and that origin stays at zero. The creature code clamps to
+`terrain.mapWidth/mapHeight`, so making those the land's size frees every animal at once. The
+probe ran four years this way without an error.
+
+- **The view becomes the camera.** `_baseView` (`mauri_sketch.js:1897`) then frames the whole land,
+  and one quadrant is the existing camera at about 2× (`cameraTo`, `:1943`). The year's move is a
+  camera move. The relief height (`Projection.LIFT`, taken from `mapHeight`) must stay sized to a
+  quadrant, or the mountains double. **Drawing was not tested in the probe.**
+- **A quadrant is a fixed size.** `zoomByLoop` currently resizes and regenerates the land each
+  loop, which would move the ground under everyone. Fix it at the opening size (about 540 × 400)
+  with `worldGrid.land`, as the journey levels do, and let the later loops zoom the *camera* out.
+- **Nothing is unloaded.** `unloadAreaEntities` and `spawnAreaEntities` (`mauri_simulation.js:232`,
+  `:262`) are never called. Plants, nests, eggs and placed items simply stay.
+
+### 3.3 Patches and journeys
+
+Each patch keeps a few readings, refreshed one patch a tick in turn: edible food (by species),
+animals, recent danger, shelter, height, and which neighbours can be walked to
+(`landRegions`, `mauri_terrain.js:666`, run for the whole land).
+
+An animal reconsiders now and then, or when hungry, cold, crowded or frightened. It scores only
+patches it has **seen or can see the edge of**: food per head, less crowding, danger, cold and the
+walk, plus familiarity, company and some noise. It leaves only for something clearly better. Then
+it walks the route leg by leg on today's `_boundFor`, eating, fleeing and sheltering on the way
+as it does now, and makes its home where it settles.
+
+Reasons to move, all of them things on the land:
+
+- **Food runs down** where many have eaten. The player's own successful quadrant is the one most
+  worth leaving.
+- **The season.** Each moa's preferred height already drops in winter and climbs in summer
+  (`_updateSeasonCache`, `mauri_moa.js:217`).
+- **Growing up.** Young adults leave home, which is how small groups found new ones.
+- **Danger and disturbance**, **company**, and **the ice closing a pass**.
+- **The player**: a line of favoured food across a pass, shelter along it, storms that bend a walk
+  (`stormAttract`), and a glade at the far end. (Glades are part of the land, not a tool.)
+
+### 3.4 What off-screen life may tell the player
+
+Hatching, catches, deaths and nests currently announce themselves, pay mauri, fire tutorial events
+and play sounds from 20-odd places in `mauri_simulation.js` alone. One gate, `sim.witness(pos)`,
+decides: in view, it happens as now; out of view, it is written to the life records and nothing
+else. A year-turn summary and the map (Phase 8) are how the player hears about the rest.
+
+---
+
+## 4. Where emergence will be hard
+
+Places where one calculation does the job today. "Hard" means there is no obvious behaviour to
+replace it with, or that removing it exposes something else.
+
+### The hard ones
+
+| # | The calculation today | Why it resists | What replaces it |
+|---|---|---|---|
+| 1 | **Next year's cast.** `default + min(3, max(0, round((held last time − default) × 0.25)))` (`_computeYearStartPops`, `mauri_sketch.js:3552`) | It can only ever *help*: a disastrous year is forgiven in full, and a brilliant one gains at most 3. A real crossing swings both ways and can feed on itself, up or down | A census of who is there (Phase 5), with the safety net of #2 |
+| 2 | **Floors.** A respawn every 90 frames (`:3514`), no starving and no hunting at the floor (`isSpeciesProtected`, `mauri_simulation.js:1412`), a raised start for focus species | They hold up the whole cast (section 2). Simply deleting them gives upland moa and nothing else | Phase 4 first: slower lives, local limits, sharper niches. Then newcomers who *walk in* from the edge of the land after a species has been gone a year |
+| 3 | **The herd follows the camera.** Each year's cast is set down wherever the view goes (tour NE → NW → SW → SE, `mauri_terrain.js:185`) | Animals have no reason to want what the camera wants. The turn into summer sends moa *uphill, east*, against the first leg (NE → NW) and with the third (SW → SE). The two north–south legs have no slope to follow at all | Food, crowding, dispersing young and the player's corridor (3.3). Moving the year's turn to autumn would help the first leg. See decision 1 |
+| 4 | **Forest dying back.** A tree outside the band stops feeding but never dies (`mauri_plant.js:415`); each visit regrows 0.4 × the last forest count at random spots (`_restoreForestLegacy`, `mauri_simulation.js:374`) | Nothing dies of climate or seeds itself at scale, so there is no rate to inherit. Too fast and the ice strips the land before birds can spread seed; too slow and there are no refugia | Trees out of the band for several years die; seeds carried by birds, or fallen near a parent, take only in the band (Phase 6) |
+| 5 | **How many eagles.** A ratio to *all* moa, with a cap, both ramped each loop (`_tryReproduce`, `mauri_eagle.js:1145`; `_applyFreeplayYearPressure`, `mauri_sketch.js:3629`); respawned when gone | One land-wide ratio lets eagles in the east be fed by moa in the west. It is also the main difficulty dial | Each pair holds a range and breeds on what it catches there. Keep the ratio as a ceiling until the local rule is tuned |
+| 6 | **Difficulty.** Wild plant density eases from 1 to 0.6 by year 8 (`:3629`); the ice deepens once a loop (`:3988`) | The density number is read only when plants are *spawned*, so with lasting plants it does nothing at all. Difficulty then depends on the forest, which depends on #4 | Less habitat, so more mouths per patch, closer to the eagles. Watch the curve in batch runs; keep one honest dial (the pace of the ice) |
+| 7 | **Moa left behind.** Returning after an absence: 3, 4 or 5 birds for 0, 1–7, or 8+ (`_applyZoneMoaCarry`, `:3669`) | It guarantees the zone's own moa is always there to be the focus | They lived there the whole time. The focus is chosen from who is present (Phase 7) |
+| 8 | **Limits on numbers.** Breeding slows from 12 to 34 moa *in total* (`mauri_moa.js:347`); 20 a species, 60 in all, 10 to 14 a flock | Counted over the whole land, a crowd in the west would stop breeding in an empty east | Crowding read from the animal's own patch and its neighbours. Keep a high land-wide ceiling for safety only |
+| 9 | **The sex of a hatchling** is whichever its species has fewer of (`mauri_simulation.js:2018` on; founders, `:621`) | It quietly rescues small groups. Two sisters crossing a pass should be a dead end, or a reason to seek company | A coin flip in the living world, with lone birds drawn to others. Expect more local die-outs, and tune #2 for it |
+
+### Awkward, but with a clear answer
+
+| # | The calculation today | What replaces it | Phase |
+|---|---|---|---|
+| 10 | **Newcomers on a timetable**: 3 kākā in year 1, 4 kākāpō, 3 kōkako (`introduce`, level `:200` on) | They live in another quadrant from the start, and the year reaches them. Kākāpō cannot fly and barely moved in the probe, so their home must be chosen well | 7 |
+| 11 | **Mast seeding**: 2 kākā and 1 kōkako appear (`mauri_sketch.js:3929`) | Fruit draws birds from neighbouring quadrants; more chicks follow | 7 |
+| 12 | **No eagles, so one species is flagged to boom** (`_updateEagleBoom`, `:4095`) | Delete the flag. Moa without eagles survive more; that is the boom | 4 |
+| 13 | **A herd set down around its nest** (`_placeDesignatedNest`, `mauri_simulation.js:458`) | The nest goes where the herd already is | 2 |
+| 14 | **Remembered stands** replanted on return (`:299`) | They never left | 2 |
+| 15 | **Plants share 50 updates a tick** whatever their number (`updatePlantsBatched`, `:1982`), so each plant regrows more slowly the more there are | Scale the share with the number of plants. Decide the regrowth rate on purpose, since it sets the food supply | 1 |
+| 16 | **Losing**: any focus species at zero ends the run | Gone from the quadrant is a missed goal; gone from the land ends the run (decision 2) | 7 |
+| 17 | **Income** from land-wide counts (`ecosystemStats`, `mauri_sketch.js:3222`) | The same formula over the quadrant in view | 3 |
+
+### Leave these as calculations
+
+Not everything should emerge. The season clock, the glacial curve (`ClimateDrift`), tool prices,
+the income formula and the goals' targets are the rules of the game, and the player needs them
+to be predictable. The mast year stays the player's goal too (400 mauri, then the bloom).
+
+---
+
+## 5. Phases
+
+Each phase leaves a playable level. **Done when** is the gate: no phase is marked built until its
+gate has been checked and recorded in section 8.
+
+### Phase 0. Baseline and tools (small)
+
+- [ ] Turn the probe into a repeatable tool: many seeds, no drawing, one line a year with the
+      census by quadrant, births, deaths by cause, crossings, forest share and tick cost.
+      `tools/batch.js` is the base; it needs Playwright, which is not installed on this PC.
+- [ ] A stand-in player for Endless (feeds and shelters the focus species), as "The Tops" has.
+- [ ] Baseline of today's Endless: 20 seeds, 12 years, so "as hard as before" has numbers.
+- [ ] Tick cost of the whole land on the weakest tablet we support.
+
+**Done when** the baseline is saved under `tests/living/` and the tablet figure decides whether a
+coarse tier is needed.
+
+### Phase 0.5. Endless Simulation: four living quadrants (built 2026-12-11)
+
+A playtest level beside the old Endless (menu: Classic; `?level=endless_simulation`), to compare
+the two by playing. Its first version carried most of the animals along with the view. After the
+user's notes (section 9) it was rebuilt so that places live on and only a few moa go with you.
+
+- [x] **Every quadrant lives on** (`mauri_quadrants.js`, `mechanics.livingQuadrants`). There is one
+      Simulation; each quadrant's contents (animals, plants, nests, eggs, timers) are put into it in
+      turn for an ordinary step. So there is one set of rules, in view or out of it. Out of view
+      nothing is drawn, heard, announced or paid for. All four cost 0.5 to 1.1 ms a frame together.
+- [x] **A few go with you.** One moa, and one more for each of the year's goals you meet, sets off
+      for the edge in spring (`followers`). At the turn of the year they walk in over the next
+      quadrant's edge (`mauri_crossing.js`), under a storm, to the nearest glade.
+- [x] **Spillover.** Grown young with no nest, or from a crowded herd, leave for the neighbour with
+      the fewest of their kind. Birds from a full flock fly over too, or away beyond the land.
+- [x] **Glades in place of the waterhole tool.** Each quadrant has up to two small lakes with
+      green food round them, set into the land as it is made. Herds go down to them in autumn and
+      home in spring. A glade feeds about seven moa well and a bigger crowd less each, which is
+      what limits a quadrant's numbers.
+- [x] **The story levels' life cycle.** A chick stays by its mother two years and is grown at three
+      (stout-legged moa two, giant moa eight). One egg every year or two, in the kind's season. A
+      hen can't lay until she has a nest: she takes a place at one, or waits two years and makes
+      her own. A nest the player founds is room at once, and the best there is
+      (`nestingSites.founded`). Nests nobody uses fade; a hen whose nest the ice took rebuilds.
+- [x] Storms as cloud cover for every moa, and the story levels' plants by the season.
+- [x] Goals count from who the year opens with, residents and followers (one more moa, two more of
+      a bird), not from a score.
+- [x] The ice still deepens every four years. Every quadrant is refitted to the new land then:
+      forest is lost, nests under the ice go, and animals move to open ground.
+- [x] **The year changes in one move** (2026-12-12, `mauri_landview.js`; the old Endless too). The view
+      eases from one quadrant to the next over about three seconds, past the country left behind and
+      into one already standing. When the ice deepens, the new land is made a little at a time over
+      the half year before, and the ground rises from the old shape to the new as the view moves and
+      draws back. Fast-forward waits for it. The simulation's own timing is as it was.
+- [x] **The second screen** (2026-12-12, **Q** in play, `second_screen.html`): all four quadrants at
+      once in another tab, for watching the ones out of view while tuning.
+- [ ] **Still resting on calculations:** the focus kinds open a year with at least 4; the last two
+      of any other kind can't be hunted or starve; a kind with hens and no cock (or the reverse)
+      gets a stranger from beyond the land when no neighbour can spare one; birds have a
+      ceiling; Pouākai are counted as a tenth of the moa, and more each loop (a young one comes in
+      from beyond the land where there is room for it). *The Emergent rules (below) take away the
+      floors for kinds other than the year's own, and the count of the Pouākai.*
+- [ ] **Still not simulated:** the ground between two quadrants. An animal that leaves one edge is
+      set down on the next (Phase 1 and Phase 5).
+
+**Rule sets (2026-12-12, `ENDLESS_BENCH.md`).** The level's start screen has two rows of rule sets to
+choose between (kept for the next visit; `?rules=first|tuned|tended|living|emergent` for one visit). Each is a
+set of changes to the dial, built on the one before it:
+- **First build**: the mode as it was first built (the default).
+- **Tuned**: fewer kinds of moa to a quadrant and more of each, followers on top of the floor, gentler
+  years out of view, one goal for each way of helping, birds that breed for being fed.
+- **Tended**: what you plant in a place lasts. Lancewood seeds itself from a grown stand, and speargrass
+  from a worn-out patch; both are kept when the land is remade each loop. A hen well fed on her favoured
+  plant lays as at a nest you founded. A meal goes further out of view. Young moa who leave home make
+  for favoured food. The score counts the moa of all four quadrants.
+- **Living land**: Tended, on a land with stands of forest through its lowland (a corridor of
+  lancewood can join them for the bush moa), and under the forest a Pouākai sees a moa only from
+  close by. The pātōtara patch is the berry cache too, and the Berry Cache tool is gone. Kea come to
+  it from up to 300 away and feed there, and a kea hen in its ring may lay there (kea nest in winter,
+  in a short window, and before this hardly ever caught it perched with a full crop). Set where no moa
+  nest, it gathers the flock and grows it. Set by a nest, it brings the kea down on that nest. A raid now goes by numbers: even (48%)
+  when the kea match the nest's moa, 12 points better for each kea more and worse for each one short.
+  Kea two or more up who win take the nest: its clutch goes, its moa move to another of their nests,
+  and through the next season no moa lays there while the kea feed round it. So with many kea about,
+  berries by your own moa are a danger, and other food is the better choice. Sprouted, the berries
+  are a rich meal for any moa (1.3 times), and they count as her own favoured food toward a second
+  egg. Forest Seed draws a kākā in from a neighbouring quadrant (or from beyond the land), up to two
+  a year, and the quadrant's forest band reaches further from the next loop, against the ice.
+- **Emergent** (2026-12-13): Living land with less held up by calculation.
+  - *Pouākai live by their prey* (`mechanics.eagleLife`, `mauri_eyrie.js`). No ratio to the moa, and
+    no holding back from the hunt above it. Each pair has an eyrie, the highest ground near where it
+    hunts, drawn with the nests. After a kill a Pouākai stands two seconds where its prey fell, flies
+    home and roosts until it is getting hungry. A hen lays one egg in spring, at the eyrie with her
+    mate there, once she has made two kills since she last laid, and only where there are six moa
+    within 300 of the eyrie for each grown Pouākai nesting near. The young are grown at two; an old
+    one dies at about eight. Hungry birds starve as before. (Kills alone weren't enough: a hungry
+    Pouākai always finds something, a bird if not a moa, so how often it eats hardly changes with
+    the moa's numbers. In the first bench the Pouākai climbed from 10 to 19 across the land while the
+    moa fell from 67 to 16.) A moa is a meal that lasts: it feeds a Pouākai 25 more than its hunger
+    shows, so it grows no hungrier for a while (without that, each killed more than the old ones,
+    which held off above their share). A grown young one with no mate leaves in autumn for the neighbouring
+    quadrant with a mate for it, or the most moa for each Pouākai. A quadrant with eight moa and no
+    Pouākai, or none that could pair, is found by one from next door, or after two seasons by a young
+    one from beyond the land. The flock cap (6) stays. Moving its hunting range no longer moves its
+    eyrie, unless the range is now far from it.
+  - *Quiet returns* (`livingQuadrants.returns`): no floor in the year for any kind but the year's own,
+    in view or out of it. A kind that dies out of a quadrant is back as the next year begins, a hen
+    and a cock over an edge the land doesn't share, with nothing said (`QUADRANTS._quietReturns`).
+  - *Kea come downhill* (`livingQuadrants.keaDownhill`): the two quadrants lower than the land's
+    middle height are downhill. As winter comes to one in view, an uphill neighbour with more than
+    four kea sends kea down to nest in its forest: a hen and a cock where it can spare two, and
+    where it can spare one, a hen if there are cocks here (else a cock, if there are hens). They
+    feed in the forest and stay by their perch there whatever its height (a kea otherwise keeps to
+    its band on the hills, and ate nothing below it, so a hen come down had no food in her crop and
+    couldn't lay). Whether a hen lays is the kea's own chance, as anywhere. In spring they fly home
+    if there is room.
+  - *The Rimu Scramble seeds forest* (`mechanics.scrambleSeeds`): two young trees round each rimu
+  it shakes, the player's sowing (they count as Forest Seed's do).
+
+**For every rule set (2026-12-13).** The "none caught" goal is no longer served (it was missed in
+nearly every year of a real 22-year run, and Storm's cover is rewarded through the herd goal anyway).
+A Pouākai no longer chases a bird it would be refused at the strike, one held at its floor
+(`mechanics.eagleSparesFloor`): it used to lock on, dive, be refused and lock on again at once, back
+and forth over a kōkako. Forest Seed and the Scramble wear the Mauri colours, and tapping a pātōtara
+for berries in winter shakes it with a pale blue frost outline. (In every level, the tools now swap at
+a season's turn with an eased slide and fade, and the Mauri dial and tool panel ease along with them.)
+
+`tools/ecobench.js` plays the mode hundreds of times with stand-in players. The dial is
+`ENDLESS_SIM_DIAL` at the top of `levels/level_endless_simulation.js`, who lives where at the start is
+`ENDLESS_SIM_CAST`, and the sets are `ENDLESS_SIM_RULES` (`ENDLESS_SIM.use(key)` puts one in force).
+To lean less on floors, lower `floors.other` to 0 first: the stout-legged, giant and heavy-footed moa
+are the ones it holds up.
+
+**Start zoom (2026-12-12).** On the endless levels (`worldGrid.zoomByLoop`), a notched slider on the
+start screen sets how close the land opens, from wide (1.4) to close (2.3); the default, 1.9, is the
+zoom the levels were built at, two notches from the close end. Every loop's zoom is scaled by it. It is
+part of a run's seed: high scores keep it, Restart and Replay use it, and a seed's code carries it
+where it isn't the default ("4821-z6", in "Play a seed…" and `?seed=`; `?zoom=6` too).
+
+**The screen in play.** Under the goals, "Migrating next summer" lists the moa who will go on with the
+view (a dot: at the edge already; a ring: who would go if the year ended now). Below it, in red, "[kind]
+has left this forest patch!" for 20 seconds when a kind of moa or bird that was in the quadrant in view
+is gone from it, died out or over an edge (`QUADRANTS._watchKinds`; not while the year turns). A nest
+the kea have taken has a dashed olive ring. The Mast Year bar sits over the Mauri dial and the tools.
+The mouse's side buttons slide the 3D view's angle while held.
+
+### Phase 1. One land (medium)
+
+- [ ] The new level and its flag; every new rule behind it.
+- [ ] Simulation bounds are the land; fixed quadrant size; the camera frames a quadrant.
+- [ ] Split the two meanings of `mapWidth/mapHeight`: the land (creature files) and the view
+      (`mauri_sketch.js`, `mauri_projection.js`, the GPU terrain). Includes the bird edge inset
+      (`CONFIG.viewInsetX`) and the relief height.
+- [ ] Plant updates scale with the number of plants.
+- [ ] Hold the ice at its year-1 level until Phase 6.
+
+**Done when** all four quadrants run, the year's move is a camera move with no fade or respawn, the
+frame rate matches today's, and replays of every other level are unchanged.
+
+### Phase 2. Lasting individuals (medium)
+
+- [ ] Life records on every animal, and an area census read from positions.
+- [ ] `sim.witness(pos)` on every notice, reward, sound and tutorial event.
+- [ ] Nests, eggs, stands and placed items persist; retire the reset code for this level.
+- [ ] Placed items keep their lifetimes while out of view.
+
+**Done when** leaving a quadrant for four years and returning finds the same individuals or their
+descendants, and nothing out of view makes a sound or pays mauri.
+
+### Phase 3. Local rules (medium)
+
+- [ ] `getSpeciesCount`, crowding, flock limits and income take an area; the living level passes one.
+- [ ] Eagles hold a range and judge prey by what is in it.
+- [ ] Hatchling sex by coin flip; lone birds seek company.
+
+**Done when** a crowd in one quadrant no longer affects breeding in another. Floors still on.
+
+### Phase 4. A cast that stands up by itself (large; the main risk)
+
+- [ ] Floors, immunity and the boom flag off, behind their own switch, so each can be compared.
+- [ ] Start from the numbers in "The Tops" (`levels/chapters_endless.js`), which keeps animals from
+      year to year with nothing protected and reached year 10 with a stand-in player on six seeds: slow breeding
+      calendars, young who disperse, a few arrivals from outside when a species runs low.
+- [ ] Sharpen what keeps five moa species apart: which plants each eats, cold, and forest cover.
+      Upland moa must not be the best at everything.
+- [ ] Arrivals walk in from the edge of the land instead of appearing.
+
+**Done when**, over 20 seeds and 8 years with the stand-in player and no ice, at least 4 of the 5
+moa species survive on 16 seeds, no species passes 60% of all moa, and starvation is not the cause
+of most deaths. (Starting targets; adjust them with the Phase 0 baseline.) If this gate can't be
+met, stop and rethink: everything after it depends on it.
+
+### Phase 5. Migration (large)
+
+- [ ] Patches, their readings and routes between them (new file, `mauri_routes.js`).
+- [ ] Journeys: the choice, the walk by legs, settling; and no more giving up beside a lake.
+- [ ] Young adults disperse. Birds choose a new home range by the same patch scores.
+- [ ] The player's levers across a pass: food lines, shelter, storms, water.
+- [ ] Retire `_computeYearStartPops` and `_applyZoneMoaCarry` for this level.
+
+**Done when** at least 80% of healthy moa that set out for the next quadrant arrive; a player who
+lays a corridor gets clearly more across than one who does nothing; and crossings without a player
+are neither near zero nor constant.
+
+### Phase 6. Living ice (large)
+
+- [ ] Store year-1 heights and rescale them in small steps each year, in place of the one jump a
+      loop. Year-1 heights are the safe base: at full ice the peaks are clipped to 1 and can't be
+      scaled back. (The rescale takes about 9 ms; `setGlacialAdvance` regenerates instead.)
+- [ ] The drawn mesh: lift the vertices in the shader with one uniform, and recolour the ground a
+      few rows a frame. A full mesh rebuild takes 1.5 s or more. **Try this first; it is the
+      phase's biggest unknown.**
+- [ ] Refresh each plant's height and biome, which are fixed when it is made.
+- [ ] Trees die after several years out of the band; seedlings take only inside it. This is a
+      deliberate exception to the rule "cold zeroes food value, never existence" in `MISTAKES.md`:
+      winter still never kills a tree, a changed climate does.
+- [ ] Animals, nests and eggs on ground that turns to ice: adults walk off it, nests are lost.
+- [ ] Passes that close are recomputed each year and shown to the player.
+
+**Done when** forest retreats into the west and the valleys without a script, animals retreat with
+it, losses rise with each loop about as steeply as the Phase 0 baseline, and a run can end because
+a refuge was cut off.
+
+### Phase 7. The years on top (medium)
+
+- [ ] The focus species is picked from who lives in the quadrant; if its natural focus is absent,
+      the goal becomes bringing them there.
+- [ ] Goals from the census; the loss rule (decision 2); mast draws birds instead of adding them.
+- [ ] Remove the eagle ratio ramp if Phase 6 is hard enough without it.
+
+### Phase 8. Letting the player see it (medium)
+
+- [ ] A small map of the land: ice, forest, who is where, which passes are open. *(The second screen
+      is a working drawing for us, not this. It could be the start of it.)*
+- [ ] A cue that animals are leaving, and where to. A year-turn summary: who came, who stayed.
+- [ ] Looking at other quadrants during the year, with the same camera by mouse or touch. *(Their
+      animals and plants are already drawn where they show past the window's edge: `SCENERY`.)*
+- [ ] Tips for the new idea: *what you do here decides who arrives there.*
+
+### Phase 9. Switch over (small)
+
+- [ ] 20-seed comparison with the baseline, then playtests. Replace the old level only after that.
+
+**Order.** 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7, with 8 able to start after 5. The test of the mesh in
+Phase 6 can run at any time after 1 and is worth doing early.
+
+---
+
+## 6. Decisions needed
+
+1. **Who leads, the camera or the animals?** *Recommended: keep the fixed tour for the first
+   version*, because the goals and toolbars are written around it. Once journeys work, try letting
+   the player choose the next quadrant; it removes problem 3 altogether.
+2. **What ends a run?** *Recommended:* a focus species gone from the whole land. Gone from the
+   quadrant is a missed goal.
+3. **Can a species be lost for good?** *Recommended: no, but nearly.* After a year without it, one
+   or two walk in from the edge, unless the ice has closed the way.
+4. **Quadrant size.** *Recommended:* today's opening size, which makes a crossing about a season.
+   Larger is grander, and slower to cross.
+5. **When does the year turn?** Summer, as now, or autumn, when animals are already heading down
+   and west. *Recommended:* leave it until Phase 5 shows how the first leg behaves.
+
+---
+
+## 7. Risks
+
+- **Phase 4 may take several rounds of tuning.** It is ecology work, not engineering, and it can
+  only be judged over many seeds.
+- **Long runs are harder to test.** A mistake in year 2 shows up in year 9. Batch runs are the only
+  real defence.
+- **Crossings the player can't see feel random.** If Phase 5 works but nobody notices, it has
+  failed. Bring the simplest part of Phase 8 (an arrow and a count at the pass) into Phase 5.
+- **Frame rate changes breeding** (section 2). Fix the per-tick rolls in Phase 3, behind the flag,
+  or a slow tablet plays a different game.
+- **Shared code.** Almost every file here also serves the modules and the campaign. Each new rule
+  needs its flag, and each phase a replay check.
+
+**Worth having elsewhere:** a family that stays in its own quarter while the view is away
+(`CAMPAIGN_PLAN.md`, tile 7f), panning and zooming by touch, and lands that split apart, for
+teaching how one species becomes two.
+
+---
+
+## 8. Verification record
+
+| Date | What was checked | Result |
+|---|---|---|
+| 2026-12-11 | Probe: whole land as one simulation, seeds 1–3, 4 years, no player or floors | Runs without error; 0.34–0.53 ms a tick; cast collapses to upland moa |
+| 2026-12-11 | Probe: today's single window (NE) with floors off, seeds 1–3 | Two of three had no moa by the end of year 2 |
+| 2026-12-11 | Probe: longer steps (1, 2 and 4 frames), seeds 4–6, 2 years | Average births 109, 92 and 62 |
+| 2026-12-11 | Probe: 180 moa sent one quadrant over, 3 lands | 64 arrived, 81 gave up, 35 starved; median 0.99 seasons |
+| 2026-12-11 | Rescaled year-1 heights against the generator at 0.22, 0.44 and 0.6, one land | Identical to six decimal places |
+| 2026-12-11 | Land survey: 12 lands at four stages of ice | Table in section 2 |
+| 2026-12-11 | *First version.* Endless Simulation, a scripted stand-in player who feeds the focus moa, founds a nest and covers hunted ones: seeds 1–4 for 6 years, 5–8 for 9 | All eight survived. Focus herds usually went from 4 to 6 or 7 in their years, 11 at best |
+| 2026-12-11 | *First version.* Endless Simulation, nobody playing: seeds 1–3, 5, 6 | All five lost a focus moa, in years 2, 3, 3, 5 and 6 |
+| 2026-12-11 | *First version.* Endless Simulation, storms only (no feeding, no nests): seeds 5, 6 | Both lost, in years 2 and 5: cover alone isn't enough |
+| 2026-12-11 | *First version.* Walks in from the edge (seeds 5, 6 and tended 7, 8) | 595 of 665 arrived; 27 gave up, 43 died on the way. Before walks could restart after a chase, about a third gave up |
+| 2026-12-11 | *First version.* Who the floors hold up in Endless Simulation | Stout-legged, giant and heavy-footed moa sit at their floor of 2 from about year 3 |
+| 2026-12-11 | The old Endless with the same stand-in, seeds 1–3 | The focus moa ends most of its years at 14 to 20, the other zone moa at 0 to 3; the next year starts again from about 4 |
+| 2026-12-11 | Four living quadrants, nobody playing: seeds 1–6, run without drawing | All six lost a focus moa, in years 5, 5, 8, 9, 9 and 9. No errors |
+| 2026-12-11 | The same with the stand-in player: seeds 1–6, 13 years | Five reached the end of year 13; seed 6 lost in year 13. One to four moa came on with the view in nearly every one of the first five years, none to three later. Each place held 6 to 24 moa throughout, mostly 9 to 17 |
+| 2026-12-11 | Cost of all four quadrants together, without drawing | 0.5 to 1.1 ms a frame |
+| 2026-12-11 | Who the floors still hold up | As before: stout-legged, giant and heavy-footed moa sit at 2 to 3 in most places |
+| 2026-12-11 | Old levels unchanged: all 30 other levels, and longer runs of three (the old Endless for five years), same seed and steps on the original code and the new | Every animal in the same place |
+| 2026-12-12 | Year changes drawn frame by frame in Endless Simulation, one run from year 1 into year 5 (seed 3) | Longest step 3.4 ms at the ordinary changes and 11.2 ms at the 4 to 5 change, which used to stop for about a second. No single frame jumps; the new land was ready in time |
+| 2026-12-12 | The same at 4 to 5 and 8 to 9 in fast-forward, in the old Endless, and in the flat 2D view | Smooth; longest step 14 to 16 ms |
+| 2026-12-12 | The land's edges in 3D: four quadrants and 18 other levels, at the leanest and flattest angles | No bare edges or seams found |
+| 2026-12-12 | Second screen: what it costs the game | 0.3 ms an answer, 2.8 ms at most; nothing when closed |
+| 2026-12-12 | Old levels unchanged by the view work: all 30 other levels, the old Endless into its fifth year, the endless chapters into their third | Every animal in the same place, the same Mauri |
+| 2026-12-12 | Benchmark: 962 runs of 8 to 20 years by 16 kinds of stand-in player (`ENDLESS_BENCH.md`) | As it was: nobody playing met 30% of goals, a learner 33%, a good player 72%. Tuned: 17%, 43%, 64%. One crash found and fixed |
+| 2026-12-12 | Old levels unchanged by the tuned rules: the old Endless for 30,000 frames with tools placed, two classic levels and three story modules for 9,000, against the last commit | Every animal in the same place, the same Mauri |
+| 2026-12-13 | Old levels unchanged by the Emergent work: the old Endless for 30,000 frames, two classic levels and three story modules for 14,000, tools placed, same seed, against the code before it | Every animal in the same place, the same Mauri. Endless Simulation's First build the same too with the floor-chase fix switched off; with it on (as shipped) it differs from about the end of the first season, as expected |
+| 2026-12-13 | Emergent, nobody playing, seed 3 for 5 years, run without drawing | No errors. Eyries made, eggs laid at them, young Pouākai crossing to new quadrants, a kea pair down from the tops, kinds quietly back. Lost in year 5 |
+| 2026-12-13 | Benchmark `emergent` and `emergent2` (216 runs, seeds 31-42, 10 years, three stand-ins; `ENDLESS_BENCH.md` section 8) | Emergent meets as many goals as Living land or more (0.68, 1.19 and 2.09 a year against 0.48, 0.93 and 2.03) and keeps more of the year's moa in the land (a learner's after eight years: 43 against 33). Its Pouākai fall from 9 to under 8 across the land as the moa thin, where Living land's are dealt up to 14. No errors |
+| 2026-12-13 | Twenty years, Emergent against Living land (`emergentLong`, 32 runs, seeds 43-50) | Emergent's Pouākai stayed between 3 and 12 across the land, rising and falling with the moa; Living land's were dealt up to 13 to 17. Nobody playing lasted 14.9 years under Emergent, 10.9 under Living land; the tender met 2.07 goals a year against 1.74. No errors |
+| 2026-12-13 | Emergent's herd goal at two more than the year opened with (`emergent3`, 72 runs) | Harder for everyone alike (nobody 9%, learner 48%, tender 70%, against 28%, 70% and 88%); kept at one more |
+| 2026-12-13 | Downhill kea and the Scramble's trees, watched in one run (seed 3, 4 years) | A hen came down to the low quadrant in view, which had a cock, and went home in spring. She had no food in her crop until kea that have come down could feed below their band; then she came to the kea's own chance of laying, and missed it. The Scramble's two trees were alive and growing a year on |
+| 2026-12-13 | In the browser: the tools' slide and fade at a season's turn, the frost outline, the eyrie drawn in 2D and 3D, the Scramble's young trees (3 rimu shaken, 6 trees), the five rule sets on the start screen | As intended. Only the old missing sound and sprite files in the console |
+
+**Not checked:** drawing the whole land, tablets, and any run with a real player. The stand-in is a
+simple script, so its results say whether a run is stable, not whether it is fun.
+
+## 9. Decisions log
+
+| Date | Decision |
+|---|---|
+| 2026-12-11 | Plan written. Proposed: full detail everywhere instead of a simplified off-screen tier, on the cost measured |
+| 2026-12-11 | The user asked for a playable first step before the living land: "Endless Simulation", a parallel mode with the story levels' tools, cloud cover and breeding year, the moa simply moved to the edge they would come from |
+| 2026-12-11 | The user: balance should come to depend less on population floors, but keep them for now; Pouākai can be made emergent later |
+| 2026-12-11 | In that level the off-screen quadrants are not simulated, and the year engine is shared with the old Endless behind `yearCrossing`, so the old level plays as before. *(First half replaced by the next rows.)* |
+| 2026-12-11 | The user, after the first version: not half the forest should go from quadrant to quadrant, only a few, set by how well the year went. Each quadrant has a life of its own, with some spillover, balanced so that play works while places you can't control carry on |
+| 2026-12-11 | The user: waterholes are not a tool. They are natural lakes the moa migrate to, called "glades" |
+| 2026-12-11 | The user: moa have the story levels' realistic life cycle, taking years to grow and to settle a nest |
+| 2026-12-11 | Chosen for that: step each quadrant's contents through the one Simulation, rather than build one large land now (Phase 1). It gives living places at once; animals still step over the gaps between windows |
+| 2026-12-12 | The user asked for a second screen showing all four quadrants, choices for the 3D view's angle, and year changes that feel continuous, above all in fast-forward from a 4th year to the next 1st, with no messy ground at the edges |
+| 2026-12-12 | Chosen for that: the simulation's year change is untouched, and the view runs its own longer, eased move over the top. Plants past the window are for show, except in Endless Simulation, where the neighbours' own are drawn. Fast-forward drops to normal speed while the view moves. The second screen keeps the game running when its tab is hidden |
+| 2026-12-12 | The user asked for a benchmark to find how to give goals, set populations and make the player's use of the ecology count. Result: `ENDLESS_BENCH.md`, and a tuned preset behind `rules=tuned`. Whether it becomes the mode's default is the user's to decide |
+| 2026-12-13 | From a real 22-year run, the user asked for: no "none caught" goals; a smoother toolbar change; kea from a full flock uphill joining a downhill quadrant's forest to nest; no Pouākai chasing a kind held at its floor; other kinds quietly back the next year instead of held at a floor; Pouākai that rise and fall with their prey, from an eyrie they go home to and mate at, standing a moment where the prey fell; a Scramble that seeds forest; the Mauri colours on Forest Seed and the Scramble; a frosty shake for pātōtara tapped in winter; and more benchmarking, with each definite tuning added as a rule set |
+| 2026-12-13 | Chosen for that: the gameplay changes are a new rule set, **Emergent** (from Living land), and the default stays First build. The goal, the floor-chase fix and the screen changes go to every set, as fixes did before. "The current quadrant" is taken as the one in view: kea come down only to a downhill quadrant you are watching, in its winter. A hen's laying looks at the moa round her eyrie, since kills alone didn't follow the prey |

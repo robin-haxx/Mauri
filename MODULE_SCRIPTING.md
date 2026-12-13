@@ -268,7 +268,7 @@ An action is an object with **one** verb, or a function `(x) => {}`. Actions go 
 
 | Verb | Value |
 |---|---|
-| `eagle` | `{ which = 'all', near, hunger, watch, grace }`. `which`: `'all'`, `'nearest'` (to `near` or `watch`), or a ref. `hunger`: 0–100 (they hunt above about 45). `watch`: move their patrol over a place. `grace`: seconds the eagle chases but can't strike (a "last chance"). `away`: seconds it flies off over the nearest edge on an errand (tile 1: scuffling with the kea), out of sight and out of the hunt, then back to its patrol (over `watch`, if given); `hunger` is then its hunger on its return (`HaastsEagle.sendAway`). |
+| `eagle` | `{ which = 'all', near, hunger, watch, grace }`. `which`: `'all'`, `'nearest'` (to `near` or `watch`), or a ref. `hunger`: 0–100 (they hunt above about 45); a higher hunger than now is climbed to over a few seconds, about 7 a second, so the bar is seen to drain (`HaastsEagle.hungerTo`); a lower one is set at once. `watch`: move their patrol over a place (kept 80 px inside the land, so a place by the edge is circled from a little inside it). `grace`: seconds the eagle chases but can't strike (a "last chance"). `away`: seconds it flies off over the nearest edge on an errand (tile 1: scuffling with the kea), out of sight and out of the hunt, then back to its patrol (over `watch`, if given); `hunger` is then its hunger on its return (`HaastsEagle.sendAway`). `spare`: a list of species no eagle hunts until a later `{ eagle: { spare: [] } }` lifts it (`Simulation.eagleSpare`; it still starves as usual). Tile 2 spares the upland moa until its nest raid is over. |
 
 ---
 
@@ -447,6 +447,7 @@ sites: {
 | `biome` | `biome` (key or keys), `near`, `far` | A spot in that biome, nearest `near` (`far: true`: furthest) |
 | `high`, `low` | `near`, `within = 200` | The highest / lowest walkable ground |
 | `open` | `near`, `dist = [60, 140]` | Open, placeable, non-forest ground at that distance |
+| `refuge` | `near`, `from` (more homes), `biome` (default: biomes with forest trees), `dist = [140, 260]`, `ideal`, `within` | A winter waterhole: a glade in the biggest stretch of forest downhill of every home, `dist` from the nearest, favouring the forest's body, the main slope, few trees close by and a clear walk down. With no forest below, the lowest ground within `within` (560). Upland moa drift into the montane forest in winter, so the refuge is on their way |
 | `edge` | `side` ('north', 'south', 'east', 'west'), `near` | Walkable ground by that edge |
 | (none) | `near`, `dist: [a, b]` | Any walkable spot at that distance |
 | | `{ x, y }` / `{ fx, fy }` | A fixed point / shares of the map |
@@ -737,14 +738,15 @@ per-level override of a placeable. The ones added for the modules, and the file 
 | `placeableQueryRadius: 100` | How far a moa notices placed items (80 otherwise; storms are wide). | `mauri_moa.js` |
 | `eagleTelegraph: { graceSec, warnBelow }` | The visible wind-up. Every fresh hunt opens with `graceSec` seconds in which the eagle chases slowly and can't strike, its "!" showing. The eagle commits to the bird it picked while it can see it and it is in range; any change of target is a fresh hunt with the full window, so no bird is struck without a wind-up on it. Within `warnBelow` of its hunt threshold its hunger bar pulses amber. A tap on an eagle says in words how hungry it is and what it is doing. | `mauri_eagle.js`, `mauri_sketch.js` |
 | `eagleSurplusPreference: true`, with `eaglePreyPopThreshold` and `eagleScarcePreyPenalty` | To a hunting eagle a species with numbers to spare reads as nearer, and one at or under the threshold as further, so a bird kept from one moa turns to the herd. | `mauri_eagle.js` |
-| `keaRaidsEggs: 'odds'`, with `keaRaid: { baseSuccess, moaPenalty, minSuccess, moaRadius }` | A kea that reaches an egg at a nest rolls the raid odds, which fall with every moa within `moaRadius`; a failed raid shoos it off. Both outcomes fire `nest_raid`. | `mauri_kea.js`, `mauri_simulation.js` |
+| `keaRaidsEggs: 'odds'`, with `keaRaid: { baseSuccess, moaPenalty, minSuccess, moaRadius, lureReach, unsettle, unsettleRadius, unsettleDist }` | A kea that reaches an egg at a nest rolls the raid odds, which fall with every moa within `moaRadius`; a failed raid shoos it off. Both outcomes fire `nest_raid`. Berries direct it: a kea drawn to berries (a Berry Cache, or sprouted pātōtara with `keaBerryLureRadius`) goes for the moa egg nearest them within `lureReach` (150; 0 turns this off), else it takes an egg it comes across. A raid that takes an egg sends that egg's herd to a new home range `unsettleDist` (220) away, unless it is the focus species, a named bird or one on a story's walk (`unsettle: false` turns this off). Placing or moving berries shows the odds at every nest in reach. | `mauri_kea.js`, `mauri_simulation.js` |
 | `keaBerryLureRadius: 400` | Sprouted pātōtara draws kea from that far. | `mauri_kea.js` |
-| `sproutPatotara: true`, `placedPlantsSeasonal: true` | A placed pātōtara patch is bare until the player sprouts it (press and hold), and the plants it grows follow the seasons: nothing to eat on them in winter, when the patch neither attracts nor feeds. | `mauri_sketch.js`, `mauri_plant.js`, `mauri_placeable.js` |
+| `sproutPatotara: true`, `sproutWharariki: true`, `placedPlantsSeasonal: true` | A placed pātōtara patch is bare until the player sprouts it (three quick taps; a press and hold moves it), and the plants it grows follow the seasons: nothing to eat on them in winter, when the patch neither attracts nor feeds. With `sproutWharariki`, wharariki starts as a small young clump with nothing to eat, and three taps grow it, in any season (winter too); grown, it feeds in full all year, and shows its flowers by itself in spring and summer (`HAND_SPROUT` in `mauri_plant.js`). Pātōtara, sprouted or wild, drops its berries as winter comes in and stands bare till spring. | `mauri_sketch.js`, `mauri_plant.js`, `mauri_placeable.js` |
 | `seasonalBirdBreeding: 'calendar'` | Kea, kākā, kōkako, kākāpō and the giant moa breed by the `calendar` in their species data: `lay` (the season) with `layFrom`–`layTo` (how far through it), `clutch: [min, max]`, `every: [min, max]` years between clutches, `maturityYears`, `success` (the chance of a clutch in a given year; `mastSuccess` in a mast year). Species without a calendar breed as before. | `mauri_kereru.js`, `mauri_moa.js`, the species files |
 | `eagleHuntsFlyers: true`, with `eagleFlyerHungerGate`, `eagleFlyerPreyPenalty`, `eagleFlyerFeed` | A hungry eagle takes flighted birds too (an older flag; `bird_killed` now reports it). | `mauri_eagle.js` |
 | `hungerRateMult`, `juvenileHungerMult` | Scale how fast every moa, or a chick, gets hungry. A small land starves a family at the open rate. | `mauri_moa.js` |
 | `populationFloors: { species: n }` | A species the eagle can't take, and hunger can't kill, below `n`: the herd a lesson needs. | `mauri_simulation.js` |
 | `coverSendsEagleAway: { after = 2, sec = 45 }` | Each time the bird an eagle is on gets under cover counts as a foil. After `after` of them in one hunger it gives that species up for `sec` seconds and moves its hunt to other prey, a plentiful species reading as nearer. Fires `eagle_gave_up`. | `mauri_eagle.js` |
+| `lancewoodGrove: { ferns = 5, fernGrowth = 0.25, fernRing, species = 'little_bush_moa', nest }` | On by default on a journey level. A lancewood stand the player plants in the forest (`forestBiomes`, else the podocarp and montane belts and the forest refuge, or beside a forest tree) brings up `ferns` young ferns round it. Two unspent stands within `nestingSites.foundRadius` (110) found a nest for `species` between them, while that species lives anywhere on the land; the nest is reserved for them, counted in `stats.groveNestsMade` (not the chapter's `nests`), and does not fire `nest_founded`. `nest: false` keeps the ferns only. A chapter's own `nesting` rule for lancewood takes its place. | `mauri_simulation.js` |
 | `moaCalendar: true` (with `seasonalBirdBreeding: 'calendar'`) | Every moa keeps its species' breeding calendar (the upland, little bush, stout-legged and heavy-footed moa have opt-in ones): one clutch in its season, years between clutches, years to grow up. A hatchling is sized by its year of birth, and counts as a juvenile for its whole first year. Asked of both partners, so a hen who has laid can't be courted again that year. | `mauri_moa.js`, `mauri_species_data.js` |
 | `familyLinks: true`, `juvenileFollow: { within, untilYears, pull }` | A chick knows its mother (an egg a level set down takes the nearest hen), keeps within `within` of her for `untilYears`, and the two stand close. | `mauri_simulation.js`, `mauri_moa.js` |
 | `focalSpecies: [...]`, `focalWildFoodMult` | Wild browse gives the focal species only this share of its food. What the player grows for them, and pātōtara the player has sprouted, feed in full, so tended food decides how well they breed and winter. | `mauri_moa.js` |
@@ -754,5 +756,44 @@ per-level override of a placeable. The ones added for the modules, and the file 
 | `noKinPairing: true` (with `familyLinks`) | A moa does not court its mother, father, chick, or a sibling by the same hen. On for every journey level (`CHAPTERS_KIT.journeyMechanics`). | `mauri_moa.js` |
 | `birdMaxPopulation: { kea: 6, ... }` | A cap per bird species for a level of small flocks; eggs in the nest count toward it. | `mauri_kereru.js` |
 | `ecosystemIncome: { base, perFocusAnimal, perAnimal }` | Mauri a second on a level of small herds: `base` while any focus animal lives, then so much for each focus animal and for every other moa and bird. Shown on the mauri dial. `noPopulationMilestones: true` switches off the older lump sums. | `mauri_sketch.js` (`Game.ecosystemIncomePerSec`) |
-| `huntCamera: { focusOnly }` (with the level key `userCamera`) | When the player is zoomed in and an eagle starts on an animal off screen (a focus animal, with `focusOnly`), the view eases to frame hunter and hunted, and back when it is over. Not while the player is dragging or holding an item. | `mauri_sketch.js` (`Game._onHuntStart`) |
+| `huntCamera: { focusOnly, zoomIn, maxZoom }` | With `userCamera`: when the player is zoomed in and an eagle starts on an animal off screen (a focus animal, with `focusOnly`), the view eases to frame hunter and hunted, and back when it is over. With `zoomIn` (any level): from the whole land the view closes in on each hunt (up to `maxZoom`, 2), framing the hunted animal, the eagle and the nearest storm while they fit, follows it, holds on a catch, and eases back. Each catch is said over the play area. Not while the player is dragging or holding an item, nor in a story moment or a chapter with an empty toolbar. | `mauri_sketch.js` (`Game._onHuntStart`) |
+| `chaseTire: { afterSec, overSec, to }` (on by default; `false` turns it off) | The animal an eagle is after tires: from `afterSec` (2) of the chase its top speed falls over `overSec` (2) to `to` (0.55) of what it was, and recovers once nothing is after it, so a chase closes rather than running the length of the land. | `mauri_eagle.js` (`chaseTireMult`), `mauri_moa.js`, `mauri_kereru.js` |
 
+
+---
+
+## 20. Levels from the Engine editor
+
+A level can also be made in the Engine's editor (`D:\ac.coding\Engine`) and sent here. It arrives
+as an ordinary chapters level: a file in `levels/editor/`, registered like any other, listed in
+the menu's **Workshop** section, and played by this simulation with these sprites and sounds.
+
+- **Sending.** In the editor's Export panel, "Send levels to Mauri"; or, from the Engine folder,
+  `node tools/to-mauri.js <project>` (`--check` to look first, `--list`, `--remove <id>`).
+  Sending again writes the same file again.
+- **What is written here**, and nothing else: `levels/editor/<id>.js` (one per level),
+  `levels/editor/manifest.json` (which levels are there and where they came from),
+  `mauri_engine_land.js`, and the `<script>` lines between the two `editor-levels` markers in
+  `index.html`. All of it is generated: change a level in the editor, not here. To keep a
+  hand-edited copy, save it under another file name and id outside `levels/editor/` and give it
+  its own `<script>` tag.
+- **The land.** An editor level carries `terrain.engineLand: { map, params, seed }`. For such a
+  level `TerrainGenerator` builds its heights with the editor's own generator
+  (`mauri_engine_land.js`, a copy of the Engine's `runtime/core/land.js`) in place of the noise
+  in `mauri_terrain.js`, so the land in play is the land the editor drew: its shape (island,
+  coast, valley, divide, scattered islands, inland), sea level, terraces, lakes, rivers and
+  hand-placed landforms. The editor's map is laid over the play window, centred and keeping
+  its proportions. `seed: null` gives a new land each attempt (from the attempt's own seed);
+  a number gives the same land every time. Every other level is untouched: with no
+  `terrain.engineLand` none of this runs.
+- **What crosses.** The land, the biome bands, which animals and how many, which tools and
+  their costs, the season length and starting season, starting mauri, the population cap, and
+  the whole story: goals, chapters, reactions, beats, places and characters.
+- **What does not.** How an animal behaves: an upland moa here is this game's upland moa,
+  whatever mind and numbers the editor gave its own. The editor's rules are matched to the
+  switches of §19 where one exists (`habitatStress`, `coverBreaksLock`, `populationFloors`)
+  and reported where not. Each level file lists, in its header, what was left out or changed.
+- **The hooks in this code** are four small additions: `mauri_engine_land.js` and the
+  `editor-levels` block in `index.html`; `CONFIG.engineLand` in `applyLevelToConfig` and the
+  `workshop` entry of `MENU_SECTIONS` (`mauri_sketch.js`); and `_engineLand` /
+  `_engineElevation` in `mauri_terrain.js`.

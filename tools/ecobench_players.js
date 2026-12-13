@@ -1,0 +1,327 @@
+// ============================================================================
+// STAND-IN PLAYERS FOR ENDLESS SIMULATION (used by tools/ecobench.js)
+// ============================================================================
+// A stand-in is a set of skills, each one thing a player can do with the mode's tools:
+//
+//   cover   a moa of the year's kind is hunted: after `react` seconds, a storm over it (the nearest
+//           one moved, else a new one)
+//   guide   as the herd sets off for the glade or for home, a storm ahead of it on its way
+//   feed    a hungry moa of the year's kind with nothing grown near it: a patch of the season's
+//           food beside it, sprouted at once
+//   nest    two patches of the kind's own plant by its herd, early in the year: a nest is founded
+//   raid    kea at a nest of the year's kind: mana to the moa while the odds are worth paying for.
+//           Where kea take a nest (keaRaid.takeover): mana to the kea at a rival herd's nest they
+//           are two up on
+//   bird    the year's bird: berries by a rival nest for the kea, Forest Seed for the kākā and
+//           kōkako, the Rimu Berry Scramble for the kākāpō. Where kea take a nest: berries by a
+//           rival herd's nest only with the flock to take it, else where no moa nest (to grow it)
+//   tend    what lasts: stands of the year's moa's own plant (lancewood, speargrass) round its herd's
+//           home, in autumn and spring, with mauri to spare (up to three a year)
+//   wide    cover and food for every kind of moa with few left, not only the year's
+//   waste   spends whatever it has on any tool, anywhere it is allowed to go
+//
+// Everything goes through the game's own doors (Game.tryPlace, tryDropMove, _sprout), so it costs
+// what a player pays and is refused where a player is refused. A stand-in acts at most once every
+// `pace` seconds, and looks round every half second.
+// ============================================================================
+/* global game, QUADRANTS, RAIDS, Plant, LEVEL_MECHANICS, YEAR_CROSSING, random */
+'use strict';
+
+const all = { cover: 1, guide: 1, feed: 1, nest: 1, raid: 1, bird: 1 };
+const but = (...k) => { const o = Object.assign({}, all); for (const x of k) delete o[x]; return o; };
+
+const PLAYERS = {
+  none: {},
+  // One skill alone: what it is worth by itself.
+  cover: { cover: 1 }, guide: { guide: 1 }, feed: { feed: 1 }, nest: { nest: 1 }, raid: { raid: 1 }, bird: { bird: 1 },
+  // All of them, and all but one: what it is worth to someone who does the rest.
+  good: all,
+  'good-cover': but('cover', 'guide'), 'good-guide': but('guide'), 'good-feed': but('feed'), 'good-nest': but('nest'),
+  'good-raid': but('raid'), 'good-bird': but('bird'),
+  wide: Object.assign({ wide: 1 }, all),
+  // ...and someone who also plants for the years after (tend).
+  tender: Object.assign({ tend: 1 }, all), 'learner+tend': { cover: 1, feed: 1, tend: 1, react: 3.5, pace: 3 },
+  // The same skills, slower hands. (react: seconds to answer a hunt; pace: seconds between acts.)
+  slow: Object.assign({ react: 4, pace: 3 }, all), late: Object.assign({ react: 7, pace: 6 }, all),
+  // Learners: what a player knows first.
+  learner: { cover: 1, feed: 1, react: 3.5, pace: 3 },
+  waste: { waste: 1, pace: 4 }
+};
+
+class Player {
+  constructor(name, opts = {}) {
+    this.name = name;
+    this.k = Object.assign({ react: 1.5, pace: 1 }, PLAYERS[name] || {}, opts);
+    this.next = 0;            // when it can act again (Game.playTime, in frames)
+    this.seen = new Map();    // hunted moa → when the hunt was first seen
+    this.spent = {};          // tool → mauri
+    this.did = {};            // tool → times
+    this.done = {};           // what it has seen to this season or year
+  }
+
+  // ---- What it sees ----------------------------------------------------------------------------
+  get sim() { return game.simulation; }
+  moaOf(keys) { return this.sim.moas.filter(m => m.alive && keys.includes(m.speciesKey)); }
+  focusMoa() { return (game.freeplayFocus || []).find(k => YEAR_CROSSING.isMoa(k)); }
+  focusBird() { return (game.freeplayFocus || []).find(k => !YEAR_CROSSING.isMoa(k)); }
+  mine() {   // the moa it looks after
+    const keys = [this.focusMoa()];
+    if (this.k.wide) { const c = {}; for (const m of this.sim.moas) if (m.alive) c[m.speciesKey] = (c[m.speciesKey] || 0) + 1; for (const k in c) if (c[k] <= 4) keys.push(k); }
+    return this.moaOf(keys);
+  }
+  patches(type) { return this.sim.placeables.filter(p => p.alive && p.type === type && !p.matured); }
+
+  // ---- What it does ----------------------------------------------------------------------------
+  has(type) { return !!(game.activePlaceables && game.activePlaceables[type]) && !game.isToolLocked(type); }
+  cost(type) { return (game.activePlaceables[type] && game.activePlaceables[type].cost) || 0; }
+  pay(what, fn) {
+    const m = game.mauri, before = m.totalSpent;
+    const ok = fn();
+    if (ok) {
+      this.spent[what] = (this.spent[what] || 0) + (m.totalSpent - before);
+      this.did[what] = (this.did[what] || 0) + 1;
+      this.next = game.playTime + this.k.pace * 60;
+    }
+    return ok;
+  }
+  place(type, x, y) {
+    if (!this.has(type) || game.mauri.mauri < this.cost(type) || !game._canPlaceAt(type, x, y)) return false;
+    return this.pay(type, () => { game.selectedPlaceable = type; const ok = game.tryPlace(x, y); game.selectedPlaceable = null; return ok; });
+  }
+  // As near (x, y) as it may go, from `from` to `to` away; the spot farthest from `off`, if given.
+  near(type, x, y, from = 0, to = 90, off = null) {
+    if (!this.has(type)) return null;
+    for (let r = from; r <= to; r += 15) {
+      let best = null, score = -Infinity;
+      for (let i = 0; i < (r ? 12 : 1); i++) {
+        const a = i / 12 * Math.PI * 2, px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+        if (!game._canPlaceAt(type, px, py)) continue;
+        const s = off ? Math.hypot(px - off.x, py - off.y) : -i;
+        if (s > score) { score = s; best = { x: px, y: py }; }
+      }
+      if (best) return best;
+    }
+    return null;
+  }
+  storm(x, y) {   // a storm here: the nearest moved, else a new one
+    const s = this.patches('Storm').sort((a, b) => Math.hypot(a.pos.x - x, a.pos.y - y) - Math.hypot(b.pos.x - x, b.pos.y - y))[0];
+    if (s && game.mauri.canAfford(game._moveCost(s))) {
+      return this.pay('move Storm', () => { game.movingPlaceable = s; const ok = game.tryDropMove(x, y); game.movingPlaceable = null; return ok; });
+    }
+    if (game.playTime < game._stormCooldownUntil) return false;
+    return this.place('Storm', x, y);
+  }
+  // (Someone who covers keeps enough by for a storm.)
+  spare(type) { return game.mauri.mauri - this.cost(type) >= (this.k.cover ? 45 : 0); }
+
+  // ---- Half a second of play ---------------------------------------------------------------------
+  step() {
+    if (game._yearTransition || !this.sim.moas.length) return;
+    const now = game.playTime, sm = game.seasonManager, key = sm.currentKey, K = this.k;
+    const turn = this.sim.seasonTurns || 0;
+    if (this.turn !== turn) { this.turn = turn; this.done.season = {}; if (key === 'summer') this.done.year = {}; }
+    const S = this.done.season, Y = this.done.year || (this.done.year = {});
+
+    if (K.cover) this.watch(now);
+    // (Sprouting is free, and one tap after another.)
+    if (K.feed || K.bird) for (const p of this.sim.placeables) if (p.alive && p.unsprouted && Plant.canSproutIn(p.type, key)) game._sprout(p);
+    if (now < this.next) return;
+    if (K.cover && this.hide(now)) return;
+    if (K.raid && this.mana()) return;
+    if (K.guide && this.guide(S, key, sm.progress)) return;
+    if (K.nest && this.nest(Y, key)) return;
+    if (K.feed && this.feed(key, sm.progress)) return;
+    if (K.bird && this.bird(S, Y, key, sm.progress)) return;
+    if (K.tend && this.tend(S, Y, key)) return;
+    if (K.waste) this.waste();
+  }
+
+  watch(now) {
+    const hunted = new Set();
+    const mine = new Set(this.mine());
+    for (const e of this.sim.eagles) if (e.alive && e.hunting && e.target && e.target.alive && mine.has(e.target)) hunted.add(e.target);
+    for (const t of hunted) if (!this.seen.has(t)) this.seen.set(t, now);
+    for (const t of [...this.seen.keys()]) if (!hunted.has(t)) this.seen.delete(t);
+  }
+  hide(now) {
+    for (const [t, since] of this.seen) {
+      if (now - since < this.k.react * 60 || this.patches('Storm').some(s => Math.hypot(s.pos.x - t.pos.x, s.pos.y - t.pos.y) < s.radius * 0.75)) continue;
+      if (this.storm(t.pos.x + t.vel.x * 20, t.pos.y + t.vel.y * 20) || this.storm(t.pos.x, t.pos.y)) return true;
+    }
+    return false;
+  }
+
+  guide(S, key, prog) {
+    if (S.guide || !(key === 'autumn' || key === 'summer') || !this.has('Storm') || !this.spare('Storm')) return false;
+    const walkers = this.moaOf([this.focusMoa()]).filter(m => m._boundFor && (m._boundFor.why === 'glade' || m._boundFor.why === 'home'));
+    if (walkers.length < 2) return false;
+    const c = { x: 0, y: 0, gx: 0, gy: 0 };
+    for (const m of walkers) { c.x += m.pos.x / walkers.length; c.y += m.pos.y / walkers.length; c.gx += m._boundFor.x / walkers.length; c.gy += m._boundFor.y / walkers.length; }
+    const d = Math.hypot(c.gx - c.x, c.gy - c.y);
+    if (d < 90) return false;
+    const k = 60 / d;
+    if (!this.storm(c.x + (c.gx - c.x) * k, c.y + (c.gy - c.y) * k)) return false;
+    S.guide = true;
+    return true;
+  }
+
+  feed(key, prog) {
+    const cold = key === 'winter' || (key === 'autumn' && prog > 0.5);
+    let type = cold && this.has('wharariki') ? 'wharariki' : 'patotara';
+    // (Where kea take a nest, keaRaid.takeover, and four or more are about: another food than berries.)
+    if (type === 'patotara' && this.manyKea()) {
+      const own = this.sim.moaNestingWatch && this.sim.moaNestingWatch.plantType;
+      type = this.has('wharariki') ? 'wharariki' : own && this.has(own) ? own : null;
+      if (!type) return false;
+    }
+    if (!this.has(type) || !this.spare(type)) return false;
+    const fed = this.patches('patotara').concat(this.patches('wharariki')).filter(p => !p.unsprouted);
+    const hungry = this.mine().filter(m => m.hunger > (cold ? 45 : 52) && !fed.some(p => Math.hypot(p.pos.x - m.pos.x, p.pos.y - m.pos.y) < 85))
+      .sort((a, b) => b.hunger - a.hunger)[0];
+    if (!hungry) return false;
+    const p = this.near(type, hungry.pos.x, hungry.pos.y, 15, 60);
+    // (Where pātōtara draws kea, mechanics.berryPatch, not by the year's own nests while kea are about.)
+    if (p && type === 'patotara' && LEVEL_MECHANICS.berryPatch && ((this.sim.otherEntities || {}).kea || []).some(b => b.alive)) {
+      const moa = this.focusMoa();
+      if (this.sim.nestingSites.some(n => n.alive && n.forSpecies === moa && Math.hypot(n.pos.x - p.x, n.pos.y - p.y) < 140)) return false;
+    }
+    return !!p && this.place(type, p.x, p.y);
+  }
+
+  // Two patches close together, by the year's herd and clear of the nests it has, in summer (the
+  // upland moa lay then) or spring (the bush moa).
+  nest(Y, key) {
+    const moa = this.focusMoa(), plant = this.sim.moaNestingWatch && this.sim.moaNestingWatch.plantType;
+    if (!moa || !plant || !this.has(plant) || key === 'winter') return false;
+    const herd = this.moaOf([moa]), hens = herd.filter(m => m.isFemale && m.canMateByAge());
+    const housed = this.sim.nestingSites.filter(n => n.alive && n.playerMade && n.forSpecies === moa).length * 2;
+    if ((Y.nests || 0) >= 2 || (Y.nests >= 1 && housed >= hens.length)) return false;
+    if (!this.spare(plant)) return false;
+    const mate = this.sim._focusPlantPatches()[0];   // (one already in the ground waits for a second)
+    if (mate) {
+      const p = this.near(plant, mate.pos.x, mate.pos.y, 45, 90);
+      if (p && this.place(plant, p.x, p.y)) { Y.nests = (Y.nests || 0) + 1; return true; }
+      return false;
+    }
+    const at = (hens[0] || herd[0]);
+    if (!at) return false;
+    for (const [dx, dy] of [[0, 0], [90, 0], [-90, 0], [0, 90], [0, -90], [70, 70], [-70, 70], [70, -70], [-70, -70]]) {
+      const x = at.homeRange.x + dx, y = at.homeRange.y + dy;
+      if (this.sim.getNearestNestingSite(x, y, 110)) continue;
+      const p = this.near(plant, x, y, 0, 30);
+      if (p && !this.sim.getNearestNestingSite(p.x, p.y, 100) && this.place(plant, p.x, p.y)) return true;
+    }
+    return false;
+  }
+
+  // A stand of the year's moa's own plant round the middle of its herd's home ranges, clear of the
+  // stands there already: one a season in autumn and spring, while mauri is to spare.
+  tend(S, Y, key) {
+    const moa = this.focusMoa(), plant = this.sim.moaNestingWatch && this.sim.moaNestingWatch.plantType;
+    if (!moa || !plant || !this.has(plant) || S.tend || (Y.tend || 0) >= 3 || !(key === 'autumn' || key === 'spring')) return false;
+    if (game.mauri.mauri - this.cost(plant) < (this.k.cover ? 90 : 40)) return false;
+    const herd = this.moaOf([moa]);
+    if (!herd.length) return false;
+    const c = { x: 0, y: 0 };
+    for (const m of herd) { c.x += m.homeRange.x / herd.length; c.y += m.homeRange.y / herd.length; }
+    const stands = this.sim.placeables.filter(p => p.alive && p.type === plant);
+    for (const [dx, dy] of [[0, 0], [70, 0], [-70, 0], [0, 70], [0, -70], [60, 60], [-60, 60], [60, -60], [-60, -60], [130, 0], [-130, 0], [0, 130], [0, -130]]) {
+      const x = c.x + dx, y = c.y + dy;
+      if (stands.some(s => Math.hypot(s.pos.x - x, s.pos.y - y) < 55)) continue;
+      const p = this.near(plant, x, y, 0, 30);
+      if (p && this.place(plant, p.x, p.y)) { Y.tend = (Y.tend || 0) + 1; S.tend = true; return true; }
+    }
+    return false;
+  }
+
+  mana() {
+    const moa = this.focusMoa(), T = this.takeover();
+    for (const r of RAIDS.list) {
+      // (Where kea take a nest: a rival herd's, the kea two up on its moa, a mana to them.)
+      if (T && !r.done && r.attacker === 'kea' && r.defender !== moa && r.mana.att < 1 && game.mauri.mauri >= r.manaCfg.cost + 40 &&
+          r.attackers() - r.defenders() >= (T.margin ?? 2) && RAIDS.chance(r) < 0.85) {
+        if (this.pay('mana', () => { if (!game.mauri.spend(r.manaCfg.cost)) return false; r.mana.att++; return true; })) return true;
+      }
+      if (r.done || r.defender !== moa || r.mana.def >= r.manaCfg.max || game.mauri.mauri < r.manaCfg.cost + 20) continue;
+      const p = RAIDS.chance(r);
+      if (p < 0.15) continue;
+      if (this.pay('mana', () => { if (!game.mauri.spend(r.manaCfg.cost)) return false; r.mana.def++; return true; })) return true;
+    }
+    return false;
+  }
+
+  bird(S, Y, key, prog) {
+    const kind = this.focusBird(), flock = ((this.sim.otherEntities || {})[kind] || []).filter(b => b.alive);
+    // (Where the pātōtara patch is the berry cache, mechanics.berryPatch: one a season, up to two a year.)
+    const lure = this.has('keaLure') ? 'keaLure' : (kind === 'kea' && LEVEL_MECHANICS.berryPatch && this.has('patotara')) ? 'patotara' : null;
+    // (Where the patch is a nesting ground, berryPatch.nest: the second one late in autumn, to stand into
+    // the winter, when kea lay.)
+    const late = !(lure === 'patotara' && LEVEL_MECHANICS.berryPatch && LEVEL_MECHANICS.berryPatch.nest) || (Y.lure || 0) < 1 || (key === 'autumn' && prog > 0.5);
+    const room = lure === 'keaLure' ? this.patches('keaLure').length < 1 && (Y.lure || 0) < 3 : Y.lureIn !== key && (Y.lure || 0) < 2 && late;
+    if (lure && flock.length && this.spare(lure) && room) {
+      // By a rival herd's nest, as far as can be from the year's own.
+      const moa = this.focusMoa(), own = this.sim.nestingSites.filter(n => n.alive && n.forSpecies === moa);
+      const gap = (n) => Math.min(999, ...own.map(o => Math.hypot(o.pos.x - n.pos.x, o.pos.y - n.pos.y)));
+      let p = null;
+      const T = lure === 'patotara' && this.takeover();
+      if (T) {
+        // (Where kea take a nest: a rival herd's nest well clear of the year's own, if the flock is
+        // two up on its moa with one to spare; else a spot no moa nest near, to gather and grow it.)
+        const R = (LEVEL_MECHANICS.keaRaid && LEVEL_MECHANICS.keaRaid.moaRadius) ?? 95;
+        const take = this.sim.nestingSites.filter(n => n.alive && n.forSpecies !== moa && !this.sim.keaHolds(n) && gap(n) > 260)
+          .map(n => ({ n, guard: this.sim.moaNear(n.pos, R, n.forSpecies) }))
+          .filter(o => flock.length >= o.guard + (T.margin ?? 2) + 1).sort((a, b) => a.guard - b.guard)[0];
+        p = take ? this.near(lure, take.n.pos.x, take.n.pos.y, 30, 90) : this.emptySpot(lure, flock);
+      } else {
+        const rival = this.sim.nestingSites.filter(n => n.alive && n.forSpecies !== moa).sort((a, b) => gap(b) - gap(a))[0];
+        p = rival && this.near(lure, rival.pos.x, rival.pos.y, 30, 90);
+      }
+      if (p && this.place(lure, p.x, p.y)) { Y.lure = (Y.lure || 0) + 1; Y.lureIn = key; return true; }
+    }
+    if (this.has('forestBoost') && this.spare('forestBoost') && (Y.seed || 0) < 3 && !S.seed) {
+      const c = flock[0] ? flock[0].pos : { x: game.terrain.mapWidth / 2, y: game.terrain.mapHeight / 2 };
+      const p = this.near('forestBoost', c.x, c.y, 0, 240);
+      if (p && this.place('forestBoost', p.x, p.y)) { Y.seed = (Y.seed || 0) + 1; S.seed = true; return true; }
+    }
+    if (this.has('rimuScramble') && game.mauri.mauri >= this.cost('rimuScramble') && (key === 'summer' ? prog > 0.15 : key === 'winter') && !S.shake) {
+      if (this.pay('rimuScramble', () => game._useGlobalInteractable('rimuScramble', game.activePlaceables.rimuScramble))) { S.shake = true; return true; }
+    }
+    return false;
+  }
+
+  // Kea take a nest here (mechanics.keaRaid.takeover), or null.
+  takeover() { return (LEVEL_MECHANICS.keaRaid && LEVEL_MECHANICS.keaRaid.takeover) || null; }
+  // Enough kea about that berries by the year's moa would be asked for trouble (where kea take a nest).
+  manyKea() { return !!this.takeover() && ((this.sim.otherEntities || {}).kea || []).filter(b => b.alive).length >= 4; }
+  // Somewhere for berries within the kea's reach (the draw, from the middle of the flock) as far from
+  // every moa nest and egg as it can find, the kea's raid reach (150) and a little at least: forest
+  // first, then nearest the flock. null when nowhere is that clear (counted as `no spot`).
+  emptySpot(type, flock) {
+    const c = { x: 0, y: 0 };
+    for (const b of flock) { c.x += b.pos.x / flock.length; c.y += b.pos.y / flock.length; }
+    const draw = LEVEL_MECHANICS.keaBerryLureRadius || 300, need = 170;
+    const marks = this.sim.nestingSites.filter(n => n.alive).map(n => n.pos)
+      .concat(this.sim.eggs.filter(e => e.alive && !e.hatched && (!e.offspringType || e.offspringType === 'moa')).map(e => e.pos));
+    let best = null, score = Infinity;
+    for (let r = 0; r <= draw * 0.85; r += 30) for (let i = 0; i < (r ? 16 : 1); i++) {
+      const a = i / 16 * Math.PI * 2, x = c.x + Math.cos(a) * r, y = c.y + Math.sin(a) * r;
+      const clear = Math.min(999, ...marks.map(p => Math.hypot(p.x - x, p.y - y)));
+      if (clear < need || !game._canPlaceAt(type, x, y)) continue;
+      const b = game.terrain.getBiomeAt(x, y), s = r * (b && b.key === 'forestRefuge' ? 0.5 : 1);
+      if (s < score) { score = s; best = { x, y }; }
+    }
+    if (!best) this.did['no spot'] = (this.did['no spot'] || 0) + 1;
+    return best;
+  }
+
+  waste() {
+    const tools = Object.keys(game.activePlaceables || {}).filter(t => this.has(t) && game.mauri.mauri >= this.cost(t));
+    if (!tools.length) return;
+    const t = tools[(Math.random() * tools.length) | 0], def = game.activePlaceables[t];
+    if (def.global) { this.pay(t, () => game._useGlobalInteractable(t, def)); return; }
+    if (t === 'Storm' && game.playTime < game._stormCooldownUntil) return;
+    for (let i = 0; i < 12; i++) if (this.place(t, Math.random() * game.terrain.mapWidth, Math.random() * game.terrain.mapHeight)) return;
+  }
+}
+
+module.exports = { PLAYERS, Player };

@@ -15,6 +15,10 @@ picking up future tasks. The other docs:
 - `DEVBLOG_systems.md`: the ecology and behaviour, as a narrative "how it works".
 - `FREEPLAY_PLAN.md`: Free Play's design and its ecology grounding.
 - `YEARS_PLAN.md`: Free Play's year structure, kea cascade and world grid (the living plan).
+- `LIVING_WORLD_PLAN.md`: the plan for an Endless mode whose four quadrants all stay alive, with
+  animals that migrate between them. Its first step, the Endless Simulation level, is built.
+- `ENDLESS_BENCH.md`: the benchmark of Endless Simulation (`tools/ecobench.js`: the real game in Node,
+  played by stand-ins): what its goals, populations and tools are worth, and the tuned preset.
 - `MODULE_ENGINE_PLAN.md`: the module engine ("chapters"): its format, vocabulary and build
   plan (the living plan).
 - `MODULE_SCRIPTING.md`: how to script a module with it (the reference: every key, condition,
@@ -62,13 +66,15 @@ picking up future tasks. The other docs:
 - **URL parameters** open the game in a state: `?level=<id or family>&sketch=<label>` starts a
   level without the menu, `seed=<n>` fixes the land and, on one machine and browser, replays the whole run exactly, `bench=1`
   records from the first frame, `years=<n>` ends a recorded run, `chapter=<id>` starts a chapter
-  level there, `render=2d` uses the flat renderer.
+  level there, `render=2d` uses the flat renderer, `tilt=0.34` and `relief=1.2` set the 3D view's
+  angle and the height of the hills.
 - **Headless tools** (`tools/`, through Playwright): `validate.js` checks every level without
   playing (`--smoke` also runs each for 15 s); `batch.js` plays a level across seeds with a
   stand-in player and saves the benchmark CSV and the story log per run. `MODULE_SCRIPTING.md`
   §16 has the options.
 - **Delta-time.** Almost everything takes a `dt` and scales by it, so the sim is
-  frame-rate independent (fast-forward runs the sim twice per frame).
+  frame-rate independent (fast-forward runs the sim twice per frame, but not while the view is
+  moving to the next year's quadrant).
 - **Spatial grids** (`mauri_spatial.js`) back all "who's near me" queries so behaviour
   stays O(neighbours) not O(N²).
 - `node --check` is a good smoke test for every `.js` after an edit; a runtime typo only
@@ -154,6 +160,12 @@ picking up future tasks. The other docs:
   scarce, ages to **maturity**, and **lays an egg in its nest** with a varied,
   prey-driven **reproduction** drive (`_tryReproduce`). So a level's eagle
   population is an emergent outcome of individual births and deaths.
+- **`mauri_eyrie.js`**; `EAGLE_LIFE` and `Eyrie`: Pouākai that live by their prey, with no
+  target ratio (`mechanics.eagleLife`, Endless Simulation's Emergent rules). Each pair has an
+  eyrie on the high ground; after a kill the bird stands where the prey fell, then flies home
+  to roost; a hen lays in spring at the eyrie once she has eaten and where the moa within reach
+  are many for each Pouākai there; old ones die at about eight; grown young with no mate
+  move to the neighbouring quadrant with the most moa for each Pouākai.
 - **`mauri_egg.js`**; `Egg`: incubates in place (faster near a nest), then hatches the
   parent's species.
 - **`mauri_kereru.js`**; `Kereru`, the base class for every flighted bird (hop to a
@@ -197,8 +209,16 @@ picking up future tasks. The other docs:
 
 ### Rendering
 - **`mauri_projection.js`**; the plan-oblique "3D" mapping (world point + elevation →
-  screen) that the relief and every billboarded sprite share.
-- **`mauri_glterrain.js`**; the GPU terrain mesh, water and lighting.
+  screen) that the relief and every billboarded sprite share. Its angle is two numbers, tilt
+  and relief (`fromView`), which the player sets.
+- **`mauri_landview.js`**; what the eye sees that the simulation doesn't hold. `SCENERY`: the plants
+  (and, in Endless Simulation, the neighbours' real animals) past the edge of the window, which the
+  tilted view shows. `YEAR_VIEW`: the view's one long move to the next quadrant at the turn of a
+  year, and the old land easing into the new every fourth year. `LAND_PREP`: that new land, made a
+  little each frame over the half year before. `VIEW_ANGLE`: the 3D view's angle (Settings, the pause
+  card, **A**, **[** and **]**). None of it touches the simulation or its random numbers.
+- **`mauri_glterrain.js`**; the GPU terrain mesh, water and lighting. Can hold the next land's mesh
+  ready (`prepareSteps`) and blend from one land to the next (`setMorph`).
   **`mauri_glbatch.js`** + **`mauri_spriteatlas.js`**; the GL sprite layer and its atlas.
   See `GL_PORT.md`.
 
@@ -213,10 +233,20 @@ picking up future tasks. The other docs:
   `TUTORIAL_TIPS`: a trigger-driven tip system (event / immediate / time / condition),
   UI highlighting, pause-on-tip, and **per-level tip sets** (`setLevelTips`).
 - **`mauri_audio.js`**; `audioManager`: ambience and one-shot SFX (feeding, mating,
-  eagle catch, season change, milestones, tutorial, win/loss, character calls).
+  eagle catch, season change, milestones, tutorial, win/loss, character calls), and the
+  **touch sounds**: every press, pick-up and set-down answers with a short sound of wood,
+  stone, soil, leaf, twig, feather or water (`TOUCH_CUES`; `touchSound(name)` from any
+  handler). They are kept under the soundscape: quiet, never more than four at once, a
+  repeat dropped, trimmed further while a bird or a story line is sounding, and silent for
+  anything continuous (wheel zoom, panning, scrolling). `tools/make_touch_sounds.js` cuts
+  the files; `CREDITS.md` says where every sound came from.
   `mauri_audio_context.js` pins the audio context's sample rate and latency (loads before
   p5.sound).
 - **`mauri_encyclopedia.js`**; the gamewide Field Guide (**E**).
+- **`mauri_secondscreen.js`** + **`second_screen.html`**; the second screen (**Q** in play): the whole
+  land as a working drawing in another tab, with every quadrant's animals, plants, nests, eggs,
+  tallies and notices, the ones out of view included. The page asks over a `BroadcastChannel` and the
+  game answers; closed, it costs nothing. If the game's tab is hidden, the page keeps it running.
 - Debug tools: **`mauri_lens.js`** (world-space overlays of hidden sim state, **L** in
   debug mode) and **`mauri_benchmark.js`** (population CSV recorder, armed from the level
   splash in debug mode or by `?bench=1`; each row carries the seed, level, sketch and chapter,
@@ -228,12 +258,34 @@ picking up future tasks. The other docs:
   `LEVEL_DEFAULTS`, `resolveLevelDef()` (merge defaults + resolve the level's placeable
   overrides onto the base `PLACEABLES`), and a `validate()` sanity-checker.
 - **`mauri_progress.js`**; `PROGRESS`: localStorage persistence of unlocked/completed
-  levels and best scores.
+  levels, best scores, per-level stats, high scores (with seeds) and an attempt log.
+- **`mauri_save.js`**; `SAVEGAME`: every attempt runs on a seed (fresh, replayed, or
+  `?seed=`); `record()` logs each attempt's result; Export/Import save (Settings) writes
+  PROGRESS + the journey record + display prefs as one JSON file, with Undo import.
 - **`levels/level_01_kahurangi.js`** and **`levels/level_02_glacial_kahurangi.js`**; the
   original prototypes. Level 1 is the single-species intro with classic static goals;
   Level 2 is the glacial-maximum level (multi-species balance, a **4-phase** structure,
   favoured plants). Most of the opt-in mechanics were first built for Level 2.
   (`level_03_alpine_lakes.js` is commented out and not registered.)
+- **`levels/level_endless_simulation.js`** (with `mauri_quadrants.js` and `mauri_crossing.js`);
+  Endless Simulation, a second endless mode on Free Play's land, on the story levels' rules: all
+  four quadrants live on off-screen (`mechanics.livingQuadrants`), a few moa go on with the view
+  each year, and herds winter at glades set into the land. Its start screen offers rule sets
+  (`ENDLESS_SIM_RULES`: First build, Tuned, Tended, Living land, Emergent; see `LIVING_WORLD_PLAN.md`), which
+  switch on the self-seeding favoured plants (`mechanics.favouredSpread`), the pātōtara patch as the
+  berry cache whose grown berries feed any moa well (`mechanics.berryPatch`), kea raids that go by
+  the kea's numbers and let enough of them take a nest (`keaRaid.margin`, `keaRaid.takeover`,
+  `Simulation.keaTakeNest`), forest stands in the lowland (`worldGrid.lowlandForest`,
+  `TerrainGenerator._mixForest`) that hide moa from the Pouākai (`mechanics.forestCover`), and
+  Forest Seed that draws kākā and widens its quadrant's forest band (`mechanics.forestSeed`,
+  `TerrainGenerator.forestGain`); and, under Emergent, Pouākai that live by their prey from eyries
+  (`mechanics.eagleLife`, `mauri_eyrie.js`), no floors in the year but the year's own kinds with a
+  kind gone from a quadrant quietly back the next year (`livingQuadrants.returns`), kea that come
+  down from a full flock uphill to nest in the forest in winter (`livingQuadrants.keaDownhill`), and a Rimu
+  Scramble that seeds young trees (`mechanics.scrambleSeeds`). Other levels don't use any of it.
+  The endless levels' start screen also sets the start zoom (`START_ZOOM` in `mauri_sketch.js`),
+  which goes with the seed. A kind gone from the quadrant in view is told in red under the goals
+  (`QUADRANTS._watchKinds`, `UI.renderGonePanel`).
 - **`levels/level_freeplay_kahurangi.js`**; Free Play (*Mutunga-kore*), the endless mode.
   A four-year loop of focus species across a 2×2 world grid, a deepening glacial climate,
   per-year toolbars. See `FREEPLAY_PLAN.md` and `YEARS_PLAN.md`.

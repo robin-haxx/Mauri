@@ -68,7 +68,7 @@ window.STANDINS = {
       if (K.cover && game.mauri.mauri < cost(type) + 50) return false;
       if (!pay(type, cost(type))) return false;
       const sel = game.selectedPlaceable; game.selectedPlaceable = null;
-      sim.addPlaceable(q.x, q.y, type); did('PLACEMENT', type);
+      const placed = sim.addPlaceable(q.x, q.y, type); if (placed && sim.seedGroveUnderstorey) sim.seedGroveUnderstorey(placed); did('PLACEMENT', type);   // (as Game.tryPlace)
       game.selectedPlaceable = sel;
       acted[key] = now + every * 60 * (K.lag || 1);
       return true;
@@ -119,7 +119,8 @@ window.STANDINS = {
         const hungry = focus().find(m => m.hunger > (cold ? 45 : 55) && !live(type).some(p => dist(p.pos, m.pos) < 90));
         if (hungry) put(type, spotNear(hungry.pos, 20, type) || hungry.pos, type, 6);
       }
-      for (const p of sim.placeables) if (p.alive && p.unsprouted && game._sprout && has('patotara')) game._sprout(p);
+      // (Sprouted in its seasons only: pātōtara not in winter; wharariki is grown in any; Plant.canSproutIn.)
+      for (const p of sim.placeables) if (p.alive && p.unsprouted && game._sprout && has(p.type) && Plant.canSproutIn(p.type, sk)) game._sprout(p);
 
       // ---- The Forest Seed: a grove by the kākāpō, sown ahead of the mast ----------------------------
       if (has('forestBoost')) {

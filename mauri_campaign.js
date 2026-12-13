@@ -17,17 +17,22 @@
 //   Carrying     CAMPAIGN.alive(name) says whether a named bird can be set down on this
 //                tile (CHAPTERS_KIT.party does the setting down).
 //
-// What can vary and what cannot. A lesson can only be won with its leads alive, so Koukou,
-// the baby and Pukepuke always reach tile 7. Everything else is remembered as it happened:
-// the elders, Pukepuke's younger siblings, each herd's numbers, the forest's bounty, and how
-// often the player acted with no hint.
+// What can vary and what cannot. A lesson can only be won with its leads alive, so Koukou
+// and Pukepuke always reach tile 7. Everything else is remembered as it happened: the elders,
+// Pukepuke's younger siblings, each herd's numbers, the forest's bounty, and how often the
+// player acted with no hint.
 //
-// Every level also starts from the DEFAULT record (everyone alive, middling herds), so any
-// tile can be opened alone for a test or a class. A research run (?bench=) or a run started
-// with ?record=<preset or base64 JSON> never touches the saved record.
+// TAKEN, not lost. A named bird can be carried off alive (the Pouākai takes Pipi at the end of
+// 2f: FULLGAMESCRIPT, CAMPAIGN_PLAN.md section 14). The record keeps it as alive but `taken`,
+// with the tile it was taken on: it walks with nobody (CAMPAIGN.alive is false) until a level
+// sets it down again and it lives to that level's win, which clears `taken`.
 //
-// NAMES ARE PLACEHOLDERS. Koukou's parents, the baby and the new chick have working titles
-// here; naming them in te reo is the author's to do (one place: BIRDS below).
+// Every level also starts from the DEFAULT record (everyone alive, Pipi taken, middling herds),
+// so any tile can be opened alone for a test or a class. A research run (?bench=) or a run
+// started with ?record=<preset or base64 JSON> never touches the saved record.
+//
+// NAMES ARE PLACEHOLDERS. Koukou's parents and the new chick have working titles here; naming
+// them in te reo is the author's to do (one place: BIRDS below).
 // ============================================================================
 
 const CAMPAIGN = {
@@ -44,22 +49,24 @@ const CAMPAIGN = {
     friendPapa: { title: "Koukou's father",   neighbour: true },
     pukepuke:   { title: "Pukepuke",          lead: true },
     koukou:     { title: "Koukou",            lead: true },
-    baby:       { title: "the baby",          lead: true },
+    baby:       { title: "Pipi",              lead: true, takenAt: 't2f' },   // carried off at the end of 2f
     chick:      { title: "the new chick",     unborn: true }   // hatched on tile 7
   },
 
   // The tiles. `needs`: the tiles that must be won first. A tile with no level is still to come.
+  // `years`: how long the tile plays (the win card's "Continue journey · N years");
+  // `freePlay`: a free play (its subheading on the win card starts "Free Play:").
   TILES: {
-    t1:  { label: '1',  title: "The Storm",        level: 'journey_storm',            needs: [] },
-    t2:  { label: '2',  title: "Pātōtara",         level: 'journey_patotara',         needs: ['t1'] },
-    t2f: { label: '2f', title: "Five years",       level: 'chapters_freeplay_journey', needs: ['t2'] },
-    t3:  { label: '3',  title: "Into the bush",    level: 'journey_bush',             needs: ['t2f'] },
-    t4:  { label: '4',  title: "Night parrots",    level: 'journey_kakapo',           needs: ['t3'] },
-    t4f: { label: '4f', title: "Mast years",       level: 'journey_mast_years',       needs: ['t4'] },
-    t5:  { label: '5',  title: "The crowded forest", level: 'journey_kaka',           needs: ['t2f'] },
-    t6:  { label: '6',  title: "The crested one",  level: 'journey_crested',          needs: ['t5'] },
-    t6f: { label: '6f', title: "Giant moa",        level: 'journey_giants',           needs: ['t6'] },
-    t7:  { label: '7',  title: "Paths meet",       level: 'journey_meeting',          needs: ['t4', 't6'] },
+    t1:  { label: '1',  title: "The Storm",        level: 'journey_storm',            needs: [],     years: 1 },
+    t2:  { label: '2',  title: "Pātōtara",         level: 'journey_patotara',         needs: ['t1'], years: 1 },
+    t2f: { label: '2f', title: "Four years",       level: 'chapters_freeplay_journey', needs: ['t2'], years: 4, freePlay: true },
+    t3:  { label: '3',  title: "Into the bush",    level: 'journey_bush',             needs: ['t2f'], years: 1 },
+    t4:  { label: '4',  title: "Night parrots",    level: 'journey_kakapo',           needs: ['t3'], years: 2 },
+    t4f: { label: '4f', title: "Mast years",       level: 'journey_mast_years',       needs: ['t4'], years: 8, freePlay: true },
+    t5:  { label: '5',  title: "The crowded forest", level: 'journey_kaka',           needs: ['t2f'], years: 1 },
+    t6:  { label: '6',  title: "The crested one",  level: 'journey_crested',          needs: ['t5'], years: 1 },
+    t6f: { label: '6f', title: "Giant moa",        level: 'journey_giants',           needs: ['t6'], years: 8, freePlay: true },
+    t7:  { label: '7',  title: "Paths meet",       level: 'journey_meeting',          needs: ['t4f', 't6f'], years: 1 },
     t7f: { label: '7f', title: "Endless",          level: null,                       needs: ['t7'] },
     qNE: { label: '7f', title: "year 2",           level: null,                       needs: ['t7'] },
     qNW: { label: '7f', title: "year 3",           level: null,                       needs: ['t7'] },
@@ -80,35 +87,80 @@ const CAMPAIGN = {
     { name: 'north',    color: [170, 196, 236], cells: [[2, 3], [2, 2], [2, 1], [1, 1]] }    // with Pukepuke
   ],
 
+  // THE ONE LAND. The CELLS are areas (play windows) of one continuous land, east high and
+  // falling west to the sea, as Free Play's slope. It is LAND.cols × LAND.rows windows, with a
+  // spare row north and south (rowOffset: CELLS row r is land row r + 1), so no tile lies on
+  // the land's edge, where the island falls away. Each tile generates only the areas it needs
+  // of it (worldGridFor), so the ground is the same wherever two tiles meet. A tile's way on
+  // pans across that ground to the next tile's area and loads it there, on the same seed
+  // (Game._journeyOnward). An area is a set size of ground (areaW × areaH world units: the play
+  // window of a 16:9 screen at the tiles' zoom of 2), so it is the same ground whatever shape
+  // the screen is, or becomes between tiles (a tablet turned); each window is centred on it.
+  LAND: { cols: 3, rows: 7, rowOffset: 1, areaW: 680, areaH: 380,
+          // (As the modules' grid: the raw alps kept under the height clamp, so each tile's
+          // elevationWindow fit has relief to work with. The sea is held back off the
+          // western cells, as Free Play does, so the middle column is all land.)
+          openLandScale: 0.55, coastBase: 0.015, coastRange: 0.26,
+          pixelScaleMult: 1.4 },
+
+  // A tile's [col, row] on the land (CELLS, with LAND.rowOffset), or null if it isn't drawn.
+  landCell(id) {
+    for (const c of this.CELLS) if (c.tiles.includes(id)) return [c.col, c.row + this.LAND.rowOffset];
+    return null;
+  },
+
+  // The world grid for a journey level (applyLevelToConfig): the box of land cells holding its
+  // own tile and the tiles its ways on lead to, as a window of the one land. A box of one cell
+  // takes the cell south of it too (a world grid needs two areas). Null for a level that isn't
+  // a tile, or that gives its own worldGrid.
+  worldGridFor(level) {
+    if (!level || level.worldGrid) return null;
+    const id = this.tileOf(level.id), own = id && this.landCell(id);
+    if (!own) return null;
+    const L = this.LAND, cells = [own];
+    for (const w of (level.waysOn || [])) { const c = this.landCell(w.tile); if (c) cells.push(c); }
+    let c0 = Math.min(...cells.map(c => c[0])), c1 = Math.max(...cells.map(c => c[0]));
+    let r0 = Math.min(...cells.map(c => c[1])), r1 = Math.max(...cells.map(c => c[1]));
+    if (c0 === c1 && r0 === r1) { if (r1 + 1 < L.rows) r1++; else r0--; }
+    return {
+      cols: c1 - c0 + 1, rows: r1 - r0 + 1,
+      order: [[own[0] - c0, own[1] - r0]],
+      land: { cols: L.cols, rows: L.rows, col: c0, row: r0, areaW: L.areaW, areaH: L.areaH },
+      openLandScale: L.openLandScale, coastBase: L.coastBase, coastRange: L.coastRange,
+      pixelScaleMult: L.pixelScaleMult
+    };
+  },
+
   // The menu's sequence (Game._renderJourneyModules): the tiles in four groups, each a lesson
   // or two and the free play after them, laid out 2×2. `path` names the PATHS colour. A null
-  // slot is left empty (7 sits under 4, so the west path's line drops straight into it).
+  // slot is left empty.
   GROUPS: [
     { title: "Together",            path: 'together', tiles: ['t1', 't2', 't2f'] },
     { title: "West with Koukou",    path: 'west',     tiles: ['t3', 't4', 't4f'] },
     { title: "North with Pukepuke", path: 'north',    tiles: ['t5', 't6', 't6f'] },
-    { title: "The paths meet",      path: 'together', tiles: [null, 't7', 't7f'] }
+    { title: "The paths meet",      path: 'together', tiles: ['t7', 't7f', null] }
   ],
-  // The lines between groups: 2f opens both 3 and 5; 7 needs both 4 and 6.
+  // The lines between groups: 2f opens both 3 and 5; 7 needs both 4f and 6f (the same shapes:
+  // 4f drops round to 7 as 2f does to 5, and 6f runs straight across to it as 2f does to 3).
   LINKS: [
     { from: 't2f', to: 't3', path: 'west',  route: 'across' },
     { from: 't2f', to: 't5', path: 'north', route: 'under' },
-    { from: 't4',  to: 't7', path: 'west',  route: 'down' },
-    { from: 't6',  to: 't7', path: 'north', route: 'below' }
+    { from: 't4f', to: 't7', path: 'west',  route: 'under' },
+    { from: 't6f', to: 't7', path: 'north', route: 'across' }
   ],
   // One line per tile for the menu's panel. PLACEHOLDERS: the words are the author's.
   BLURBS: {
-    t1:  "A storm hides a moa from the Pouākai.",
-    t2:  "Pātōtara feeds the family, and the kea come for the egg.",
-    t2f: "Five years on the same land. A baby hatches.",
-    t3:  "Koukou and the baby meet the little bush moa.",
-    t4:  "The kākāpō set a riddle about the rimu.",
-    t4f: "Eight years. Keep the forest bountiful as the cold comes down.",
-    t5:  "Pukepuke's family winters beside a flock of kākā.",
-    t6:  "An old crested moa of the high country.",
-    t6f: "Eight years. Grow the clan beside the slow-breeding giant moa.",
-    t7:  "Both families meet, and a chick hatches.",
-    t7f: "The whole land, year after year."
+    t1:  "Learn how to help your moa migrate safely.",
+    t2:  "Meet the other alpine birds that eat Pātōtara!",
+    t2f: "Watch over Pukepuke and Koukou as they grow up!",
+    t3:  "Koukou and her tribe meet the little bush moa.",
+    t4:  "Can you solve the kākāpō's riddle?",
+    t4f: "Help Koukou's tribe make the dense forest their home.",
+    t5:  "Pukepuke gets help from kākā.",
+    t6:  "A plan to get Kiki back?",
+    t6f: "Help Pukepuke get the kea on his side.",
+    t7:  "The counter-raid.",
+    t7f: "Endless Mode, "
   },
   // The upper South Island graphic behind the tiles (sprites/journey_map.svg, traced from
   // sprites/journey_map.png by tools/trace_map.js; its viewBox is the raster's w × h px) and
@@ -148,11 +200,16 @@ const CAMPAIGN = {
   // ---- The record ---------------------------------------------------------------------------
   defaultRecord() {
     const birds = {};
-    for (const name in this.BIRDS) birds[name] = { alive: !this.BIRDS[name].unborn, born: !this.BIRDS[name].unborn };
+    for (const name in this.BIRDS) {
+      const B = this.BIRDS[name];
+      birds[name] = { alive: !B.unborn, born: !B.unborn };
+      if (B.takenAt) Object.assign(birds[name], { taken: true, at: B.takenAt });   // (Pipi: the story always takes her)
+    }
     return {
       v: this.VERSION, openAll: false,
-      birds,                      // name -> { alive, born, cause?, at? (the tile it was lost on) }
+      birds,                      // name -> { alive, born, taken?, cause?, at? (the tile it was lost or taken on) }
       siblings: 0,                // Pukepuke's younger siblings raised on the north path
+      tribe: 0,                   // unnamed upland moa who followed Koukou west at the end of 2f
       // Middling numbers stand in for a free play that was not played (decision 5).
       herds: { bush_moa: 6, kakapo: 5, giant: 3, kaka: 5, clan: 5 },
       played: {},                 // herd key -> true once a level has really written it
@@ -188,13 +245,26 @@ const CAMPAIGN = {
   _load() {
     try {
       const raw = (typeof localStorage !== 'undefined') ? localStorage.getItem(this._key) : null;
-      const rec = raw ? JSON.parse(raw) : null;
-      if (!rec || rec.v !== this.VERSION) return null;   // an older shape: start again
-      const d = this.defaultRecord();
-      for (const k in d) if (rec[k] === undefined) rec[k] = d[k];
-      for (const name in d.birds) if (!rec.birds[name]) rec.birds[name] = d.birds[name];
-      return rec;
+      return raw ? this._normalize(JSON.parse(raw)) : null;
     } catch (e) { return null; }
+  },
+
+  // A record read from storage or a save file (SAVEGAME.apply), with anything it lacks filled
+  // from the default. null for an older shape (start again).
+  _normalize(rec) {
+    if (!rec || typeof rec !== 'object' || rec.v !== this.VERSION) return null;
+    rec = JSON.parse(JSON.stringify(rec));
+    const d = this.defaultRecord();
+    for (const k in d) if (rec[k] === undefined) rec[k] = d[k];
+    if (!rec.birds || typeof rec.birds !== 'object') rec.birds = d.birds;
+    for (const name in d.birds) if (!rec.birds[name]) rec.birds[name] = d.birds[name];
+    // (A record written before birds could be taken: a bird the story now takes, still marked
+    // as walking, is taken. Once found again its `taken` is false, not missing, so this leaves it.)
+    for (const name in this.BIRDS) {
+      const B = this.BIRDS[name], b = rec.birds[name];
+      if (B.takenAt && b && b.born && b.alive && b.taken === undefined) Object.assign(b, { taken: true, at: B.takenAt });
+    }
+    return rec;
   },
 
   save() {
@@ -230,23 +300,82 @@ const CAMPAIGN = {
   },
   isOpen(id) {
     const t = this.TILES[id];
-    if (!t || !t.level) return false;
+    if (!t || !t.level || this.isClosed(id)) return false;
     return !!this.record.openAll || t.needs.every(n => this.isWon(n));
   },
 
-  // The win card's ways on: a level's `waysOn: [{ label, tile }]`, those that can be played.
+  // THE RELEASE'S END. The tiles after LAST_PLAYABLE (in GROUPS order) are shown on the menu,
+  // drawn red, but can't be played: no Start, no "Continue journey" onto them, no ?level= start.
+  // On localhost (or a file:// page) the debug "Open every tile" switch (D) still opens them, so
+  // they can be worked on; a player on itch.io can't. Set LAST_PLAYABLE to null to open them all.
+  LAST_PLAYABLE: 't2f',
+  _isLocal() {
+    if (typeof window === 'undefined' || !window.location) return true;
+    return ['localhost', '127.0.0.1', '[::1]', ''].includes(window.location.hostname);
+  },
+  // Past the release's end, whoever is playing (a tile in no group counts as past it).
+  isPastEnd(id) {
+    if (!this.LAST_PLAYABLE) return false;
+    const order = this.GROUPS.flatMap(g => g.tiles).filter(Boolean);
+    const i = order.indexOf(id);
+    return i < 0 || i > order.indexOf(this.LAST_PLAYABLE);
+  },
+  isClosed(id) {
+    return this.isPastEnd(id) && !(this._isLocal() && this.record && this.record.openAll);
+  },
+
+  // The win card's ways on: a level's `waysOn: [{ label, tile, sub }]`, those that can be played.
+  // Each comes back with its button label ("Continue journey · N years") and its subheading
+  // (`sub`, after "Free Play: " when the tile is a free play).
   waysOn(level) {
     const out = [];
     for (const w of (level.waysOn || [])) {
       const t = this.TILES[w.tile];
-      if (t && t.level && typeof LEVEL_REGISTRY !== 'undefined' && LEVEL_REGISTRY.get(t.level)) out.push({ label: w.label, id: t.level });
+      if (!t || !t.level || this.isClosed(w.tile) || typeof LEVEL_REGISTRY === 'undefined' || !LEVEL_REGISTRY.get(t.level)) continue;
+      const y = t.years || 1;
+      out.push({
+        id: t.level,
+        label: `Continue journey · ${y} year${y === 1 ? '' : 's'}`,
+        sub: (t.freePlay ? 'Free Play: ' : '') + (w.sub || w.label)
+      });
     }
     return out;
   },
 
+  // The tools a level's chapters hand the player (its `tools` and each chapter's).
+  _levelTools(def) {
+    const out = new Set();
+    if (!def) return out;
+    for (const t of [].concat(def.tools || [])) out.add(t);
+    const chs = Array.isArray(def.chapters) ? def.chapters : (def.chapters && typeof def.chapters === 'object' ? Object.values(def.chapters) : []);
+    for (const ch of chs) for (const t of ((ch && ch.tools) || [])) out.add(t);
+    return out;
+  },
+
+  // The win card's "You've unlocked": the tools this tile is the first on the way to use.
+  unlocks(level) {
+    const tile = this.tileOf(level.id);
+    if (!tile || typeof LEVEL_REGISTRY === 'undefined') return [];
+    const before = new Set(), seen = new Set();
+    const walk = (id) => {
+      for (const n of (this.TILES[id] || {}).needs || []) {
+        if (seen.has(n)) continue;
+        seen.add(n);
+        const t = this.TILES[n];
+        if (t && t.level) for (const x of this._levelTools(LEVEL_REGISTRY.get(t.level))) before.add(x);
+        walk(n);
+      }
+    };
+    walk(tile);
+    return [...this._levelTools(level)].filter(t => !before.has(t) && typeof PLACEABLES !== 'undefined' && PLACEABLES[t]);
+  },
+
   // ---- Who is who ----------------------------------------------------------------------------
   bird(name) { return (this.record && this.record.birds[name]) || { alive: false, born: false }; },
-  alive(name) { const b = this.bird(name); return !!(b.born && b.alive); },
+  // (Alive and with the family: a bird carried off is alive, but walks with nobody.)
+  alive(name) { const b = this.bird(name); return !!(b.born && b.alive && !b.taken); },
+  taken(name) { const b = this.bird(name); return !!(b.born && b.alive && b.taken); },
+  _cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); },
   title(name) { return (this.BIRDS[name] || {}).title || name; },
   _list(names) {
     const t = names.map(n => this.title(n));
@@ -257,8 +386,12 @@ const CAMPAIGN = {
   // The family as the record stands, for the map's side panel.
   familyLines() {
     const rec = this.record, born = Object.keys(this.BIRDS).filter(n => rec.birds[n].born);
-    const here = born.filter(n => rec.birds[n].alive), lost = born.filter(n => !rec.birds[n].alive);
+    const here = born.filter(n => this.alive(n)), lost = born.filter(n => !rec.birds[n].alive);
     const lines = [`Walking: ${this._list(here) || 'nobody yet'}.`];
+    for (const n of born.filter(m => this.taken(m))) {
+      const t = rec.birds[n].at && this.TILES[rec.birds[n].at];
+      lines.push(`${this._cap(this.title(n))}: carried off by the Pouākai${t ? ` on tile ${t.label}` : ''}.`);
+    }
     for (const n of lost) {
       const b = rec.birds[n], t = b.at && this.TILES[b.at];
       lines.push(`${this.title(n).charAt(0).toUpperCase() + this.title(n).slice(1)}: ${this._causeWords(b.cause)}${t ? ` on tile ${t.label}` : ''}.`);
@@ -285,7 +418,8 @@ const CAMPAIGN = {
     for (const name in rec.birds) {
       const b = rec.birds[name];
       if (b.born && !b.alive) f[name + '_lost'] = true;
-      if (b.born && b.alive) f[name + '_here'] = true;
+      else if (b.born && b.taken) f[name + '_taken'] = true;
+      else if (b.born) f[name + '_here'] = true;
     }
     const group = (key, names) => {
       const here = names.filter(n => this.alive(n));
@@ -312,11 +446,15 @@ const CAMPAIGN = {
     for (const name of (O.birds || [])) {
       if (!(name in runner.castEnts) && !(runner.walked && runner.walked[name])) continue;   // (never on this stage)
       const e = runner.castEnts[name];
-      const alive = !!(e && e.alive) || !!(runner.walked && runner.walked[name]);
+      const walked = !!(runner.walked && runner.walked[name]), taken = !!(runner.taken && runner.taken[name]);
+      const alive = !!(e && e.alive) || walked;
       const b = rec.birds[name] || (rec.birds[name] = {});
       b.born = true;
-      if (alive) { b.alive = true; delete b.cause; delete b.at; }
-      else if (b.alive !== false || !b.at) { b.alive = false; b.cause = lostHow[name] || 'unknown'; b.at = tile; }
+      // Carried off on this tile: alive, and away (ChapterRunner._watchCast, CHAPTERS_KIT.carryOff).
+      if (taken) { b.alive = true; b.taken = true; b.at = tile; delete b.cause; }
+      // (Here at the win: with the family, and found again if it had been taken.)
+      else if (alive) { b.alive = true; if (b.taken) b.taken = false; delete b.cause; delete b.at; }
+      else if (b.alive !== false || !b.at) { b.alive = false; b.cause = lostHow[name] || 'unknown'; b.at = tile; delete b.taken; }
     }
     const sim = runner.sim;
     for (const key in (O.herds || {})) { rec.herds[key] = sim.getSpeciesCount(O.herds[key]); rec.played[key] = true; }
@@ -332,15 +470,13 @@ const CAMPAIGN = {
     this.save();
   },
 
-  // The win card's lines for a journey level: who walks on, and who was lost here.
-  cardLines(level, runner) {
+  // The win card's lines for a journey level: only who was lost or carried off here.
+  cardLines(level) {
     const rec = this.record, tile = this.tileOf(level.id), out = [];
-    const O = level.outcome || {};
-    const on = (O.birds || []).filter(n => this.alive(n));
-    if (on.length) out.push(`Walking on: ${this._list(on)}.`);
     const lostHere = Object.keys(rec.birds).filter(n => rec.birds[n].born && !rec.birds[n].alive && rec.birds[n].at === tile);
     for (const n of lostHere) out.push(`${this.title(n).charAt(0).toUpperCase() + this.title(n).slice(1)} was ${this._causeWords(rec.birds[n].cause)} here.`);
-    if (level.closingLines) { try { out.push(...[].concat(level.closingLines(rec, runner) || [])); } catch (e) { /* a level's own words */ } }
+    const takenHere = Object.keys(rec.birds).filter(n => this.taken(n) && rec.birds[n].at === tile);
+    for (const n of takenHere) out.push(`${this._cap(this.title(n))} was carried off by the Pouākai here.`);
     return out;
   }
 };

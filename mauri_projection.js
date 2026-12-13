@@ -19,12 +19,13 @@ const Projection = {
   K_MIN: 0.5,
   K_MAX: 1.0,
   LIFT_FRAC_MIN: 0.0,
-  LIFT_FRAC_MAX: 0.35,
+  LIFT_FRAC_MAX: 0.75,
 
   // Defaults, usable before any level configures it.
   K: 0.8,
   liftFrac: 0.2,
   LIFT: 0.2 * 760,      // world px at elevation 1.0; recomputed in configure()
+  BASE: 0.2 * 760,      // how far down the frame sea level sits (normally LIFT; see fromView)
   mapWidth: 760,
   mapHeight: 760,
 
@@ -41,8 +42,29 @@ const Projection = {
     if (o.mapWidth  > 0) this.mapWidth  = o.mapWidth;
     if (o.mapHeight > 0) this.mapHeight = o.mapHeight;
     this.LIFT = this.liftFrac * this.mapHeight;
+    this.BASE = Number.isFinite(o.baseFrac) ? o.baseFrac * this.mapHeight : this.LIFT;
     return this;
   },
+
+  // The viewing angle as configure() wants it, from the two things a player can set.
+  //   tilt    how far the view leans over: 0 looks straight down, 0.4 is low over the hills.
+  //   relief  how tall the hills stand, as a share of true (1). True is K + liftFrac = 1.
+  // Flatter or taller hills swell and shrink about the height of the lowland forest (PIVOT), so
+  // the land stays where it is in the frame.
+  PIVOT: 0.4,
+  TILT_MIN: 0.06,
+  TILT_MAX: 0.4,
+  RELIEF_MIN: 0.4,
+  RELIEF_MAX: 1.6,
+  fromView(tilt, relief) {
+    const t = this._clamp(tilt, this.TILT_MIN, this.TILT_MAX), r = this._clamp(relief, this.RELIEF_MIN, this.RELIEF_MAX);
+    return { K: 1 - t, liftFrac: t * r, baseFrac: t * (1 + (r - 1) * this.PIVOT) };
+  },
+
+  // How much ground the 3D view can show past the window's far or near edge at the most it can
+  // lean, as a share of the window's depth. The mesh reaches this far, so the angle can change
+  // without the land being built again.
+  OVERSCAN: 0.72,
 
   // ---- the projection (allocation-free scalars for the render hot path) ------
   // screenX is unchanged in plan-oblique; kept as a call for symmetry.
@@ -53,10 +75,10 @@ const Projection = {
 
   // Paint-space y (before view zoom) where a thing at (·, worldY, elev) is drawn;
   // the relief buffer is baked in this same space so sprites and ground align. The
-  // +LIFT baseline keeps paint y ≥ 0. When relief is off this is the flat plane.
+  // +BASE baseline keeps paint y ≥ 0. When relief is off this is the flat plane.
   groundY(worldY, elev) {
     return this.relief
-      ? worldY * this.K - (elev || 0) * this.LIFT + this.LIFT
+      ? worldY * this.K - (elev || 0) * this.LIFT + this.BASE
       : worldY;
   },
 
@@ -69,11 +91,19 @@ const Projection = {
   screenToWorld(screenX, screenY, elevAt) {
     const x = screenX;                 // projX is the identity
     if (!this.relief || this.LIFT === 0) return { x, y: screenY };
-    let y = (screenY - this.LIFT) / this.K;   // flat first guess
+    let y = (screenY - this.BASE) / this.K;   // flat first guess
     if (typeof elevAt === 'function') {
       for (let i = 0; i < 6; i++) {
         const e = elevAt(x, y) || 0;
-        y = (screenY + e * this.LIFT - this.LIFT) / this.K;
+        y = (screenY + e * this.LIFT - this.BASE) / this.K;
+      }
+      // On a slope steeper than the view leans, the guesses swing back and forth and never
+      // settle. Then look for it: from the near side back, the first ground under the pointer.
+      if (Math.abs(this.groundY(y, elevAt(x, y)) - screenY) > 2) {
+        const step = 2, near = (screenY + this.LIFT - this.BASE) / this.K, far = (screenY - this.BASE) / this.K;
+        for (let v = near; v >= far; v -= step) {
+          if (this.groundY(v, elevAt(x, v)) <= screenY) { y = v; break; }
+        }
       }
     }
     return { x, y };
@@ -85,7 +115,7 @@ const Projection = {
     this.liftFrac = 0.2;
     this.mapWidth = 760;
     this.mapHeight = 760;
-    this.LIFT = 0.2 * 760;
+    this.LIFT = this.BASE = 0.2 * 760;
     this.relief = false;
     return this;
   }

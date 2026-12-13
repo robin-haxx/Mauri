@@ -55,7 +55,86 @@ const VOICE_SNIPPET_SEC  = 5.0;   // audible length of a one-shot voice snippet
 const VOICE_FADE_IN_SEC  = 0.9;   // fade-in when a voice (or a crossfade target) starts
 const VOICE_FADE_OUT_SEC = 1.3;   // fade-out at a snippet's end or when un-highlighted
 const VOICE_VOLUME       = 0.6;   // voice level, relative to the SFX volume
+const VOICE_CUE_AFTER_TIP_GAP_SEC  = 0.15;  // the beat between Te Whē's chime ending and the birds
+const VOICE_CUE_AFTER_TIP_FADE_SEC = 1.2;   // the birds' fade-in under a Te Whē line (playVoiceChorus)
+const CHORUS_JOIN_SEC = 1.5;   // how long the lead bird sounds alone before the rest join (playVoiceChorus)
+const AUDIBLE_END_DB = -30;   // a sound has "ended" once it stays this far under its peak (_audibleEnd)
 const KAKAPO_TERRITORIAL_MIN = 2; // this many males actively contesting → territorial track
+
+// ============================================
+// TOUCH SOUNDS: what the player's own hands do
+// ============================================
+// Every press, pick-up and set-down answers with a short sound of the land's own materials
+// (a fingertip on wood, pebbles, soil patted down, leaves, twigs, feathers, a drop of water),
+// so the game feels handled rather than clicked. The recordings are cut by
+// tools/make_touch_sounds.js; where each came from is in CREDITS.md.
+//
+// TOUCH_SAMPLES: the recordings, by material; a cue draws one at random. All optional: a
+// missing file is dropped, and a cue with nothing loaded is silent.
+const TOUCH_SAMPLES = {
+  wood:    ['touch_wood_1.wav', 'touch_wood_2.wav', 'touch_wood_3.wav'],
+  knock:   ['touch_knock_1.wav', 'touch_knock_2.wav'],
+  thud:    ['touch_thud_1.wav', 'touch_thud_2.wav'],
+  stone:   ['touch_stone_1.wav', 'touch_stone_2.wav'],
+  soil:    ['touch_soil_1.wav', 'touch_soil_2.wav', 'touch_soil_3.wav'],
+  leaf:    ['touch_leaf_1.wav', 'touch_leaf_2.wav', 'touch_leaf_3.wav'],
+  twig:    ['touch_twig_1.wav', 'touch_twig_2.wav'],
+  feather: ['touch_feather_1.wav', 'touch_feather_2.wav', 'touch_feather_3.wav'],
+  seeds:   ['touch_seeds_1.wav', 'touch_seeds_2.wav'],
+  water:   ['touch_water_1.wav', 'touch_water_2.wav'],
+  page:    ['touch_page_1.wav', 'touch_page_2.wav'],
+  creak:   ['touch_creak_1.wav'],
+  guideOpen:  ['touch_guide_open.wav'],
+  guideClose: ['touch_guide_close.wav']
+};
+
+// TOUCH_CUES: one per kind of interaction (AudioManager.playTouch(name), or touchSound(name)).
+//   s    the material (a TOUCH_SAMPLES key)
+//   v    its level within the family (the family's own level is TOUCH_LEVEL)
+//   r    [low, high] playback speed, drawn afresh each time so a repeat never sounds stamped
+//   gap  ms before the same cue may sound again (default TOUCH_GAP_MS)
+//   plus a second, later layer: { s, v, r, delay (s) }
+const TOUCH_CUES = {
+  // ---- buttons and switches ----
+  press:      { s: 'wood',    v: 0.50, r: [0.97, 1.06] },            // any plain button
+  confirm:    { s: 'knock',   v: 0.55, r: [0.97, 1.03] },            // a button that begins something
+  back:       { s: 'wood',    v: 0.42, r: [0.74, 0.80] },            // back, close, cancel, put away
+  tick:       { s: 'stone',   v: 0.34, r: [0.96, 1.08] },            // a small switch, a step
+  refuse:     { s: 'thud',    v: 0.50, r: [0.90, 0.98], gap: 250 },  // "that can't be done"
+  pause:      { s: 'knock',   v: 0.50, r: [0.72, 0.76] },            // the world held still
+  resume:     { s: 'knock',   v: 0.45, r: [1.00, 1.05] },
+  faster:     { s: 'feather', v: 0.40, r: [1.45, 1.55] },            // time let run
+  slower:     { s: 'feather', v: 0.34, r: [0.84, 0.90] },
+  view:       { s: 'creak',   v: 0.40, r: [0.95, 1.05], gap: 200 },  // fullscreen, the 3D view
+  // ---- the field guide ----
+  guideOpen:  { s: 'guideOpen',  v: 0.55, r: [0.96, 1.04] },
+  guideClose: { s: 'guideClose', v: 0.45, r: [0.96, 1.04] },
+  page:       { s: 'page',    v: 0.50, r: [0.95, 1.08] },
+  // ---- taking a tool in hand ----
+  pickLeaf:   { s: 'leaf',    v: 0.50, r: [1.05, 1.20] },            // a plant
+  pickTwig:   { s: 'twig',    v: 0.42, r: [1.10, 1.22] },            // the nest
+  pickWater:  { s: 'water',   v: 0.36, r: [1.15, 1.28] },            // the waterhole
+  pickSeeds:  { s: 'seeds',   v: 0.40, r: [1.05, 1.15] },            // seed, berries, a mast
+  pickStorm:  { s: 'feather', v: 0.50, r: [0.55, 0.62] },            // the storm: a low breath of air
+  pickFeather:{ s: 'feather', v: 0.42, r: [1.10, 1.20] },            // the kea's raid
+  // ---- putting it on the land ----
+  setPlant:   { s: 'soil',    v: 0.60, r: [0.95, 1.06] },            // (the planting's own rustle follows)
+  setNest:    { s: 'twig',    v: 0.55, r: [0.84, 0.94], plus: { s: 'soil', v: 0.30, r: [1.05, 1.15], delay: 0.05 } },
+  setWater:   { s: 'water',   v: 0.55, r: [0.84, 0.94] },
+  setSeeds:   { s: 'seeds',   v: 0.50, r: [0.90, 1.00], plus: { s: 'soil', v: 0.28, r: [1.10, 1.20], delay: 0.04 } },
+  sprout:     { s: 'seeds',   v: 0.30, r: [1.30, 1.42], plus: { s: 'leaf', v: 0.24, r: [1.15, 1.30], delay: 0.06 } },
+  // ---- the animals ----
+  animal:     { s: 'feather', v: 0.42, r: [1.00, 1.12] },            // one chosen, or sent on its way
+  release:    { s: 'feather', v: 0.28, r: [0.78, 0.84] }             // let go again
+};
+
+// Keeping the touch sounds under the land's own soundscape, not on top of it:
+const TOUCH_LEVEL       = 0.8;    // the whole family, against the other effects (turn this to taste)
+const TOUCH_MAX_VOICES  = 4;      // sounding at once; one more quietly takes the oldest's place
+const TOUCH_GAP_MS      = 70;     // the same cue asked for again sooner than this is dropped
+const TOUCH_UNDER_VOICE = 0.65;   // trimmed while a bird's recording or a story line is sounding
+const TOUCH_SHELF_HZ    = 5000;   // above this the family is turned down (TOUCH_SHELF_DB), leaving
+const TOUCH_SHELF_DB    = -6;     // the birdsong's band clear and the hits soft rather than clicky
 
 // A thin p5.SoundFile-compatible wrapper around a streaming <audio> element, used ONLY
 // for the long background-music track. p5.loadSound() fully decodes a file to PCM in RAM;
@@ -109,7 +188,8 @@ class StreamingSound {
 // over a shared volume. Nodes are disconnected when the sound ends so they can be collected.
 class BufferPlayback {
   // sf: a loaded p5.SoundFile. opts: { loop, offset (s), fadeIn (s), duration (s), fadeOut (s),
-  // rate (playback speed and pitch, 1 = as recorded) }.
+  // rate (playback speed and pitch, 1 = as recorded), delay (s before it starts; plain
+  // one-shots only), out (the node to play into, in place of p5's master input) }.
   // duration makes it a timed one-shot: it fades out over its last fadeOut seconds and stops,
   // scheduled on the audio clock so it ends on time even while the game is paused.
   constructor(sf, volume, opts = {}) {
@@ -124,7 +204,7 @@ class BufferPlayback {
     this.src.loop = !!opts.loop;   // whole-buffer loop (p5 looped only from the cue to the end)
     if (opts.rate > 0) this.src.playbackRate.value = opts.rate;
     this.src.connect(this.gain);
-    const out = (typeof p5 !== 'undefined' && p5.soundOut && p5.soundOut.input) || ctx.destination;
+    const out = opts.out || (typeof p5 !== 'undefined' && p5.soundOut && p5.soundOut.input) || ctx.destination;
     this.gain.connect(out);
 
     const now = ctx.currentTime;
@@ -140,7 +220,7 @@ class BufferPlayback {
     BufferPlayback.live++;
     this.src.onended = () => this._release();
     const offset = Math.max(0, Math.min(opts.offset || 0, Math.max(0, buf.duration - 0.01)));
-    this.src.start(now, offset);
+    this.src.start(now + (opts.delay > 0 ? opts.delay : 0), offset);
     if (opts.duration > 0) {
       const fade = opts.fadeOut || 0;
       this.gain.gain.setValueAtTime(target, now + opts.duration - fade);
@@ -361,8 +441,14 @@ class AudioManager {
       loss: null,
       speciesCalls: {},     // key -> dedicated call sample (see SPECIES_CALL_FILES)
       eagleHuntCries: [],   // extra hunt-cry variants, pooled with eagleHunt (EAGLE_HUNT_CRY_FILES)
-      speciesVoices: {}     // voiceKey -> { stateName -> SoundFile|null } (SPECIES_VOICE_TRACKS)
+      speciesVoices: {},    // voiceKey -> { stateName -> SoundFile|null } (SPECIES_VOICE_TRACKS)
+      touch: {}             // material -> [SoundFile] (TOUCH_SAMPLES)
     };
+
+    // Touch-sound runtime (see playTouch).
+    this._touchLive = [];     // playbacks still sounding, oldest first
+    this._touchLast = {};     // cue name -> performance.now() it last sounded
+    this._touchBus = null;    // the family's shared output (a high shelf into p5's master)
 
     // Extended-voice runtime (driven each frame by update()).
     //   _voices: voiceKey -> { active, sustain, current(stateName), sound, snippetTimer, _vol }
@@ -372,6 +458,8 @@ class AudioManager {
     this._prevVoiceDesired = new Set();
     this._fadingVoices = [];
     this._muted = false;   // tab-blur duck (mute()/unmute()); silences voices like music
+    this._pendingCues = [];     // timers for bird cues still to come in (playVoiceChorus)
+    this._voicesHeld = false;   // highlight voices held back during Te Whē's intro (holdVoices)
     
     // State
     this.loaded = false;
@@ -528,6 +616,24 @@ class AudioManager {
         } catch (e) {
           bank[stateName] = null;
         }
+      }
+    }
+
+    // The touch sounds; all optional, and constructed directly like the other optional files.
+    for (const [material, files] of Object.entries(TOUCH_SAMPLES)) {
+      const bank = this.sounds.touch[material] = [];
+      for (const file of files) {
+        try {
+          const sf = new p5.SoundFile(audioPath + file,
+            () => {},
+            () => {
+              const i = bank.indexOf(sf);
+              if (i >= 0) bank.splice(i, 1);
+              console.info(`No touch sound ${file}; ${material} cues go without it`);
+            }
+          );
+          bank.push(sf);
+        } catch (e) { /* the bank stays as-is */ }
       }
     }
 
@@ -748,7 +854,7 @@ class AudioManager {
   // tutorial tip). Its fade-out and stop are scheduled on the audio clock, so it ends on
   // time even while the game is paused (the per-frame voice driver only runs in play).
   // Returns true if it played.
-  playVoiceCue(voiceKey, seconds = 3) {
+  playVoiceCue(voiceKey, seconds = 3, fadeIn = 0.2) {
     const bank = this.sounds.speciesVoices[voiceKey];
     const vol = this._getVolume() * VOICE_VOLUME;
     if (!bank || this._muted || vol <= 0) return false;
@@ -756,7 +862,7 @@ class AudioManager {
     const sf = stateName && bank[stateName];
     if (!this._voiceReady(sf)) return false;
     try {
-      this._voicePlayback(sf, vol, { offset: this._randomCue(sf, seconds), fadeIn: 0.2,
+      this._voicePlayback(sf, vol, { offset: this._randomCue(sf, seconds), fadeIn,
                                      duration: seconds, fadeOut: 0.8 });
       return true;
     } catch (e) {
@@ -765,9 +871,68 @@ class AudioManager {
     }
   }
 
+  // A Te Whē line about the birds (a tip's `voices`), in place of the chime: the first bird
+  // leads (the moa, on the first level), and the rest fade in to join it CHORUS_JOIN_SEC later.
+  // A chime still ringing from the line before is let finish first, so the click is always
+  // heard on its own. Returns true if anything will sound (so the tip plays no chime).
+  playVoiceChorus(keys, seconds = 6) {
+    if (!this.enabled || this._muted || this._getVolume() <= 0 || !keys || !keys.length) return false;
+    let wait = 0;
+    const pb = this._tipPlayback, sf = this.sounds.tutorialTip;
+    if (pb && pb.isPlaying() && sf && sf.buffer) {
+      wait = Math.max(0, this._audibleEnd(sf.buffer) - (getAudioContext().currentTime - pb._t0));
+      if (wait > 0) wait += VOICE_CUE_AFTER_TIP_GAP_SEC;
+    }
+    this._cancelPendingCues();
+    const later = (sec, fn) => {
+      if (sec <= 0) return fn();
+      const id = setTimeout(() => { this._pendingCues = this._pendingCues.filter(t => t !== id); fn(); }, sec * 1000);
+      this._pendingCues.push(id);
+    };
+    const [lead, ...rest] = keys;
+    later(wait, () => this.playVoiceCue(lead, seconds, VOICE_CUE_AFTER_TIP_FADE_SEC));
+    if (rest.length) {
+      later(wait + CHORUS_JOIN_SEC, () => {
+        for (const k of rest) this.playVoiceCue(k, seconds - CHORUS_JOIN_SEC, VOICE_CUE_AFTER_TIP_FADE_SEC);
+      });
+    }
+    return true;
+  }
+
+  // Hold the highlighted species' voices back (Te Whē's intro on black: the first level's focus
+  // moa would otherwise start under the first click) until releaseVoices(), when the screen
+  // fades in. A level change (stopAllVoices) lets go too.
+  holdVoices()    { this._voicesHeld = true; }
+  releaseVoices() { this._voicesHeld = false; }
+
+  // Seconds until a buffer's sound has died away: the end of its last 50 ms window within
+  // AUDIBLE_END_DB of its peak (the chime's clicks end ~1.6 s into a 3.8 s file; the rest is a
+  // faint tail). Measured once per buffer.
+  _audibleEnd(buf) {
+    if (buf._audibleEnd !== undefined) return buf._audibleEnd;
+    const d = buf.getChannelData(0), win = Math.max(1, Math.round(buf.sampleRate * 0.05));
+    let peak = 0;
+    for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > peak) peak = a; }
+    const floor = peak * Math.pow(10, AUDIBLE_END_DB / 20);
+    let end = 0;
+    for (let i = 0; i < d.length; i += win) {
+      let s = 0;
+      const n = Math.min(win, d.length - i);
+      for (let j = 0; j < n; j++) s += d[i + j] * d[i + j];
+      if (Math.sqrt(s / n) >= floor) end = (i + n) / buf.sampleRate;
+    }
+    return (buf._audibleEnd = end);
+  }
+
+  // Drop bird cues still waiting on a chime (a level change, the audio switched off).
+  _cancelPendingCues() {
+    for (const id of this._pendingCues) clearTimeout(id);
+    this._pendingCues = [];
+  }
+
   // A line of story dialogue opens on its speaker's own sound: 'moa' (the moa call; `rate`
   // pitches it, e.g. lower for the bigger mother), 'chick' (a cheep), 'eagle' (a hunt cry) or
-  // 'kea' (a snippet of kea song) or 'gust' (the winter wind). Each new line cuts the last line's sound short, so clicking
+  // 'kea' (a snippet of kea song) or 'gust' (the winter wind), or 'boom' (a kākāpō booming far off). Each new line cuts the last line's sound short, so clicking
   // through a scene never piles calls up. Returns false for a speaker with no sound of its own
   // (the tip then plays its usual chime).
   playSpeaker(kind, rate = 1) {
@@ -790,6 +955,13 @@ class AudioManager {
         if (sf && sf.isLoaded() && sf.buffer) {
           const len = sf.buffer.duration || 0;
           pb = shot(sf, vol * 0.6, { offset: Math.random() * Math.max(0, len - 4.2), duration: 4, fadeIn: 0.4, fadeOut: 1.2 });
+        }
+      } else if (kind === 'boom') {
+        // A kākāpō's boom, heard from far off (the journey's voice from the west: 2f and tile 3).
+        const bank = this.sounds.speciesVoices.kakapo, sf = bank && bank.boom;
+        if (this._voiceReady(sf)) {
+          pb = this._voicePlayback(sf, vol * VOICE_VOLUME,
+            { offset: this._randomCue(sf, 3.5), fadeIn: 0.4, duration: 3.5, fadeOut: 1.2 });
         }
       } else if (kind === 'kea') {
         const bank = this.sounds.speciesVoices.kea;
@@ -860,6 +1032,104 @@ class AudioManager {
     this.stopBackground();
     this.stopAllVoices();
     this._playSound(this.sounds.loss, this._getVolume() * 0.8);
+  }
+
+  // ============================================
+  // TOUCH SOUNDS (the player's own interactions)
+  // ============================================
+
+  // The family's shared output: a gentle high shelf, then p5's master (and its limiter).
+  _touchOut() {
+    if (this._touchBus) return this._touchBus;
+    const ctx = getAudioContext();
+    const shelf = ctx.createBiquadFilter();
+    shelf.type = 'highshelf';
+    shelf.frequency.value = TOUCH_SHELF_HZ;
+    shelf.gain.value = TOUCH_SHELF_DB;
+    shelf.connect((typeof p5 !== 'undefined' && p5.soundOut && p5.soundOut.input) || ctx.destination);
+    return (this._touchBus = shelf);
+  }
+
+  // A bird's recording, a story line's sound or the guide's chime is in the air: the touch
+  // sounds sit further back while it is.
+  _voiceSounding() {
+    for (const k in this._voices) if (this._voices[k] && this._voices[k].active) return true;
+    return !!((this._speaker && this._speaker.isPlaying()) ||
+              (this._tipPlayback && this._tipPlayback.isPlaying()));
+  }
+
+  // Sound a touch cue (TOUCH_CUES). Quiet by design, and kept from piling up: a cue repeated
+  // within its gap is dropped, and only TOUCH_MAX_VOICES sound at once (the oldest fades out
+  // for a newcomer). Works in the menus and while paused (it keeps no game-frame clock).
+  // Returns true if it sounded.
+  playTouch(name) {
+    const cue = TOUCH_CUES[name];
+    if (!cue || !this.enabled || this._muted) return false;
+    const base = this._getVolume() * TOUCH_LEVEL * (this._voiceSounding() ? TOUCH_UNDER_VOICE : 1);
+    if (base <= 0) return false;
+    const now = performance.now();
+    if (now - (this._touchLast[name] || -1e9) < (cue.gap || TOUCH_GAP_MS)) return false;
+    // While the browser still holds the audio context (before the first gesture has been
+    // counted, or an interruption on a tablet), sounds queue up and would all land at once
+    // when it wakes: let one through and drop the rest.
+    try {
+      if (getAudioContext().state !== 'running') {
+        if (now - (this._touchHeldAt || -1e9) < 600) return false;
+        this._touchHeldAt = now;
+      }
+    } catch (e) {}
+    let sounded = false;
+    try {
+      sounded = this._touchLayer(cue, base);
+      if (sounded && cue.plus) this._touchLayer(cue.plus, base);
+    } catch (e) {
+      console.warn('Error playing touch sound:', e);
+    }
+    if (sounded) this._touchLast[name] = now;
+    return sounded;
+  }
+
+  _touchLayer(layer, base) {
+    const bank = (this.sounds.touch[layer.s] || []).filter(sf => sf && sf.isLoaded() && sf.buffer);
+    if (!bank.length) return false;
+    const live = this._touchLive;
+    for (let i = live.length - 1; i >= 0; i--) if (!live[i].isPlaying()) live.splice(i, 1);
+    while (live.length >= TOUCH_MAX_VOICES) {
+      const old = live.shift();
+      old.setVolume(0, 0.03);
+      setTimeout(() => old.stop(), 60);
+    }
+    const r = layer.r || [1, 1];
+    live.push(new BufferPlayback(bank[Math.floor(Math.random() * bank.length)], base * layer.v, {
+      rate: r[0] + Math.random() * (r[1] - r[0]),
+      delay: layer.delay || 0,
+      out: this._touchOut()
+    }));
+    return true;
+  }
+
+  // A tool taken in hand (the toolbar, or its number key): the sound of what it is made of.
+  playPickUp(def) {
+    const e = def && def.effect;
+    if (e === 'Storm') return this.playTouch('pickStorm');
+    if (e === 'water') return this.playTouch('pickWater');
+    if (e === 'nesting') return this.playTouch('pickTwig');
+    if (e === 'nestRaid') return this.playTouch('pickFeather');
+    if ((def && def.global) || e === 'keaLure' || e === 'forestBoost') return this.playTouch('pickSeeds');
+    return this.playTouch('pickLeaf');
+  }
+
+  // Something set on the land (placed new, or put down after a move). A storm breaks with its
+  // own thunder; a planting is patted into the soil and its leaves rustle; a nest is twigs,
+  // a waterhole a drop of water, a cache of seed or berries spills.
+  playSetDown(def) {
+    const e = def && def.effect;
+    if (e === 'Storm') return this.playBoltStrike();
+    if (e === 'water') return this.playTouch('setWater');
+    if (e === 'nesting') return this.playTouch('setNest');
+    if (e === 'keaLure' || e === 'forestBoost') return this.playTouch('setSeeds');
+    this.playTouch('setPlant');
+    this.playPlantRustle();
   }
 
   // ============================================
@@ -1025,6 +1295,8 @@ class AudioManager {
 
   // Stop every extended voice immediately (level change, win/loss, audio off).
   stopAllVoices() {
+    this._cancelPendingCues();
+    this._voicesHeld = false;
     for (const vk of Object.keys(this._voices)) this._stopVoice(vk);
     for (const f of this._fadingVoices) this._stopSound(f.sound);
     this._fadingVoices = [];
@@ -1060,9 +1332,9 @@ class AudioManager {
     }
     const voiceVol = this._muted ? 0 : baseVol;
 
-    // Voice keys highlighted this frame.
+    // Voice keys highlighted this frame (none while held: they start on release).
     const desired = new Set();
-    if (typeof SPECIES_HIGHLIGHT !== 'undefined') {
+    if (!this._voicesHeld && typeof SPECIES_HIGHLIGHT !== 'undefined') {
       for (const key of SPECIES_HIGHLIGHT) {
         const vk = this._voiceKeyFor(key);
         if (vk) desired.add(vk);
@@ -1195,6 +1467,7 @@ class AudioManager {
     Object.values(s.seasonChange).forEach(push);
     Object.values(s.speciesCalls).forEach(push);
     s.eagleHuntCries.forEach(push);
+    Object.values(s.touch).forEach(bank => bank.forEach(push));
     for (const bank of Object.values(s.speciesVoices)) Object.values(bank).forEach(push);
     return out;
   }
@@ -1222,6 +1495,11 @@ class AudioManager {
 
 // Global audio manager instance
 let audioManager = null;
+
+// Sound a touch cue (TOUCH_CUES) if there is audio to sound it with.
+function touchSound(name) {
+  return !!(audioManager && audioManager.playTouch && audioManager.playTouch(name));
+}
 
 // Initialize audio manager (call in setup()).
 function initAudioManager() {

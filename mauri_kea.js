@@ -1037,7 +1037,8 @@ class Kea extends Kereru {
     return E.getKeaFlightSprite('fly', w.mode === 'soar' ? Kea.WINGS.soarFrame : Math.floor(w.phase) % 4);
   }
 
-  // Status bars above each kea: a HUNGER bar (green when fed → red as it starves) and, when the
+  // Status bars above each kea: a HUNGER bar (its length how fed, its colour green → pink as it
+  // comes ready to breed) and, when the
   // bird is starvation-shielded (the Year of the Kea, flock at/below _starveShieldCount), a blue
   // SECURITY pip below it so the player can see which kea can't be lost yet. Drawn in the body's
   // lifted frame; the sprite flip is undone so the bars always read left→right.
@@ -1052,10 +1053,12 @@ class Kea extends Kereru {
     if (this._flip < 0 && this._getSprite(perched)) scale(-1, 1);   // cancel the sprite mirror
     noStroke();
     rectMode(CORNER);
-    // Hunger: track + fill; the fill shrinks and reddens as hunger climbs.
+    // Hunger: track + fill; the fill shrinks as hunger climbs, and turns from green to pink as the
+    // bird comes ready to breed (_mateLevel), as the moa's does.
     fill(20, 20, 20, 150);
     bar(-w / 2, y, w, h);
-    fill(120 + f * 130, 235 - f * 140, 110);
+    const m = this._mateLevel();
+    fill(110 + 145 * m, 225 - 85 * m, 120 + 80 * m);
     bar(-w / 2, y, w * (1 - f), h);
     // Security: a short blue bar when this kea is currently shielded from starving to death.
     if (this._shielded) {

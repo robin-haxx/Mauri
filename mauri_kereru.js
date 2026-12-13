@@ -887,17 +887,24 @@ class Kereru extends Boid {
   // Extra diegetic overlay in the bird's local frame. No-op for the kererū.
   _renderExtra(s, perched) {}
 
+  // Over a grown bird, its sex; nothing else is marked (the kea's hunger bar: Kea._renderExtra).
   _renderDebug(s, alt) {
+    if (!this.mature) return;
     push();
     translate(0, -alt - s - 4);
     textAlign(CENTER, BOTTOM);
     textSize(6);
     noStroke();
-    fill(150, 90, 170, 220);
-    for (let i = 0; i < this.crop; i++) ellipse((i - (this.crop - 1) * 0.5) * 3, -6, 2, 2);
     fill(200, 200, 200, 150);
-    text(!this.mature ? '◆' : (this.isFemale ? '♀' : '♂'), 0, 0);
+    text(this.isFemale ? '♀' : '♂', 0, 0);
     pop();
+  }
+
+  // How ready to breed, 0 to 1 (the kea's hunger bar shows it): grown, not resting after a
+  // clutch, and fed (food in the crop, or at a berry patch) is ready; grown and rested, half.
+  _mateLevel() {
+    if (!this.mature || this._eggCooldown > 0) return 0;
+    return (this.crop > 0 || this._patchFed) ? 1 : 0.5;
   }
 }
 

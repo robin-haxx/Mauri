@@ -304,6 +304,41 @@ const PLANS = {
     }
   },
 
+  // The user's two real 22-year Living land runs (exported 2026-12-12 and 2026-12-13) both ended in
+  // the winter of year 23, the little bush moa gone from the whole land; the benches above stopped
+  // at 20 years. Thirty years, Living land against Emergent (the user's next to play), fresh seeds.
+  long30: {
+    seeds: '51-58', years: 30, players: ['none', 'learner+tend', 'tender'],
+    variants: {
+      living: { rules: 'living' },
+      emergent: { rules: 'emergent' }
+    }
+  },
+
+  // The user's 82-year Emergent run (2026-12-13) played itself: nothing placed after year 44, and it
+  // lasted to year 83, the plants ever denser. Emergent against Hard years (plants with lives, a land
+  // that hardens from year 9), with a stand-in who plays twelve years and then leaves it. Fresh seeds.
+  hard30: {
+    seeds: '61-68', years: 32, players: ['none', 'learner+tend', 'tender', 'tender-idle12'],
+    variants: {
+      emergent: { rules: 'emergent' },
+      hard: { rules: 'hard' }
+    }
+  },
+
+  // Hard years, round 2 (the user's 17-year run, 2026-12-13): a pair of a kind was all but impossible
+  // to breed, and the land still played itself. Round 2 feeds a pair into breeding (tendedPair) and,
+  // from year 13, sends no moa from nowhere (hardening.nextDoor). Round 1's none, learner+tend, tender
+  // and tender-idle12 on these seeds are in hard30 (the same code path, so the same games); here
+  // round 1 is played only by the stand-ins who feed a pair, to see what the feeding alone is worth.
+  hard2: {
+    seeds: '61-68', years: 30, players: ['none', 'learner+tend', 'tender', 'tender-idle12', 'tender+pair', 'learner+pair'],
+    variants: {
+      'hard, round 2': { rules: 'hard' },
+      'hard, round 1': { rules: 'hard', tendedPair: null, 'hardening.nextDoor': null, players: ['tender+pair', 'learner+pair'] }
+    }
+  },
+
   // The finished preset, once more, on seeds nothing was chosen by.
   final: {
     seeds: '301-310', years: 12, players: ['none', 'learner', 'good', 'good-bird'],

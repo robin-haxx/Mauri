@@ -5,14 +5,19 @@ into the vertex colours. `mauri_glstyles.js` adds others. Each is its own shader
 mesh, projection and gameplay colours. This file is the living plan for them: what each look is
 for, how it works, what it costs, and what is still open.
 
-**Last updated:** 2026-12-13. **Status:** merged into `main` and `claude/pensive-archimedes-kyoqfi`
+**Last updated:** 2026-12-14. **Status:** merged into `main` and `claude/pensive-archimedes-kyoqfi`
 (merge `e5267ab`); built on `claude/render-styles`.
 
 ---
 
 ## 1. The short version
 
-- **Three choices:** Classic (unchanged, the default), **Seasons**, and **Tuhi**.
+- **Chosen through Graphics** (2026-12-14), in Settings on the game-mode screen:
+  - **Low** is performance mode with Classic;
+  - **Medium** is Classic (unchanged);
+  - **High** is **Seasons**, or **Tuhi** in its place.
+
+  Medium is the default, Low on touch devices.
 - **Seasons** is one look whose light turns with the year:
   - summer is Mārama;
   - autumn is Ahiahi;
@@ -20,12 +25,16 @@ for, how it works, what it costs, and what is still open.
   - spring is Kōanga, Mārama with passing showers.
 
   The last stretch of each season eases its phase into the next one's.
-- **Choosing a look:**
-  - **Settings** on the game-mode screen has a LOOK row;
-  - the pause card has a **Look** button;
-  - **G** / **Shift+G** in play cycles through the looks, with a notification naming the new one;
-  - `?style=<id>` on the URL shows any look, a single phase included;
-  - the choice is remembered in `localStorage` (`mauri_terrainStyle`).
+- **Choosing:**
+  - **Settings** has a GRAPHICS row (Low / Medium / High). At High a STYLE row picks Seasons or
+    Tuhi.
+  - The pause card has a **Graphics** button that steps through the levels.
+  - **G** in play turns High's look between Seasons and Tuhi.
+  - `?gfx=low|medium|high` picks a level for a visit; `?style=<id>` shows any look, a single
+    phase included.
+  - Saved in `localStorage`: the level as `mauri_graphics`, High's look as `mauri_terrainStyle`.
+    A browser saved before Graphics opens at High if its look was Seasons or Tuhi, at Low if
+    performance mode was on.
 - **Parked looks:** Kohu and Pounamu, from the first round of options, are no longer offered, but
   `?style=kohu` / `?style=pounamu` still shows them.
 - **The rule every look keeps:** a look changes the light, the air and the medium, never the
@@ -38,7 +47,7 @@ for, how it works, what it costs, and what is still open.
 - **Classic is untouched.** It keeps its own program and vertex colours. Its frame was checked
   byte for byte against HEAD `444b0da` (same frame hash, same mean), after each round of changes.
 - **Requirements:** WebGL2. On WebGL1, the 2D fallback, or if a look's shader fails to build, the
-  game stays Classic for the session (`GLStyle.fail`). Settings then hides the LOOK row.
+  game stays Classic for the session (`GLStyle.fail`). Settings then greys High out.
 
 ## 2. The looks
 
@@ -110,8 +119,9 @@ The hooks elsewhere are small:
   Pouākai in flight.
 - **`mauri_sketch.js`:**
   - `GLStyle.load()` in setup;
-  - the G key and the pause card's Look button (`_cycleLook`);
-  - the Settings row (`_renderRenderSettings`, `_handleRenderSettingsClick`).
+  - Graphics (`setGraphics`, `resolveGraphicsPreference`), its Settings rows (`_drawSegRow` in
+    `_renderRenderSettings`, `_handleRenderSettingsClick`), the pause card's button
+    (`_cycleGraphics`) and G (`_toggleHighStyle`).
 - **`index.html`:** the script tag.
 
 **The look this frame** (`_computeLook`). Every look is first "filled in" (`_full`): every field
@@ -212,7 +222,8 @@ Full frames, CPU-synced, stayed within 8.9–9.9 ms for every look.
 - **Switching looks:** 100–500 ms, once. That covers the recolour, the bakes and the first
   compile. Pounamu also rebuilds its mesh (about 200 ms). Each program is cached after its first
   build.
-- **Perf mode** (`decimate`, one water step): all looks work.
+- **Perf mode** (`decimate`, one water step): all looks work with it (`?perf=1&style=…`), though
+  Graphics pairs it only with Classic.
 
 ## 5. Verified
 
@@ -227,7 +238,12 @@ Full frames, CPU-synced, stayed within 8.9–9.9 ms for every look.
   point in the year reused the look shown before it.
 - **The 4-year land change with Seasons on:** the new land got its bakes, with no GL errors or
   warnings.
-- **The Settings LOOK row** (a click selects and saves). The pause card's Look button.
+- **Graphics** (2026-12-14):
+  - each level sets performance mode and the look as it should, and saves;
+  - a real click on MEDIUM saved `medium` and hid the Style row;
+  - the pause card steps Medium, High, Low;
+  - G at High turns Seasons to Tuhi and back, and at Medium only says where the looks are;
+  - a browser whose saved look was Seasons opened at High.
 - **Saved choices from the first round migrate:** a saved phase (`marama`, …) becomes Seasons,
   a parked or unknown look becomes Classic.
 - **Earlier round:** **V** top-down and back; perf mode with Tuhi, Pounamu and Mārama; Tuhi's
@@ -237,8 +253,8 @@ Full frames, CPU-synced, stayed within 8.9–9.9 ms for every look.
 
 ## 6. Known edges and open questions
 
-- **WebGL2 only.** A WebGL1 device sees Classic. G and the Look button say so, and Settings hides
-  the row.
+- **WebGL2 only.** A WebGL1 device sees Classic. Settings greys High out, the pause card skips it,
+  and G says so.
 - **Changing look mid-transition pops.** A look picked during the 4-year land morph or
   `LAND_PREP` appears at once rather than easing in. Choosing Seasons in the middle of a change of
   season starts at that point of the blend.
@@ -286,6 +302,9 @@ Full frames, CPU-synced, stayed within 8.9–9.9 ms for every look.
   - Kohu and Pounamu are parked behind the URL.
 - **2026-12-13:** Atarau's first fog lay over all the low ground and greyed the bush; it now
   sits in a band in the foothills (floor 0.36, top 0.64), lit pale by the snow.
+- **2026-12-14:** the look moved into a **Graphics** setting at the user's request: Low
+  (performance mode, Classic), Medium (Classic), High (Seasons, or Tuhi). It replaces the
+  Performance mode switch and the LOOK row.
 - **2026-12-13:** every seasonal phase shares one cloud scale and one mist scale, and drift
   accumulates per frame. Otherwise a blend between scales slides the cloud field across the land.
 - **2026-12-13:** merged into `main` and `claude/pensive-archimedes-kyoqfi` (no conflicts with

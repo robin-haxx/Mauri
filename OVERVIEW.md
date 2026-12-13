@@ -154,7 +154,9 @@ picking up future tasks. The other docs:
 - **`mauri_moa.js`**; `Moa extends Boid`: per-species config, ageing, hunger drive, a
   behaviour **state machine** (idle/forage/flee/migrate/seek-mate/mate), foraging &
   plant selection, eagle avoidance, **same-species-biased mating**, pregnancy/egg
-  laying, seasonal **migration**, and rendering with the species tint. Also the opt-in
+  laying, seasonal **migration**, and rendering with the species tint. Over each bird one
+  bar: its hunger, coloured from green to pink as it comes ready to mate (`_mateLevel`, on
+  kea and kererū too), with ♀ or ♂ once it is of age. Also the opt-in
   **habitat-stress** and **forest-competition/favoured-plant** hooks.
 - **`mauri_eagle.js`**; `HaastsEagle extends Boid`: a patrol → hunt → rest state
   machine with lead-prediction swoops and prey-size preference. Under the opt-in
@@ -222,9 +224,9 @@ picking up future tasks. The other docs:
   card, **A**, **[** and **]**). None of it touches the simulation or its random numbers.
 - **`mauri_glterrain.js`**; the GPU terrain mesh, water and lighting. Can hold the next land's mesh
   ready (`prepareSteps`) and blend from one land to the next (`setMorph`).
-  **`mauri_glstyles.js`**; the other looks over that same mesh (Settings' LOOK row, the pause
-  card, **G** / **Shift+G**, `?style=`), with their light bakes, overlay pass and sprite-shader
-  variant. See `TERRAIN_STYLES.md`.
+  **`mauri_glstyles.js`**; the other looks over that same mesh (Graphics: High in Settings or
+  the pause card; **G** for Seasons or Tuhi; `?style=`), with their light bakes, overlay pass
+  and sprite-shader variant. See `TERRAIN_STYLES.md`.
   **`mauri_glbatch.js`** + **`mauri_spriteatlas.js`**; the GL sprite layer and its atlas.
   See `GL_PORT.md`.
 
@@ -290,8 +292,9 @@ picking up future tasks. The other docs:
   down from a full flock uphill to nest in the forest in winter (`livingQuadrants.keaDownhill`), and a Rimu
   Scramble that seeds young trees (`mechanics.scrambleSeeds`). Other levels don't use any of it.
   The endless levels' start screen also sets the start zoom (`START_ZOOM` in `mauri_sketch.js`),
-  which goes with the seed. A kind gone from the quadrant in view is told in red under the goals
-  (`QUADRANTS._watchKinds`, `UI.renderGonePanel`).
+  which goes with the seed. A kind gone from the quadrant in view, and one bush moa out-competing
+  the other at a year's start, are said large over the land (`QUADRANTS._watchKinds`,
+  `Game._sayOutCompeting`, through `Game.sayBig`).
 - **`levels/level_freeplay_kahurangi.js`**; Free Play (*Mutunga-kore*), the endless mode.
   A four-year loop of focus species across a 2×2 world grid, a deepening glacial climate,
   per-year toolbars. See `FREEPLAY_PLAN.md` and `YEARS_PLAN.md`.

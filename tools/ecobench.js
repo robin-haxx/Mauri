@@ -109,7 +109,10 @@ function play({ seed, player, years, set: changes = {}, hook = null, rules = nul
   const take = proto.keaTakeNest;
   if (take) proto.keaTakeNest = function (site, ...a) { const r = take.call(this, site, ...a); if (r && Y) bump(Y.taken || (Y.taken = {}), (here() ? '' : 'away ') + (site.forSpecies || 'moa')); return r; };
   const join = YEAR_CROSSING.join;
-  YEAR_CROSSING.join = function (s2, key, n, herd) { const made = join.call(this, s2, key, n, herd); if (Y) bump(here() ? Y.rescued : Y.away, (here() ? '' : 'rescued ') + key, made); return made; };
+  // (Made up as the year turns, before it opens: the year's herd brought to its floor in view, and the
+  // quiet returns out of it. Counted into the year that opens next, as madeUp.)
+  let made0 = {};
+  YEAR_CROSSING.join = function (s2, key, n, herd) { const made = join.call(this, s2, key, n, herd); if (Y) bump(here() ? Y.rescued : Y.away, (here() ? '' : 'rescued ') + key, made); else if (made) bump(made0, (here() ? '' : 'away ') + key, made); return made; };
 
   const counts = () => QUADRANTS._counts(sim);
   const births = () => Object.assign({}, sim.stats.birthsBySpecies);
@@ -136,6 +139,8 @@ function play({ seed, player, years, set: changes = {}, hook = null, rules = nul
       eggs: sim.eggs.filter(e => e.alive && !e.hatched && e.parentSpecies === moa).length, trees0: sim.countForestTrees ? sim.countForestTrees() : 0, glade: null, winterHunger: 0,
       goals: game.goals.map(g => ({ n: g.name, at: null })), seasons: [], sample: { n: 0, bal: 0, avg: 0, minMoa: 99, minBird: 99, hid: 0, hunger: 0 },
       earned: game.mauri.totalEarned, spentAt: game.mauri.totalSpent, born: births(), nests0: sim.stats.nestingSitesMade || 0, mauri0: game.mauri.mauri, tools0: Object.assign({}, P.spent) };
+    Y.madeUp = made0; made0 = {}; Y.hard = QUADRANTS.hardStep ? QUADRANTS.hardStep() : 0;
+    Y.returned = QUADRANTS.list.reduce((a, q) => a + (q.returned || 0), 0);
     QD = {}; Y.qBorn0 = QUADRANTS.list.map(q => Object.assign({}, q.i === QUADRANTS.here ? sim.stats.birthsBySpecies : q.stats.birthsBySpecies));
     // How the herd and flock stood here when the view last left.
     const q = QUADRANTS.list[QUADRANTS.here];

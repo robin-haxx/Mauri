@@ -20,13 +20,14 @@ remaining perf work are in `PERF_ASSESSMENT.md`.
   **V** toggles 3D ↔ top-down while playing. The CPU relief bake is no longer maintained, so
   the 2D fallback is always top-down.
 - **Gamemode-select screen:** the terrain-resolution slider (`CONFIG.terrainDetail`, default
-  2×) and the **Performance mode** switch (`setPerfMode`; see `PERF_ASSESSMENT.md`).
-- **Look:** Classic, Seasons (the light turns with the year) or Tuhi (ink on paper); WebGL2
-  only, else Classic. Chosen in Settings (the LOOK row), with the pause card's Look button, or
-  **G** / **Shift+G** while playing. Remembered in `localStorage` (`mauri_terrainStyle`). See
+  2×) and **Graphics** (`setGraphics`): Low is performance mode (`setPerfMode`; see
+  `PERF_ASSESSMENT.md`) with the Classic look, Medium the Classic look, High the Seasons look
+  (the light turns with the year) or Tuhi (ink on paper) in its place. High needs WebGL2. The
+  pause card's Graphics button steps through them; **G** in play turns High's look between
+  Seasons and Tuhi. Saved as `mauri_graphics` (High's look as `mauri_terrainStyle`). See
   `TERRAIN_STYLES.md`.
-- Dev URL flags: `?render=2d`, `?sprites=1..3` (sprite supersample), `?perf=0|1`,
-  `?hudcache=0`, `?style=<id>`.
+- Dev URL flags: `?render=2d`, `?sprites=1..3` (sprite supersample), `?gfx=low|medium|high`,
+  `?perf=0|1`, `?hudcache=0`, `?style=<id>`.
 
 ## 2. Architecture: DOM-stacked layers
 

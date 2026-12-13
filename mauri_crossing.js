@@ -58,12 +58,13 @@ const YEAR_CROSSING = {
   // (The followers count, or their walking in would meet the year's goal by itself.)
   startPops(game, entry, focus) {
     const C = this.cfg(), i = game.terrain._quadIndexForCycle(game.cycle), focusSet = new Set(focus || []);
+    const floor = QUADRANTS.focusFloor(C.floors.focus);   // (less as the land hardens)
     const of = (keys) => {
       const out = {};
       for (const k of keys || []) {
         const n = game._speciesUsable(k) ? QUADRANTS.count(i, k) + QUADRANTS.followers(k) : 0;
-        if (n || focusSet.has(k)) out[k] = focusSet.has(k) ? Math.max(n, C.floors.focus) : n;
-        if (focusSet.has(k) && this.isMoa(k) && QUADRANTS.cfg().onTop) out[k] = Math.max(QUADRANTS.count(i, k), C.floors.focus) + QUADRANTS.followers(k);
+        if (n || focusSet.has(k)) out[k] = focusSet.has(k) ? Math.max(n, floor) : n;
+        if (focusSet.has(k) && this.isMoa(k) && QUADRANTS.cfg().onTop) out[k] = Math.max(QUADRANTS.count(i, k), floor) + QUADRANTS.followers(k);
       }
       return out;
     };

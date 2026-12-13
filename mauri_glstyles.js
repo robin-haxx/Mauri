@@ -36,8 +36,9 @@
 //   • SPRITES: a variant of the sprite batch's shader fogs, tints and cloud-shades the cast so
 //     the birds and plants stand in the same air as the land (outlines stay untouched).
 //
-// Chosen in Settings (the game-mode screen), with the pause card's Look button, or G / Shift+G
-// while playing; ?style=<id> on the URL shows any look, phases included. Remembered in
+// Graphics: High in Settings (or the pause card) shows Seasons, or Tuhi in its place (Settings'
+// Style row; G while playing); Low and Medium are Classic (setGraphics, mauri_sketch.js).
+// ?style=<id> on the URL shows any look, phases included. High's look is remembered in
 // localStorage (mauri_terrainStyle). Design notes, costs and status: TERRAIN_STYLES.md.
 
 const TERRAIN_STYLES = [

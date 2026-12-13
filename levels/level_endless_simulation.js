@@ -80,7 +80,14 @@ const ENDLESS_SIM_DIAL = {
   eagleLife: null,           // Pouākai live by their prey, each pair with an eyrie, not counted out as a share of the moa (mauri_eyrie.js)
   returns: null,             // no floor in the year but the year's own kinds; a kind that dies out of a quadrant is quietly back the next year: { to }
   keaDownhill: null,         // winter in a downhill quadrant in view: kea from an uphill flock with more than `above` come to nest: { above, pair }
-  scrambleSeeds: null        // the Rimu Scramble's fallen fruit seeds young trees round each tree shaken: { perTree, radius }
+  scrambleSeeds: null,       // the Rimu Scramble's fallen fruit seeds young trees round each tree shaken: { perTree, radius }
+  plantLife: null,           // what seeded itself, and a grown stand, lives some years; a quadrant holds only so much of it:
+                             //   { wild: { type: years }, stand, crowdAll, cap } (Simulation._agePlants)
+  hardening: null,           // the land hardens as the ice ages, a step every few years: the year's herd made up less,
+                             //   Pouākai hungrier and seeing further under the forest: { from, every, steps, floor, hunger, spot }
+  tendedPair: null           // a moa fed on the pātōtara or wharariki you grew breeds more easily: a mate found further off,
+                             //   a hen's rest year waived, a nest at once, a cock called from next door:
+                             //   { seasons, reach, rest, settle, call, cooldown } (Moa._tended)
 };
 
 // Who lives in each quadrant as the run begins, in the order of the tour. The two zone moa (upland
@@ -119,12 +126,19 @@ const ENDLESS_SIM_CAST = [
 //           year: one that dies out of a quadrant is quietly back the next. In winter, kea from a
 //           full flock uphill come down to nest in a downhill quadrant's forest; and the Rimu
 //           Scramble's fallen fruit seeds young trees.
+//   hard    the emergent rules, where what you plant lives some years and then wants planting
+//           again (and the land holds only so much of it), and the land hardens as the ice ages:
+//           from year 9, a step every four years, four in all, each making up the year's herd by
+//           one moa fewer (down to a pair) and making the Pouākai hungrier and keener-eyed under
+//           the forest. Built from the user's 82-year Emergent run, which played itself for its
+//           last 39 years (ENDLESS_BENCH.md, section 10).
 const ENDLESS_SIM_RULES = {
   first: { name: 'First build', tag: 'First', short: 'As the mode was first built' },
   tuned: { name: 'Tuned', short: 'Fewer kinds, a goal for each tool' },
   tended: { name: 'Tended', from: 'tuned', short: 'What you plant spreads and feeds' },
   living: { name: 'Living land', tag: 'Living', from: 'tended', short: 'Forest stands, kea berries, lasting seed' },
-  emergent: { name: 'Emergent', from: 'living', short: 'Pouākai live by their prey, from eyries' }
+  emergent: { name: 'Emergent', from: 'living', short: 'Pouākai live by their prey, from eyries' },
+  hard: { name: 'Hard years', tag: 'Hard', from: 'emergent', short: 'Plants age; the land hardens with the ice' }
 };
 ENDLESS_SIM_RULES.tuned.dial = {
   eagleHungerRate: 0.0095, awayHunt: 0.5,
@@ -201,6 +215,24 @@ ENDLESS_SIM_RULES.emergent.dial = {
   keaDownhill: { above: 4, pair: 2 },
   // Two young trees round each rimu the Scramble shakes.
   scrambleSeeds: { perTree: 2, radius: 55 }
+};
+
+ENDLESS_SIM_RULES.hard.dial = {
+  // Lancewood that seeded itself lives about eight years (each plant six to ten), wild speargrass
+  // about five; a lancewood stand falls ten years after it grew up. A seedling needs room among the
+  // grown ones too, and a quadrant holds no more than 50 of a type that seeded itself.
+  plantLife: { wild: { lancewood: 8, speargrass: 5 }, stand: 10, crowdAll: true, cap: 50 },
+  // From year 9, a step every four years (9, 13, 17, 21): the year's own kinds open with one fewer
+  // made up each step (4, 3, 2, then a pair), and Pouākai grow 15% hungrier and see 0.1 further
+  // into the forest's cover (half their reach at first, nine tenths by year 21). From the second
+  // step (year 13) no moa comes from nowhere: a kind gone from a quadrant, or a lonely moa's mate,
+  // comes only from a neighbour with some to spare.
+  hardening: { from: 9, every: 4, steps: 4, floor: { less: 1, min: 2 }, hunger: 0.15, spot: 0.1, nextDoor: 2 },
+  // A moa fed on the pātōtara or wharariki you grew, this season or last, looks for a mate half as
+  // far again; a hen lays this year even in a year she would rest, settles a nest at once if she has
+  // none, calls a cock from next door if the only ones here are her kin (in her laying season or the
+  // one before, once a year), and the wait after mating is halved. So a pair can breed, if you feed them.
+  tendedPair: { seasons: 1, reach: 1.5, rest: true, settle: true, call: true, cooldown: 0.5 }
 };
 
 // Which rule set is in force, and putting one in force: the dial and the cast as written above,
@@ -363,7 +395,7 @@ function buildEndlessSim() {
         spill: Object.assign({}, QUADRANTS.DEFAULTS.spill, { above: D.crowded, focusAbove: D.herdFull, toFood: D.spillToFood }),
         nests: Object.assign({}, QUADRANTS.DEFAULTS.nests, { settleYears: D.settleYears }),
         onTop: D.onTop, huntPace: D.awayHunt, recolonise: D.recolonise, awayFood: D.awayFood, mates: D.mates,
-        returns: D.returns, keaDownhill: D.keaDownhill
+        returns: D.returns, keaDownhill: D.keaDownhill, hardening: D.hardening
       },
       // ---- The walk in over the edge, and the year's goals (mauri_crossing.js) ----------------
       yearCrossing: {
@@ -415,6 +447,8 @@ function buildEndlessSim() {
       eagleSparesFloor: true,
       eagleLife: D.eagleLife,              // (Emergent: Pouākai live by their prey, from eyries. mauri_eyrie.js)
       scrambleSeeds: D.scrambleSeeds,
+      plantLife: D.plantLife,              // (Hard years: what seeded itself, and grown stands, have lives. Simulation._agePlants)
+      tendedPair: D.tendedPair,            // (Hard years: a pair the player feeds can breed. Moa._tended)
       huntCamera: { focusOnly: true },     // a zoomed-in view eases to a hunt on a focus moa, and back
 
       nestingSites: Object.assign({}, OM.nestingSites, {

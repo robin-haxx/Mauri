@@ -18,7 +18,13 @@
 //   tend    what lasts: stands of the year's moa's own plant (lancewood, speargrass) round its herd's
 //           home, in autumn and spring, with mauri to spare (up to three a year)
 //   wide    cover and food for every kind of moa with few left, not only the year's
+//   pair    either zone moa (upland, little bush) down to three grown or fewer in view: in the season
+//           before it lays and in its laying season, a patch of the season's food by each of them
+//           (wharariki in winter, else pātōtara), sprouted, so they are fed (mechanics.tendedPair).
+//           What a player does for the kind being out-competed
 //   waste   spends whatever it has on any tool, anywhere it is allowed to go
+//   idleFrom  from this year on (counted from 0), it does nothing more: a player who built the land
+//           up and then left it to run (the user's 82-year Emergent run stopped at year 44)
 //
 // Everything goes through the game's own doors (Game.tryPlace, tryDropMove, _sprout), so it costs
 // what a player pays and is refused where a player is refused. A stand-in acts at most once every
@@ -41,6 +47,10 @@ const PLAYERS = {
   wide: Object.assign({ wide: 1 }, all),
   // ...and someone who also plants for the years after (tend).
   tender: Object.assign({ tend: 1 }, all), 'learner+tend': { cover: 1, feed: 1, tend: 1, react: 3.5, pace: 3 },
+  // ...who plays twelve years well and then leaves the land to itself.
+  'tender-idle12': Object.assign({ tend: 1, idleFrom: 12 }, all),
+  // ...who also feeds the last few of either zone moa before and as they lay (round 2 of Hard years).
+  'tender+pair': Object.assign({ tend: 1, pair: 1 }, all), 'learner+pair': { cover: 1, feed: 1, tend: 1, pair: 1, react: 3.5, pace: 3 },
   // The same skills, slower hands. (react: seconds to answer a hunt; pace: seconds between acts.)
   slow: Object.assign({ react: 4, pace: 3 }, all), late: Object.assign({ react: 7, pace: 6 }, all),
   // Learners: what a player knows first.
@@ -117,6 +127,7 @@ class Player {
   // ---- Half a second of play ---------------------------------------------------------------------
   step() {
     if (game._yearTransition || !this.sim.moas.length) return;
+    if (this.k.idleFrom != null && game.cycle >= this.k.idleFrom) return;
     const now = game.playTime, sm = game.seasonManager, key = sm.currentKey, K = this.k;
     const turn = this.sim.seasonTurns || 0;
     if (this.turn !== turn) { this.turn = turn; this.done.season = {}; if (key === 'summer') this.done.year = {}; }
@@ -124,12 +135,13 @@ class Player {
 
     if (K.cover) this.watch(now);
     // (Sprouting is free, and one tap after another.)
-    if (K.feed || K.bird) for (const p of this.sim.placeables) if (p.alive && p.unsprouted && Plant.canSproutIn(p.type, key)) game._sprout(p);
+    if (K.feed || K.bird || K.pair) for (const p of this.sim.placeables) if (p.alive && p.unsprouted && Plant.canSproutIn(p.type, key)) game._sprout(p);
     if (now < this.next) return;
     if (K.cover && this.hide(now)) return;
     if (K.raid && this.mana()) return;
     if (K.guide && this.guide(S, key, sm.progress)) return;
     if (K.nest && this.nest(Y, key)) return;
+    if (K.pair && this.pair(S, key)) return;
     if (K.feed && this.feed(key, sm.progress)) return;
     if (K.bird && this.bird(S, Y, key, sm.progress)) return;
     if (K.tend && this.tend(S, Y, key)) return;
@@ -186,6 +198,26 @@ class Player {
       if (this.sim.nestingSites.some(n => n.alive && n.forSpecies === moa && Math.hypot(n.pos.x - p.x, n.pos.y - p.y) < 140)) return false;
     }
     return !!p && this.place(type, p.x, p.y);
+  }
+
+  // The last few of either zone moa, in the season before they lay and as they lay: a patch of the
+  // season's food by each grown one that has none near, four a season at most.
+  pair(S, key) {
+    const lays = { upland_moa: 'summer', little_bush_moa: 'spring' }, before = { summer: 'spring', spring: 'winter' };
+    const type = key === 'winter' ? 'wharariki' : 'patotara';
+    if ((S.pair || 0) >= 4 || !this.has(type) || !this.spare(type)) return false;
+    const fed = this.patches('patotara').concat(this.patches('wharariki'));
+    for (const kind of Object.keys(lays)) {
+      if (key !== lays[kind] && key !== before[lays[kind]]) continue;
+      const grown = this.moaOf([kind]).filter(m => m.canMateByAge());
+      if (!grown.length || grown.length > 3) continue;
+      for (const m of grown) {
+        if (fed.some(p => Math.hypot(p.pos.x - m.pos.x, p.pos.y - m.pos.y) < 70)) continue;
+        const p = this.near(type, m.pos.x, m.pos.y, 10, 50);
+        if (p && this.place(type, p.x, p.y)) { S.pair = (S.pair || 0) + 1; return true; }
+      }
+    }
+    return false;
   }
 
   // Two patches close together, by the year's herd and clear of the nests it has, in summer (the

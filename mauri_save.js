@@ -38,7 +38,7 @@ const SAVEGAME = {
   _backupKey: 'avianage_save_backup',
   // The preferences carried in a save (mauri_sketch.js: PERF_PREF_KEY, GL_PREF_KEY,
   // RESTART_SEED_PREF_KEY; mauri_landview.js: VIEW_ANGLE).
-  PREF_KEYS: ['mauri_perfMode', 'mauri_useGL', 'mauri_randomSeedOnRestart', 'mauri_viewAngle'],
+  PREF_KEYS: ['mauri_perfMode', 'mauri_graphics', 'mauri_terrainStyle', 'mauri_useGL', 'mauri_randomSeedOnRestart', 'mauri_viewAngle'],
 
   // A fresh seed: a positive 31-bit whole number (Math.random, as p5's generator is about to be
   // seeded with it).
@@ -185,6 +185,8 @@ const SAVEGAME = {
       if (k === 'mauri_randomSeedOnRestart' && typeof setRandomSeedOnRestart === 'function') setRandomSeedOnRestart(prefs[k] !== '0', false);
       if (k === 'mauri_viewAngle' && typeof VIEW_ANGLE !== 'undefined') VIEW_ANGLE.load();
     }
+    // (Graphics last: it sets performance mode and the look together.)
+    if (typeof setGraphics === 'function') setGraphics(resolveGraphicsPreference(), false);
     return this.describe(snap);
   },
 

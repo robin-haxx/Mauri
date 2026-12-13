@@ -95,7 +95,7 @@ function dynResTerrainMax() {
 }
 
 // ============================================
-// PERFORMANCE MODE (toggled on the level-select screen)
+// PERFORMANCE MODE (Graphics: Low; see setGraphics below)
 // A lighter render for integrated graphics and tablets. Gameplay is untouched; it trades:
 //   • the GPU terrain mesh, built at the gameplay grid's resolution (¼ of the triangles at the
 //     default 2× terrain detail), colours averaged down so the contour lines hold up
@@ -104,8 +104,8 @@ function dynResTerrainMax() {
 //     drops it further under load)
 //   • no sprite shadows under plants, 8-stamp highlight outlines instead of 16, and no soft
 //     glow on placed items' range rings (a canvas blur, costly on tablets)
-// The choice is saved per browser; ?perf=1 / ?perf=0 overrides it. With no saved choice,
-// touch-first devices (tablets, phones) start with it on.
+// Graphics (setGraphics) puts it in force and saves it; ?perf=1 / ?perf=0 overrides it. With no
+// saved choice, touch-first devices (tablets, phones) start with it on.
 // ============================================
 const PERF_PREF_KEY = 'mauri_perfMode';
 
@@ -140,6 +140,69 @@ function setPerfMode(on, persist = true) {
   // Restart the terrain buffer at the new ceiling; dynamic resolution lowers it under load.
   CONFIG.terrainMaxSS = dynResTerrainMax();
   return on;
+}
+
+// ============================================
+// GRAPHICS: Low, Medium or High (Settings; the pause card steps through them). Each is a preset
+// over performance mode (setPerfMode) and the 3D land's look (GLStyle, mauri_glstyles.js):
+//   Low     performance mode, with the Classic look
+//   Medium  the Classic look
+//   High    the adaptive atmosphere: Seasons, or Tuhi (ink on paper) in its place (Settings'
+//           Style row, or G in play)
+// High needs WebGL2; without it the choice stays at Medium. Saved per browser (mauri_graphics;
+// High's look as mauri_terrainStyle). ?gfx=low|medium|high picks one for a visit; ?perf= and
+// ?style= still work as before for testing. With no saved choice, the settings from before
+// Graphics decide (performance mode, the look), else Low on touch devices and Medium elsewhere.
+// ============================================
+const GRAPHICS_PREF_KEY = 'mauri_graphics';
+const GRAPHICS_LEVELS = [
+  { id: 'low', name: 'Low', blurb: 'Lighter terrain and effects, for tablets and older machines' },
+  { id: 'medium', name: 'Medium', blurb: 'The classic topographic look' },
+  { id: 'high', name: 'High', blurb: 'Light, air and weather that turn with the seasons' }
+];
+const HIGH_STYLES = ['seasons', 'tuhi'];
+
+function graphicsHighOK() { return typeof GLStyle !== 'undefined' && GLStyle.available(); }
+
+// The look a URL asked for (?style=), which no preset overrides.
+function graphicsUrlLook() {
+  try { return new URLSearchParams(window.location.search).get('style'); } catch (_) { return null; }
+}
+
+// High's look: the last one chosen (Seasons or Tuhi), Seasons at first.
+function graphicsHighStyle() {
+  let id = null;
+  try { id = localStorage.getItem('mauri_terrainStyle'); } catch (_) {}
+  return HIGH_STYLES.includes(id) ? id : 'seasons';
+}
+
+function resolveGraphicsPreference() {
+  const ok = (v) => GRAPHICS_LEVELS.some(l => l.id === v);
+  try {
+    const q = new URLSearchParams(window.location.search);
+    if (ok(q.get('gfx'))) return q.get('gfx');
+    if (q.get('perf') === '1' || q.get('perf') === 'on') return 'low';
+  } catch (_) {}
+  try { const saved = localStorage.getItem(GRAPHICS_PREF_KEY); if (ok(saved)) return saved; } catch (_) {}
+  if (resolvePerfModePreference()) return 'low';
+  let look = null;
+  try { look = localStorage.getItem('mauri_terrainStyle'); } catch (_) {}
+  return HIGH_STYLES.includes(look) ? 'high' : 'medium';
+}
+
+// Put a graphics level in force (and save it when `persist`). Returns the level now in force.
+function setGraphics(level, persist = true) {
+  if (!GRAPHICS_LEVELS.some(l => l.id === level)) level = 'medium';
+  if (level === 'high' && !graphicsHighOK()) level = 'medium';
+  CONFIG.graphics = level;
+  if (persist) { try { localStorage.setItem(GRAPHICS_PREF_KEY, level); } catch (_) {} }
+  setPerfMode(level === 'low', persist);
+  if (typeof GLStyle !== 'undefined' && !graphicsUrlLook()) {
+    // (Classic is set unsaved, so High's own look stays remembered.)
+    if (level === 'high') GLStyle.set(graphicsHighStyle(), true);
+    else GLStyle.set('classic', false);
+  }
+  return level;
 }
 
 // "Random seed on restart" (the level splash's switch, under Start Level; saved). On (the
@@ -632,9 +695,11 @@ const SPROUT_TAPS = 3;
 const SPROUT_TAP_GAP_MS = 650;
 const SPROUT_TAP_MAX_MS = 450;
 
-// How long a catch's words stay over the play area on a level whose camera goes to hunts
-// (Game._onEagleCatch).
+// How long a line said large over the play area stays (Game.sayBig: a catch, a kind gone from
+// the patch, one moa out-competing another).
 const CATCH_CAPTION_MS = 2800;
+// Their colours, by what they say.
+const BIG_WORDS_COL = { catch: [255, 214, 196], gone: [255, 168, 150], compete: [255, 226, 150], hard: [196, 226, 255] };
 
 // Terrain resolution options for the splash-screen slider (left to right).
 // Low resolutions coarsen the terrain cells (pixelScale) rather than
@@ -1758,7 +1823,7 @@ class Game {
     this._seenSpecies = null;
     this._sentByYear = null;   // (...and departures: _seasonalDepartures)
     if (this.seasonManager) this.seasonManager.coldIndex = 0;
-    this._freeplayYear = -1;
+    this._freeplayYear = -1; this._competeAt = null; this._hardSaid = 0;
     this.freeplayFocus = [];
     this._yearsSurvived = 0;
     this._flyerFocusTargets = {};     // reset the flighted-bird goal ramp for a fresh run
@@ -1996,7 +2061,7 @@ class Game {
     this._camHist = null; this._hatchCam = null;
     this._selected = null; this._follow = false; this._huntCam = null; this._panCand = null;   // (the player's camera)
     this._huntCamRest = 0;
-    this._catchCaption = null;
+    this._catchCaption = null; this._bigQueue = [];
   }
 
   // Ease the camera to `target` ({ zoom, cx, cy, ax, ay }; omitted keys hold) over `frames`
@@ -2381,8 +2446,16 @@ class Game {
   // was said. (The simulation calls this from handleEagleCatch and handleEagleCatchFlyer.)
   _onEagleCatch(eagle, prey) {
     if (!this._huntCamCfg() || !prey) return false;
-    this._catchCaption = { text: `The Pouākai took ${this._preyWords(prey)}`, t0: millis() };
+    this.sayBig(`The Pouākai took ${this._preyWords(prey)}`, 'catch');
     return true;
+  }
+
+  // Say a line large over the play area (the catch's style), for CATCH_CAPTION_MS. One at a time:
+  // a line said while another shows waits its turn. `tone`: a key of BIG_WORDS_COL.
+  sayBig(text, tone = 'catch') {
+    if (!this._bigQueue) this._bigQueue = [];
+    if (this._bigQueue.length < 4) this._bigQueue.push({ text, tone });
+    if (typeof QUADRANTS !== 'undefined' && QUADRANTS.note) QUADRANTS.note(text);   // (the second screen's list)
   }
 
   // Who was taken, in words: a named bird by its title, else "a" or "an" and its kind.
@@ -2395,10 +2468,14 @@ class Game {
 
   // The catch's words, over the top of the play area, fading in and out (CATCH_CAPTION_MS).
   _renderCatchCaption() {
-    const c = this._catchCaption;
+    let c = this._catchCaption;
+    if (c && millis() - c.t0 > CATCH_CAPTION_MS) c = this._catchCaption = null;
+    if (!c && this._bigQueue && this._bigQueue.length) {
+      const n = this._bigQueue.shift();
+      c = this._catchCaption = { text: n.text, tone: n.tone, t0: millis() };
+    }
     if (!c) return;
     const t = millis() - c.t0;
-    if (t > CATCH_CAPTION_MS) { this._catchCaption = null; return; }
     const a = 255 * Math.min(1, t / 250, (CATCH_CAPTION_MS - t) / 450);
     const area = this.tutorial && this.tutorial.playArea ? this.tutorial.playArea()
       : { x: 0, y: 0, w: CONFIG.canvasWidth, h: CONFIG.canvasHeight };
@@ -2410,8 +2487,11 @@ class Game {
     stroke(12, 22, 16, a * 0.9);
     strokeWeight(size * 0.14);
     strokeJoin(ROUND);
-    fill(255, 214, 196, a);   // (a moment's catch colour)
-    text(c.text, area.x + area.w * 0.5, area.y + area.h * 0.17);
+    const col = BIG_WORDS_COL[c.tone] || BIG_WORDS_COL.catch;
+    fill(col[0], col[1], col[2], a);
+    // (Below the Nest Raid panel when it hangs under the season dial: UI.renderFullscreenOverlay.)
+    const clear = this._hudTopClear && this._hudTopClear.f >= frameCount - 1 ? this._hudTopClear.y + size : 0;
+    text(c.text, area.x + area.w * 0.5, Math.max(area.y + area.h * 0.17, clear));
     pop();
   }
 
@@ -3462,6 +3542,10 @@ class Game {
       mode: 'freeplay',
       levelId: this.currentLevel ? this.currentLevel.id : null,
       levelName: this.currentLevel ? this.currentLevel.name : null,
+      // (Endless Simulation's rule set, by its key and its name: ENDLESS_SIM_RULES.)
+      rules: (this.currentLevel && this.currentLevel.rules) || null,
+      rulesName: (this.currentLevel && this.currentLevel.rules && typeof ENDLESS_SIM_RULES !== 'undefined' &&
+        ENDLESS_SIM_RULES[this.currentLevel.rules]) ? ENDLESS_SIM_RULES[this.currentLevel.rules].name : null,
       exportedAt: new Date().toISOString(),
       ended: this._runEndedByChoice ? 'ended-by-player'
            : (this.state === GAME_STATE.LOST) ? 'extinction' : 'in-progress',
@@ -3491,7 +3575,7 @@ class Game {
     const s = data.summary;
     const L = [];
     L.push('AVIAN AGE: Free Play stats');
-    if (data.levelName) L.push(data.levelName);
+    if (data.levelName) L.push(data.levelName + (data.rulesName ? ` (rules: ${data.rulesName})` : ''));
     L.push(`Exported ${data.exportedAt}`);
     if (data.ended === 'extinction') L.push(`Ended: extinction${data.endReason ? '; ' + data.endReason : ''}`);
     L.push('');
@@ -3565,6 +3649,12 @@ class Game {
       if (this._freeplayYear >= 0) this._yearsSurvived++;
       this._freeplayYear = this.cycle;
       this._beginFreeplayYear();
+      this._competeAt = this.playTime + 6 * 60;   // (once the followers are in: _sayOutCompeting)
+    }
+    if (this._competeAt != null && this.playTime >= this._competeAt) {
+      this._competeAt = null;
+      this._sayHardening();
+      this._sayOutCompeting();
     }
 
     // Mast-mauri objective (the kākā year): track mauri gained SINCE the year began and
@@ -3779,6 +3869,38 @@ class Game {
       }
     }
     return msg;
+  }
+
+  // Upland and little bush moa share the low ground. A year that opens with one far ahead of the
+  // other in the patch in view (at least three times as many, and four more) says which is
+  // out-competing which, large. (In the long bench, long30 in ENDLESS_BENCH.md: about one year in
+  // five under Living land, two in five under Emergent, where the upland moa do pull ahead.)
+  // The land hardens as the ice ages (Hard years: QUADRANTS hardening). The year it takes a step
+  // says so, large, and what it means in the log.
+  _sayHardening() {
+    if (typeof QUADRANTS === 'undefined' || !QUADRANTS.on()) return;
+    const step = QUADRANTS.hardStep(), H = QUADRANTS.cfg().hardening;
+    if (!step || step === this._hardSaid) return;
+    this._hardSaid = step;
+    this.sayBig(step >= H.steps ? 'The ice is old: the Pouākai hunt hard now.' : 'The ice ages: the Pouākai grow bolder.', 'hard');
+    this.addNotification(`Fewer moa come in to make up the year's herd (${QUADRANTS.focusFloor(YEAR_CROSSING.cfg().floors.focus)} at least), and the forest hides them less. Storms still do.`, 'info');
+  }
+
+  _sayOutCompeting() {
+    const sim = this.simulation;
+    if (!sim || !sim.moas) return;
+    const n = { upland_moa: 0, little_bush_moa: 0 };
+    for (const m of sim.moas) if (m.alive && m.speciesKey in n) n[m.speciesKey]++;
+    const [a, b] = n.upland_moa >= n.little_bush_moa ? ['upland_moa', 'little_bush_moa'] : ['little_bush_moa', 'upland_moa'];
+    if (n[b] < 1 || n[a] < 3 * n[b] || n[a] - n[b] < 4) return;
+    this.sayBig(`${this._freeplaySpeciesName(a)} is out-competing ${this._freeplaySpeciesName(b)}!`, 'compete');
+    // (Where a pair the player feeds can breed, mechanics.tendedPair: how to answer it.)
+    const T = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.tendedPair;
+    if (T) {
+      const lays = { upland_moa: 'summer', little_bush_moa: 'spring' }[b];
+      this.addNotification(`Feed the ${this._freeplaySpeciesName(b)} at pātōtara or wharariki you grow; they lay in ${lays}. ` +
+        `A hen you feed settles a nest, lays even in a year she would rest, and calls a cock from next door if she needs one.`, 'info');
+    }
   }
 
   _beginFreeplayYear() {
@@ -5801,7 +5923,7 @@ class Game {
     }
 
     const _moment = this._storyMoment();
-    if (!_moment && this._catchCaption) this._renderCatchCaption();   // (a catch, said: _onEagleCatch)
+    if (!_moment && (this._catchCaption || (this._bigQueue && this._bigQueue.length))) this._renderCatchCaption();   // (big words: sayBig)
     if (_moment) {
       _moment.renderMoment();   // its big words, in place of any tip
     } else if (this.tutorial) {
@@ -5960,7 +6082,7 @@ class Game {
       { label: "Resume", action: () => this.togglePause() },
       ...this._restartButtons(),
       ...(CONFIG.view3D && Projection.relief ? [{ label: "View Angle", action: () => VIEW_ANGLE.toggle(this, true) }] : []),
-      ...(CONFIG.view3D && this._lookRowShown() ? [{ label: `Look: ${GLStyle.current.name}`, action: () => this._cycleLook(1) }] : []),
+      { label: `Graphics: ${this._graphicsName()}`, action: () => this._cycleGraphics() },
       { label: "Exit to Menu", action: () => this._exitToMenu() }
     ];
     if (_endless) _pauseButtons.splice(_pauseButtons.length - 1, 0, { label: "End Run", action: () => this._endFreeplayRun() });
@@ -6707,53 +6829,21 @@ class Game {
     // is unavailable (setRenderGL). `?render=2d` still forces it for debugging.
     this._glToggleBounds = null;
 
-    // The 3D land's look (GLStyle, mauri_glstyles.js): a pill of choices, one tap each (G / Shift+G
-    // in play). Only where the looks can run (WebGL2). Sets _lookBounds for _handleRenderSettingsClick.
-    this._lookBounds = null;
-    let lookEnd = null;
-    if (this._lookRowShown()) {
-      const looks = GLStyle.choices();
-      const lW = Math.max(w, 300), lH = 40, lX = cx - lW / 2, lY = anglesEnd + 6;
-      fill(30, 44, 36); stroke(CACHED_COLORS.btnStroke); strokeWeight(1.5);
-      rect(lX, lY, lW, lH, lH / 2);
-      noStroke(); fill(CACHED_COLORS.menuText); smallTextSize(12); textAlign(LEFT, CENTER);
-      text("LOOK", lX + 20, lY + lH / 2);
-      const segX = lX + 70, segW = (lW - 70 - 6) / looks.length, segH = lH - 10, segY = lY + 5;
-      this._lookBounds = [];
-      textAlign(CENTER, CENTER);
-      looks.forEach((s, i) => {
-        const x = segX + i * segW, sel = GLStyle.current === s;
-        const hov = mouseX > x && mouseX < x + segW && mouseY > segY && mouseY < segY + segH;
-        fill(sel ? [90, 170, 110] : hov ? [46, 80, 58] : [38, 54, 45]);
-        rect(x + 2, segY, segW - 4, segH, segH / 2);
-        fill(sel ? [235, 245, 238] : CACHED_COLORS.menuText); smallTextSize(11);
-        text(s.name.toUpperCase(), x + segW / 2, segY + segH / 2);
-        this._lookBounds.push({ x, y: segY, w: segW, h: segH, id: s.id });
-      });
-      lookEnd = lY + lH;
+    // Graphics (setGraphics): Low, Medium, High, one tap each; at High a second row picks its look,
+    // Seasons or Tuhi (G in play). High is greyed where it can't run (no WebGL2). Sets
+    // _graphicsBounds and _styleBounds for _handleRenderSettingsClick.
+    const rowW = Math.max(w, 300), rowX = cx - rowW / 2;
+    const cur = CONFIG.graphics || 'medium';
+    let rowEnd = this._drawSegRow('GRAPHICS', rowX, anglesEnd + 6, rowW,
+      GRAPHICS_LEVELS.map(l => ({ id: l.id, name: l.name, sel: l.id === cur, off: l.id === 'high' && !graphicsHighOK() })),
+      (b) => { this._graphicsBounds = b; });
+    this._styleBounds = null;
+    if (this._styleRowShown()) {
+      rowEnd = this._drawSegRow('STYLE', rowX, rowEnd + 10, rowW,
+        HIGH_STYLES.map(id => ({ id, name: GLStyle.byId(id).name, sel: GLStyle.current.id === id })),
+        (b) => { this._styleBounds = b; });
     }
-
-    // Performance mode switch (see setPerfMode): a pill with an on/off switch, and a line
-    // under it saying what it does. Sets _perfToggleBounds for _handleRenderSettingsClick.
-    const on = !!CONFIG.perfMode;
-    const tgW = Math.max(w, 300), tgH = 40, tgX = cx - tgW / 2, tgY = lookEnd != null ? lookEnd + 10 : anglesEnd + 6;
-    const tgHover = mouseX > tgX && mouseX < tgX + tgW && mouseY > tgY && mouseY < tgY + tgH;
-    fill(on ? [38, 68, 48] : [30, 44, 36]);
-    stroke(tgHover ? [200, 240, 210] : CACHED_COLORS.btnStroke);
-    strokeWeight(tgHover ? 2 : 1.5);
-    rect(tgX, tgY, tgW, tgH, tgH / 2);
-    noStroke();
-    fill(on ? [200, 240, 210] : CACHED_COLORS.menuText);
-    smallTextSize(12);
-    textAlign(LEFT, CENTER);
-    text("PERFORMANCE MODE", tgX + 20, tgY + tgH / 2);
-    const swW = 46, swH = 22, swX = tgX + tgW - swW - 12, swY = tgY + (tgH - swH) / 2;
-    fill(on ? [90, 170, 110] : [58, 70, 63]);
-    rect(swX, swY, swW, swH, swH / 2);
-    fill(235, 245, 238);
-    ellipse(on ? swX + swW - swH / 2 : swX + swH / 2, swY + swH / 2, swH - 6, swH - 6);
-    fill(CACHED_COLORS.menuHint);
-    this._perfToggleBounds = { x: tgX, y: tgY, w: tgW, h: tgH };
+    const tgX = rowX, tgW = rowW, tgY = rowEnd - 40, tgH = 40;
 
     // The save as one file (mauri_save.js): Export, Import, and Undo import once an import has
     // replaced a save. A line under them says what happened. Sets _saveBtnBounds.
@@ -6789,21 +6879,61 @@ class Game {
     return sbY + sbH + 48;
   }
 
-  // Settings shows the look row only where the other looks can run (GLStyle.available: WebGL2).
-  _lookRowShown() {
-    return typeof GLStyle !== 'undefined' && GLStyle.available();
+  // A pill of choices (Settings' Graphics and Style rows): a label, then one segment each.
+  // `items`: [{ id, name, sel, off }]; `keep` receives the segments' bounds. Returns its bottom.
+  _drawSegRow(label, x, y, w, items, keep) {
+    const h = 40, segX = x + 92, segW = (w - 92 - 6) / items.length, segH = h - 10, segY = y + 5;
+    fill(30, 44, 36); stroke(CACHED_COLORS.btnStroke); strokeWeight(1.5);
+    rect(x, y, w, h, h / 2);
+    noStroke(); fill(CACHED_COLORS.menuText); smallTextSize(12); textAlign(LEFT, CENTER);
+    text(label, x + 20, y + h / 2);
+    const bounds = [];
+    textAlign(CENTER, CENTER);
+    items.forEach((it, i) => {
+      const sx = segX + i * segW;
+      const hov = !it.off && mouseX > sx && mouseX < sx + segW && mouseY > segY && mouseY < segY + segH;
+      fill(it.sel ? [90, 170, 110] : hov ? [46, 80, 58] : [38, 54, 45]);
+      rect(sx + 2, segY, segW - 4, segH, segH / 2);
+      fill(it.off ? [96, 104, 100] : it.sel ? [235, 245, 238] : CACHED_COLORS.menuText); smallTextSize(11);
+      text(it.name.toUpperCase(), sx + segW / 2, segY + segH / 2);
+      if (!it.off) bounds.push({ x: sx, y: segY, w: segW, h: segH, id: it.id });
+    });
+    keep(bounds);
+    return y + h;
   }
 
-  // The pause card's look button: the next look, said in a notification as G says it.
-  _cycleLook(dir = 1) {
-    const s = GLStyle.cycle(dir);
-    if (s) {
-      touchSound('tick');
-      const flat = !CONFIG.view3D ? ' (shows in the 3D view: V)' : '';
-      this.addNotification(`Look: ${s.name}, ${s.blurb}${flat}`, 'info');
-    } else {
-      this.addNotification('Other looks need WebGL2; staying Classic', 'info');
-    }
+  // Settings' Style row: at High, where the looks can run.
+  _styleRowShown() { return CONFIG.graphics === 'high' && graphicsHighOK(); }
+
+  // The level in force, by name (the pause card's button).
+  _graphicsName() {
+    const l = GRAPHICS_LEVELS.find(g => g.id === (CONFIG.graphics || 'medium'));
+    return l ? l.name : 'Medium';
+  }
+
+  // The pause card's Graphics button: the next level (Low, Medium, High, round again; High is
+  // passed over where it can't run), said in a notification.
+  _cycleGraphics() {
+    const ids = GRAPHICS_LEVELS.map(l => l.id).filter(id => id !== 'high' || graphicsHighOK());
+    const was = CONFIG.graphics || 'medium';
+    const now = setGraphics(ids[(ids.indexOf(was) + 1) % ids.length], true);
+    touchSound('tick');
+    const l = GRAPHICS_LEVELS.find(g => g.id === now);
+    // (Performance mode's lighter terrain mesh is built with the land: the next level.)
+    const later = (was === 'low') !== (now === 'low') ? ' The terrain detail changes from the next level.' : '';
+    const flat = now === 'high' && !CONFIG.view3D ? ' (Shows in the 3D view: V.)' : '';
+    this.addNotification(`Graphics: ${l.name}. ${l.blurb}.${flat}${later}`, 'info');
+  }
+
+  // G in play: High's look, Seasons or Tuhi, turned to the other one.
+  _toggleHighStyle() {
+    if (!graphicsHighOK()) { this.addNotification('Graphics: High needs WebGL2.', 'info'); return; }
+    if (CONFIG.graphics !== 'high') { this.addNotification('The looks are at Graphics: High (Settings, or the pause menu).', 'info'); return; }
+    const next = GLStyle.current.id === 'tuhi' ? 'seasons' : 'tuhi';
+    const st = GLStyle.set(next, true);
+    touchSound('tick');
+    const flat = !CONFIG.view3D ? ' (shows in the 3D view: V)' : '';
+    this.addNotification(`Look: ${st.name}, ${st.blurb}${flat}`, 'info');
   }
 
   // Settings' save buttons (mauri_save.js). An import opens the browser's file picker, so this
@@ -6923,7 +7053,7 @@ class Game {
     this._levelCardBounds = [];
     this._menuHeaderBounds = [];
     // (Settings' controls only take clicks while showing; see _renderRenderSettings.)
-    this._detailSliderBounds = this._perfToggleBounds = this._saveBtnBounds = this._lookBounds = null;
+    this._detailSliderBounds = this._graphicsBounds = this._styleBounds = this._saveBtnBounds = null;
     VIEW_ANGLE.clear();
 
     // Each section: a stone slab (its header) standing `depth` px up off the ground at most,
@@ -6993,7 +7123,7 @@ class Game {
           draw: (top) => this._renderModuleCards(entries, boxMid, top + 25, innerW, withSketches) });
       }
     }
-    sections.push({ key: 'settings', label: "Settings", bodyH: 352 + (this._lookRowShown() ? 50 : 0),
+    sections.push({ key: 'settings', label: "Settings", bodyH: 352 + (this._styleRowShown() ? 50 : 0),
       draw: (top) => this._renderRenderSettings(boxMid, top + 28, 300) });
     // Per-section springs: `open` (0 shut … 1 open, with a little overshoot as the tray lands)
     // and `lift` (the slab's height off the ground: up under the pointer, flat while pressed,
@@ -7058,7 +7188,7 @@ class Game {
         if (k < 0.98) {   // still sliding: nothing in it takes a click yet
           this._levelCardBounds.length = cards;
           if (s.key === 'journey') this._journeyBtnBounds = [];
-          if (s.key === 'settings') { this._detailSliderBounds = this._perfToggleBounds = this._saveBtnBounds = this._lookBounds = null; VIEW_ANGLE.clear(); }
+          if (s.key === 'settings') { this._detailSliderBounds = this._graphicsBounds = this._styleBounds = this._saveBtnBounds = null; VIEW_ANGLE.clear(); }
         }
       }
       y += headH + depth + bodyH + gap;
@@ -8281,17 +8411,14 @@ class Game {
   // _renderRenderSettings).
   _handleRenderSettingsClick(mx, my) {
     if (VIEW_ANGLE.press(mx, my)) return true;
-    for (const b of (this._lookBounds || [])) {
-      if (mx > b.x && mx < b.x + b.w && my > b.y && my < b.y + b.h) { GLStyle.set(b.id); touchSound('tick'); return true; }
+    for (const b of (this._graphicsBounds || [])) {
+      if (mx > b.x && mx < b.x + b.w && my > b.y && my < b.y + b.h) { setGraphics(b.id, true); touchSound('tick'); return true; }
+    }
+    for (const b of (this._styleBounds || [])) {
+      if (mx > b.x && mx < b.x + b.w && my > b.y && my < b.y + b.h) { GLStyle.set(b.id, true); touchSound('tick'); return true; }
     }
     for (const b of (this._saveBtnBounds || [])) {
       if (mx > b.x && mx < b.x + b.w && my > b.y && my < b.y + b.h) { this._saveAction(b.act); return true; }
-    }
-    const pt = this._perfToggleBounds;
-    if (pt && mx > pt.x && mx < pt.x + pt.w && my > pt.y && my < pt.y + pt.h) {
-      setPerfMode(!CONFIG.perfMode, true);
-      touchSound('tick');
-      return true;
     }
     if (this._detailSliderBounds) {
       const s = this._detailSliderBounds;
@@ -8651,10 +8778,10 @@ class Game {
       return;
     }
 
-    // The 3D land's look (mauri_glstyles.js): G for the next, Shift+G for the one before.
+    // At Graphics: High, G turns the 3D land's look between Seasons and Tuhi (mauri_glstyles.js).
     if ((key === 'g' || key === 'G') && typeof GLStyle !== 'undefined' &&
         (this.state === GAME_STATE.PLAYING || this.state === GAME_STATE.PAUSED)) {
-      this._cycleLook(key === 'G' ? -1 : 1);
+      this._toggleHighStyle();
       return;
     }
 
@@ -8756,9 +8883,9 @@ function setup() {
   setRenderGL(resolveUseGLPreference(), false);
   // The 3D land's look (?style= or the saved choice; Classic without WebGL2). mauri_glstyles.js
   if (typeof GLStyle !== 'undefined') GLStyle.load();
-  // Performance mode from the saved choice / URL / device (no write: an untouched choice keeps
-  // following the device default).
-  setPerfMode(resolvePerfModePreference(), false);
+  // Graphics (performance mode and the look) from the saved choice / URL / device (no write: an
+  // untouched choice keeps following the device default).
+  setGraphics(resolveGraphicsPreference(), false);
   VIEW_ANGLE.load();
   setRandomSeedOnRestart(resolveRestartSeedPreference(), false);
 

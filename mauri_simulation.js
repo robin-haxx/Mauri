@@ -1868,7 +1868,7 @@ class Simulation {
   // where fewer than `crowd` young of its type stand. The young are wild plants: eaten, they grow
   // back as any plant does, and they feed their own kind (`kind`) far better than others.
   _spreadFavoured(season) {
-    const S = LEVEL_MECHANICS.favouredSpread, t = this.terrain;
+    const S = LEVEL_MECHANICS.favouredSpread, t = this.terrain, L = LEVEL_MECHANICS.plantLife || null;
     const cap = LEVEL_MECHANICS.maxPlants ?? this.config.maxPlants ?? 1200;
     const now = placeableWorldClock(), year = 4 * ((typeof CONFIG !== 'undefined' && CONFIG.seasonDuration) || 3600);
     for (const type in S) {
@@ -1877,11 +1877,16 @@ class Simulation {
       // (A plant of a patch that has gone is gone with it.)
       const all = this.plants.filter(p => p.type === type && (!p.parentPlaceable || p.parentPlaceable.alive));
       if (R.growUp) for (const p of all) if (!p.matured && !p.isSpawned && now - Math.max(p._eatenAt || 0, p._bornAt || 0) >= R.growUp * year) p.mature();
-      const young = all.filter(p => !p.matured);
+      // (plantLife: a seedling needs room among the grown wild ones as well as the young (crowdAll;
+      // a stand's own trees don't count), and a quadrant holds no more than `cap` of a type that
+      // seeded itself.)
+      const young = all.filter(p => !p.matured || (L && L.crowdAll && !p.parentPlaceable));
       const parents = all.filter(p => R.from === 'any' || p.matured);
       const biomes = R.biomes || (PLACEABLES[type] && PLACEABLES[type].allowedBiomes) || null;
+      let wild = L && L.cap ? all.filter(p => !p.parentPlaceable).length : 0;
       for (const p of parents) {
         if (this.plants.length >= cap) return;
+        if (L && L.cap && wild >= L.cap) break;
         if (random() >= (R.chance ?? 0.5)) continue;
         const a = random(TWO_PI), d = random(10, R.radius);
         const x = p.pos.x + Math.cos(a) * d, y = p.pos.y + Math.sin(a) * d;
@@ -1896,9 +1901,48 @@ class Simulation {
         n._bornAt = now;
         const before = this.plants.length;
         this.addPlant(n);
-        if (this.plants.length > before) young.push(n);
+        if (this.plants.length > before) { young.push(n); wild++; }
       }
     }
+  }
+
+  // ---- Plants with a life (mechanics.plantLife) --------------------------------------------------
+  // { wild: { type: years }, stand: years, crowdAll, cap }. At each season's turn: a plant that
+  // seeded itself (favouredSpread, or a speargrass patch's left standing) dies once it has lived
+  // its type's years, give or take a quarter (each plant its own); a grown stand (a lancewood
+  // stand) falls `stand` years after it grew up, its trees with it; and the plants of a patch
+  // that has gone leave the lists. So what is planted lasts some years, and then wants planting
+  // again, and the land doesn't fill up. (crowdAll and cap: _spreadFavoured.)
+  _agePlants() {
+    const L = LEVEL_MECHANICS.plantLife, now = placeableWorldClock();
+    const year = 4 * ((typeof CONFIG !== 'undefined' && CONFIG.seasonDuration) || 3600);
+    const gone = new Set();
+    for (const p of this.plants) {
+      if (p.parentPlaceable) { if (!p.parentPlaceable.alive) gone.add(p); continue; }
+      const life = L.wild && p.favouredSpecies && L.wild[p.type];
+      if (!life) continue;
+      if (!p._bornAt) { p._bornAt = now; continue; }   // (one from before: its years count from now)
+      const own = 0.75 + 0.5 * (((Math.floor(p.pos.x) * 73856093) ^ (Math.floor(p.pos.y) * 19349663)) >>> 0) / 4294967296;
+      if (now - p._bornAt >= life * own * year) gone.add(p);
+    }
+    if (L.stand) for (const s of this.placeables) {
+      if (!s.alive || !s.matured || !s.def || !s.def.matureAfterYears) continue;
+      if (now - s.plantedAt >= (s.def.matureAfterYears + L.stand) * year) {
+        for (const p of s.spawnedPlants || []) gone.add(p);
+        s.destroy();
+      }
+    }
+    this._dropPlants(gone);
+  }
+
+  // Take plants out of the Simulation for good: out of its lists and its grid (they don't grow back).
+  _dropPlants(gone) {
+    if (!gone.size) return;
+    for (const p of gone) { p.alive = false; p.growth = 0; }
+    const keep = (l) => { let w = 0; for (let i = 0; i < l.length; i++) if (!gone.has(l[i])) l[w++] = l[i]; l.length = w; };
+    keep(this.plants); keep(this.groundPlants); keep(this.treePlants);
+    this._plantBatchIndex = 0;
+    this.markPlantGridDirty();
   }
 
   // Whether (x, y) is forest: a forest biome (mechanics.forestBiomes, else the podocarp and
@@ -2387,6 +2431,7 @@ class Simulation {
   }
   
   onSeasonChange() {
+    if (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.plantLife) this._agePlants();
     if (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.favouredSpread) this._spreadFavoured(this.seasonManager.currentKey);
     const plants = this.plants;
     const seasonManager = this.seasonManager;

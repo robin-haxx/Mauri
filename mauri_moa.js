@@ -46,11 +46,11 @@ const MOA_AGE = {
 
 // Reused indicator-bar colours (were per-moa, per-frame array literals in renderIndicators —
 // _drawBar reads r/g/b synchronously, so shared constants + one scratch are safe).
-const MOA_BAR_AGE     = [150, 200, 255];
-const MOA_BAR_PREG    = [220, 200, 100];
-const MOA_BAR_MATE    = [255, 150, 180];
-const MOA_BAR_SECURE  = [220, 180, 200];
-const _moaHungerBarCol = [0, 0, 120];   // scratch: r/g track hunger, filled at draw time
+// The hunger bar's colour tells how ready the bird is to breed: green, through to pink once it is
+// ready, mating or carrying an egg (Moa._mateLevel; the kea's bar does the same).
+const BAR_COL_UNREADY = [110, 225, 120];
+const BAR_COL_READY   = [255, 140, 200];
+const _moaHungerBarCol = [0, 0, 0];     // scratch: filled at draw time
 const _moaSafetyBarCol = [150, 210, 250]; // scratch: a module family moa's safety bar
 
 class Moa extends Boid {
@@ -335,7 +335,10 @@ class Moa extends Boid {
     if (!sm || sm.currentKey !== cal.lay) return false;
     const prog = sm.progress ?? 0;
     if (prog < (cal.layFrom ?? 0) || prog > (cal.layTo ?? 1)) return false;
-    return (this._nextClutchYear ?? -1) <= this._yearNow();
+    if ((this._nextClutchYear ?? -1) <= this._yearNow()) return true;
+    // (A hen the player feeds lays this year though she rests from the last, once: mechanics.tendedPair.)
+    const T = this.isFemale && this._tended();
+    return !!(T && T.rest && this._laidYear !== this._yearNow());
   }
 
   canBeMate() {
@@ -727,8 +730,9 @@ class Moa extends Boid {
     // breed calls, and is heard this far off, so a pair can find each other in the few weeks
     // they have. (IMAGINED in part: the long looped windpipes of some moa suggest a far call.)
     const call = (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.mateCallRadius) || 0;
-    if (call && this.isReadyToMate()) return Math.max(this.matingSearchRadius * mult, call);
-    return this.matingSearchRadius * mult;
+    const T = this._tended(), far = T ? (T.reach ?? 1) : 1;   // (fed by the player: mechanics.tendedPair)
+    if (call && this.isReadyToMate()) return Math.max(this.matingSearchRadius * mult, call) * far;
+    return this.matingSearchRadius * mult * far;
   }
 
   // Close kin, by the family links a hatchling is given (mother, father).
@@ -886,6 +890,8 @@ class Moa extends Boid {
       _cd *= (LEVEL_MECHANICS.breedingCooldownMult ?? 1);
     }
     _cd *= (moa.reproCooldownMult || 1);   // non-focal competitors breed a little faster
+    const _T = moa._tended();               // (fed by the player: mechanics.tendedPair)
+    if (_T && _T.cooldown != null) _cd *= _T.cooldown;
     moa.mateCooldown = _cd;
     moa.matingPartner = null;
     moa.matingTimer = 0;
@@ -956,6 +962,14 @@ class Moa extends Boid {
     // On the calendar, her next clutch is a year or more away.
     const _cal = this._calendar();
     if (_cal) { const ev = _cal.every || [1, 1]; this._nextClutchYear = this._yearNow() + ev[0] + Math.floor(random(ev[1] - ev[0] + 1)); }
+    // (A hen the player fed, of a kind down to its last few grown, in view: they are told it worked.)
+    if (this._tended() && simulation.game && simulation.game.addNotification && !(typeof QUADRANTS !== 'undefined' && QUADRANTS._in) &&
+        simulation.moas.filter(m => m.alive && m.speciesKey === this.speciesKey && m.canMateByAge()).length <= 4) {
+      const name = (simulation.game._freeplaySpeciesName && simulation.game._freeplaySpeciesName(this.speciesKey)) || this.speciesKey;
+      const n = name.toLowerCase();
+      simulation.game.addNotification(`${/^[aeiou]/.test(n) ? 'An' : 'A'} ${n} you fed has laid an egg.`, 'success');
+    }
+    this._laidYear = this._yearNow();
     // mechanics.wellFed { fed, secondEgg, restYears } (a level's rule): a hen who has had `fed`
     // hunger's worth of her kind's favoured plant (lancewood, speargrass: its plants or a stand of
     // them) since her last clutch lays as well as at a nest the player founded, wherever she lays.
@@ -1123,7 +1137,9 @@ class Moa extends Boid {
     const canopy = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.forestCover;
     if (canopy && this.terrain && this.terrain.getBiomeAt) {
       const b = this.terrain.getBiomeAt(this.pos.x, this.pos.y);
-      if (b && (canopy.biomes || ['forestRefuge']).includes(b.key)) { this.inShelter = true; this.shelterSpotFrac = canopy.spot ?? 0.5; }
+      // (Pouākai see further in as the land hardens: QUADRANTS.spotPlus.)
+      const plus = typeof QUADRANTS !== 'undefined' ? QUADRANTS.spotPlus() : 0;
+      if (b && (canopy.biomes || ['forestRefuge']).includes(b.key)) { this.inShelter = true; this.shelterSpotFrac = Math.min(0.95, (canopy.spot ?? 0.5) + plus); }
     }
     
     for (let i = 0; i < placeables.length; i++) {
@@ -1152,6 +1168,7 @@ class Moa extends Boid {
           if (berries) fed *= berries;
           feedTotal += fed;
           if (d.favouredSpecies === this.speciesKey || berries) this._favFed += Math.min(fed, this.hunger);
+          this._noteTended(p);
           // A moa bound for a place (_boundFor: a story's walk, see _keepWalking) that is not
           // hungry takes a mouthful in passing but does not stop. Otherwise a moa standing in a
           // feeder's reach counts as feeding whatever its hunger, so a family at a waterhole
@@ -1304,6 +1321,7 @@ class Moa extends Boid {
         // Out of view on a living land, a meal goes further (livingQuadrants.awayFood).
         if (typeof QUADRANTS !== 'undefined' && QUADRANTS._in) gain *= QUADRANTS.awayFood();
         this.hunger = Math.max(0, this.hunger - gain);
+        this._noteTended(this.targetPlant);
         mauri.earnFromEating(mauri.onMoaEat, this.pos.x, this.pos.y);
         this.targetPlant = null;
         this._tgtPlant = null;
@@ -1384,6 +1402,30 @@ class Moa extends Boid {
     if (!BP || !BP.feedsMoa) return 0;
     if (p && !(p.isSpawned && p.type === 'patotara' && !p.unsprouted)) return 0;
     return BP.feedsMoa;
+  }
+
+  // mechanics.tendedPair { seasons, reach, rest, settle, cooldown } (a level's rule): a moa that
+  // has eaten from a pātōtara or wharariki the player grew (a patch of it, or a plant sprouted by
+  // hand) within `seasons` turns of the season is tended. It looks for a mate `reach` times as far;
+  // a tended hen lays this year though she laid last year (rest), one without a nest settles one at
+  // once (settle: QUADRANTS.settleTended), one with no cock but her kin calls one from next door
+  // (call: QUADRANTS.wantMate), and the wait after mating is `cooldown` of its length. So the last
+  // pair of a kind can breed, if the player feeds them. (ENDLESS_BENCH.md, section 11.)
+  _tended() {
+    const T = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.tendedPair;
+    if (!T || this._tendedTurn == null) return null;
+    const now = (this._sim && this._sim.seasonTurns) || 0;
+    return now - this._tendedTurn <= (T.seasons ?? 1) ? T : null;
+  }
+  // `food`: what it has just eaten from, a plant or a patch (a placeable).
+  _noteTended(food) {
+    const T = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.tendedPair;
+    if (!T || !food || typeof HAND_SPROUT === 'undefined' || !HAND_SPROUT[food.type] || food.unsprouted) return;
+    if (food instanceof Plant && !food.isSpawned && !food.sprouted) return;   // (a wild one no hand has touched)
+    this._tendedTurn = (this._sim && this._sim.seasonTurns) || 0;
+    if (!this.isFemale || typeof QUADRANTS === 'undefined') return;
+    if (T.settle && !(this._homeNest && this._homeNest.alive)) QUADRANTS.settleTended(this);
+    if (T.call) QUADRANTS.wantMate(this);
   }
 
   // ============================================
@@ -1799,57 +1841,43 @@ class Moa extends Boid {
       pop();
     }
     
-    // Pregnancy indicator (females only now)
-    if (this.isPregnant) {
-      const prog = 1 - this.pregnancyTimer / this.pregnancyDuration;
-      fill(245, 238, 220, 220);
-      stroke(200, 195, 180, 200);
-      strokeWeight(0.5);
-      ellipse(px, py - s - 3, 4 * (0.5 + prog * 0.5), 5 * (0.5 + prog * 0.5));
-    }
-    
     if (!CONFIG.showHungerBars) return;
-    
+
     noStroke();
-    
-    // Hunger bar (colour tracks hunger; reused scratch array, no per-frame allocation)
-    const _hf = this.hunger / this.maxHunger;
-    _moaHungerBarCol[0] = 120 + _hf * 120;
-    _moaHungerBarCol[1] = 260 - _hf * 120;
+
+    // Hunger bar: its length is how fed the bird is, its colour how ready it is to breed
+    // (green, to pink when ready, mating or with an egg on the way: _mateLevel).
+    const _hf = this.hunger / this.maxHunger, _ml = this._mateLevel();
+    for (let i = 0; i < 3; i++) _moaHungerBarCol[i] = BAR_COL_UNREADY[i] + (BAR_COL_READY[i] - BAR_COL_UNREADY[i]) * _ml;
     this._drawBar(px, py + yOff, 14, 2, 1 - _hf, _moaHungerBarCol);
 
-    // Secondary bar (age/mating/pregnancy). A module family's moa shows its sense of safety
-    // instead (MoaLife.security): it drains while the bird is out in the open with the eagle
-    // after it, going from pale blue to red.
+    // A module family's moa keeps a second bar, its sense of safety (MoaLife.security): it
+    // drains while the bird is out in the open with the eagle after it, from pale blue to red.
     if (this.lifeScript) {
       const sec = this.lifeScript.security;
       _moaSafetyBarCol[0] = 235 - sec * 85;
       _moaSafetyBarCol[1] = 90 + sec * 120;
       _moaSafetyBarCol[2] = 90 + sec * 160;
       this._drawBar(px, py + yOff - 3, 14, 2, sec, _moaSafetyBarCol);
-    } else if (!this.canMateByAge()) {
-      this._drawBar(px, py + yOff - 3, 14, 2, this.age / MOA_AGE.MATING_AGE, MOA_BAR_AGE);
-    } else if (this.isPregnant) {
-      this._drawBar(px, py + yOff - 3, 14, 2, 1 - this.pregnancyTimer / this.pregnancyDuration, MOA_BAR_PREG);
-    } else if (this.isReadyToMate()) {
-      this._drawBar(px, py + yOff - 3, 14, 2, 1, MOA_BAR_MATE);
-    } else if (this.canMate && this.mateCooldown <= 0) {
-      const prog = this.securityTime / (this.securityTimeRequired * 0.5);
-      if (prog > 0.1) this._drawBar(px, py + yOff - 3, 14, 2, Math.min(prog, 1), MOA_BAR_SECURE);
     }
-    
-    // State icon
-    textAlign(CENTER, BOTTOM);
-    textSize(6);
-    if (this.isJuvenile()) { fill(150, 200, 255, 220); text("◆", px, py + yOff - 5); }
-    else if (this.isMigrating) { fill(100, 150, 255, 220); text("↗", px, py + yOff - 5); }
-    else if (this.currentState === MOA_STATE.SEEKING_MATE) { fill(255, 150, 180, 220); text("♥", px, py + yOff - 5); }
-    else if (this.localFoodScore < 0.3 && !this.isFeeding) { fill(255, 180, 80, 220); text("!", px, py + yOff - 5); }
-    // Sex indicator for adults
-    else if (this.canMateByAge()) { 
-      fill(200, 200, 200, 140); 
-      text(this.isFemale ? "♀" : "♂", px, py + yOff - 5); 
+
+    // The sex of a grown bird; nothing else is marked.
+    if (this.canMateByAge()) {
+      textAlign(CENTER, BOTTOM);
+      textSize(6);
+      fill(200, 200, 200, 140);
+      text(this.isFemale ? "♀" : "♂", px, py + yOff - (this.lifeScript ? 5 : 2));
     }
+  }
+
+  // How ready to breed, 0 to 1, for the hunger bar's colour: 1 when ready, mating or with an egg
+  // on the way; on the way there, the share of the settled time she needs (securityTime); 0 for
+  // the young, a bird resting after a clutch, and a story's bird until its story says.
+  _mateLevel() {
+    if (this._noBreed || !this.canMateByAge()) return 0;
+    if (this.isPregnant || this.matingPartner || this.isReadyToMate()) return 1;
+    if (!this.canMate || this.mateCooldown > 0) return 0;
+    return Math.max(0, Math.min(1, this.securityTime / (this.securityTimeRequired * 0.5)));
   }
 
   // Small two-tone progress bar used by the indicators above. Square-cornered in performance

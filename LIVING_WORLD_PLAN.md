@@ -268,7 +268,7 @@ user's notes (section 9) it was rebuilt so that places live on and only a few mo
       set down on the next (Phase 1 and Phase 5).
 
 **Rule sets (2026-12-12, `ENDLESS_BENCH.md`).** The level's start screen has two rows of rule sets to
-choose between (kept for the next visit; `?rules=first|tuned|tended|living|emergent` for one visit). Each is a
+choose between (kept for the next visit; `?rules=first|tuned|tended|living|emergent|hard` for one visit). Each is a
 set of changes to the dial, built on the one before it:
 - **First build**: the mode as it was first built (the default).
 - **Tuned**: fewer kinds of moa to a quadrant and more of each, followers on top of the floor, gentler
@@ -320,6 +320,35 @@ set of changes to the dial, built on the one before it:
     if there is room.
   - *The Rimu Scramble seeds forest* (`mechanics.scrambleSeeds`): two young trees round each rimu
   it shakes, the player's sowing (they count as Forest Seed's do).
+- **Hard years** (2026-12-14): Emergent, where the late game wants tending. The user's 82-year
+  Emergent run placed nothing after year 44 and lasted to year 83, with ever denser plants: grown
+  lancewood can't be eaten and never died, so each stand seeded a grove that seeded in its turn,
+  and wild speargrass filled every gap (a tended quadrant held 756 plants by year 21, 422 of them
+  lancewood, against about 250 at the start).
+  - *Plants have lives* (`mechanics.plantLife`, `Simulation._agePlants`): lancewood that seeded
+    itself lives about eight years, wild speargrass about five (each plant six to ten, or four to
+    six); a lancewood stand falls ten years after it grows up, its trees with it; a seedling needs
+    room among the grown wild ones as well as the young; a quadrant holds no more than 50 of a type
+    that seeded itself. Plants that leave go out of the Simulation's lists for good
+    (`_dropPlants`), with the dead plants of patches that have gone.
+  - *The land hardens as the ice ages* (`livingQuadrants.hardening`, `QUADRANTS.hardStep`): from year
+    9, a step every four years (9, 13, 17, 21). Each step the year's own kinds open with one fewer
+    made up (4, then 3, then a pair), and Pouākai grow 15% hungrier and see 0.1 further into the
+    forest's cover (half their reach at first, nine tenths from year 21). Storms hide moa as before,
+    so turning hunts away is the storms' work. The year a step comes says so, large ("The ice ages:
+    the Pouākai grow bolder."), and the log says what it means.
+  - *Round 2* (2026-12-14, from the user's 17-year Hard years run): a year that opened with two of a
+    kind could hardly ever be bred from, and the land still played itself.
+    - *A pair you feed can breed* (`mechanics.tendedPair`, `Moa._tended`): a moa that has eaten from
+      a pātōtara or wharariki the player grew (a patch, or a plant sprouted by hand), this season or
+      last, looks for a mate half as far again. A hen like that lays this year even in a year she
+      would rest (once a year), settles a nest at once if she has none (`QUADRANTS.settleTended`), and
+      her wait after mating is halved. The log says when one of the last few lays.
+    - *Nothing from nowhere, late* (`hardening.nextDoor`, `QUADRANTS.nextDoorOnly`): from the second
+      step (year 13), a moa kind gone from a quadrant comes back only as a hen and a cock walking over
+      from a neighbour that keeps two after they go, and a lonely moa's mate comes only from next door.
+      Before, both were made from nothing: about eight moa a year across the land, and a lone mate
+      each autumn. The year's own herd is still made up to its floor as the year opens (two from year 17).
 
 **For every rule set (2026-12-13).** The "none caught" goal is no longer served (it was missed in
 nearly every year of a real 22-year run, and Storm's cover is rewarded through the herd goal anyway).
@@ -342,10 +371,13 @@ part of a run's seed: high scores keep it, Restart and Replay use it, and a seed
 where it isn't the default ("4821-z6", in "Play a seed…" and `?seed=`; `?zoom=6` too).
 
 **The screen in play.** Under the goals, "Migrating next summer" lists the moa who will go on with the
-view (a dot: at the edge already; a ring: who would go if the year ended now). Below it, in red, "[kind]
-has left this forest patch!" for 20 seconds when a kind of moa or bird that was in the quadrant in view
-is gone from it, died out or over an edge (`QUADRANTS._watchKinds`; not while the year turns). A nest
-the kea have taken has a dashed olive ring. The Mast Year bar sits over the Mauri dial and the tools.
+view (a dot: at the edge already; a ring: who would go if the year ended now). "[kind] has left this
+forest patch!" is said large over the land when a kind of moa or bird that was in the quadrant in view
+is gone from it, died out or over an edge (`QUADRANTS._watchKinds`; not while the year turns), and so,
+six seconds into a year, is "[Upland Moa] is out-competing [Little Bush Moa]!" when one of the two
+outnumbers the other three times over and by four or more there (`Game._sayOutCompeting`). Both go through
+`Game.sayBig`, the queue the Pouākai's catch caption uses, one line at a time. A nest the kea have
+taken has a dashed olive ring. In full screen the nest-raid panel sits under the season dial. The Mast Year bar sits over the Mauri dial and the tools.
 The mouse's side buttons slide the 3D view's angle while held.
 
 ### Phase 1. One land (medium)
@@ -520,8 +552,10 @@ teaching how one species becomes two.
 | 2026-12-13 | Emergent's herd goal at two more than the year opened with (`emergent3`, 72 runs) | Harder for everyone alike (nobody 9%, learner 48%, tender 70%, against 28%, 70% and 88%); kept at one more |
 | 2026-12-13 | Downhill kea and the Scramble's trees, watched in one run (seed 3, 4 years) | A hen came down to the low quadrant in view, which had a cock, and went home in spring. She had no food in her crop until kea that have come down could feed below their band; then she came to the kea's own chance of laying, and missed it. The Scramble's two trees were alive and growing a year on |
 | 2026-12-13 | In the browser: the tools' slide and fade at a season's turn, the frost outline, the eyrie drawn in 2D and 3D, the Scramble's young trees (3 rimu shaken, 6 trees), the five rule sets on the start screen | As intended. Only the old missing sound and sprite files in the console |
+| 2026-12-14 | Thirty years, Living land against Emergent (`long30`, 48 runs, seeds 51-58), beside the user's two 22-year Living land runs (`ENDLESS_BENCH.md` section 9) | The user meets goals as the tender does (1.45 a year, the tender 1.54), and like it misses the herd goal after year 8; both their runs lost Little Bush Moa in year 23's full glacial winter. Every played Emergent run lasted 30 years, its herd goal held after year 8 (76-78% against 35%) and its Pouākai stayed near 7, but its upland moa outnumber the little bush moa two to one from year 12 |
+| 2026-12-14 | In the browser: the big messages (out-competing, a kind gone), their queue and place under the full-screen raid panel; the one green-to-pink bar over moa and kea with only ♀/♂ over it; Graphics Low/Medium/High in Settings and the pause card; the Scramble greyed while it recharges; the rule set in the stats export | No errors |
 
-**Not checked:** drawing the whole land, tablets, and any run with a real player. The stand-in is a
+**Not checked:** drawing the whole land and tablets. Real players: only the user's own runs, read from their stats exports. The stand-in is a
 simple script, so its results say whether a run is stable, not whether it is fun.
 
 ## 9. Decisions log
@@ -541,3 +575,7 @@ simple script, so its results say whether a run is stable, not whether it is fun
 | 2026-12-12 | The user asked for a benchmark to find how to give goals, set populations and make the player's use of the ecology count. Result: `ENDLESS_BENCH.md`, and a tuned preset behind `rules=tuned`. Whether it becomes the mode's default is the user's to decide |
 | 2026-12-13 | From a real 22-year run, the user asked for: no "none caught" goals; a smoother toolbar change; kea from a full flock uphill joining a downhill quadrant's forest to nest; no Pouākai chasing a kind held at its floor; other kinds quietly back the next year instead of held at a floor; Pouākai that rise and fall with their prey, from an eyrie they go home to and mate at, standing a moment where the prey fell; a Scramble that seeds forest; the Mauri colours on Forest Seed and the Scramble; a frosty shake for pātōtara tapped in winter; and more benchmarking, with each definite tuning added as a rule set |
 | 2026-12-13 | Chosen for that: the gameplay changes are a new rule set, **Emergent** (from Living land), and the default stays First build. The goal, the floor-chase fix and the screen changes go to every set, as fixes did before. "The current quadrant" is taken as the one in view: kea come down only to a downhill quadrant you are watching, in its winter. A hen's laying looks at the moa round her eyrie, since kills alone didn't follow the prey |
+| 2026-12-14 | From a real 82-year Emergent run, the user: Emergent plays itself in the late game (nothing placed after year 44, and it lasted to year 83). It should want careful tending of the populations and storms to turn hunts away by years 20 to 24, and the plants grow far too dense. Also: the big words for "out-competing" and a kind gone, the Rimu Scramble greyed while it recharges, one bar over each bird, and Graphics Low/Medium/High |
+| 2026-12-14 | Chosen for that: a new rule set, **Hard years** (from Emergent): plants that seeded themselves, and grown stands, have lives and a cap; and the land hardens in four steps from year 9 (smaller made-up herds, hungrier and keener Pouākai under the forest). Emergent stays as it was, for comparison |
+| 2026-12-14 | From a 17-year Hard years run, the user: a year that opens with two of a kind (the out-competed one) can hardly be bred from; pātōtara and wharariki should widen the mate search a little and lift whatever stands in the way, so that with effort at least one chick hatches. And the land still plays itself with little play, though Hard years is better |
+| 2026-12-14 | Chosen for that: Hard years itself changes (it isn't committed, and the user is playing it): fed moa breed (`tendedPair`), and from year 13 no moa comes from nowhere (`hardening.nextDoor`). The year's own made-up herd stays, as the floor that keeps play possible |

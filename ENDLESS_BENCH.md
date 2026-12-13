@@ -4,11 +4,13 @@ What hundreds of automatic runs say about Endless Simulation's goals, its popula
 player's tools are worth, and the preset built from them. Sits beside `LIVING_WORLD_PLAN.md` (the
 mode's plan). The tool is `tools/ecobench.js`.
 
-**Status (2026-12-13):** the level's start screen offers five rule sets, each built on the one before:
+**Status (2026-12-14):** the level's start screen offers five rule sets, each built on the one before:
 **First build** (the default: the mode as it was, apart from the fixes in section 5), **Tuned**
 (sections 1 to 4), **Tended**, **Living land** (section 7) and **Emergent** (section 8). The choice is
 kept for the next visit; `?rules=tuned` (or `first`, `tended`, `living`, `emergent`) picks one for a
-single visit. The old Endless and the story levels are unchanged.
+single visit. The old Endless and the story levels are unchanged. Thirty-year runs of Living land
+and Emergent, beside two of the user's own 22-year runs, are in section 9. Stats exports now name
+the rule set.
 
 ---
 
@@ -319,7 +321,57 @@ now one that has come down feeds in the forest and stays by her perch there. She
 kea's own chance of laying, and missed it. The Scramble's two young trees, round the one rimu it
 shook, were alive and growing (0.4) a year on.
 
-## 9. Running it
+## 9. Thirty years, and two real runs (`long30`)
+
+The user sent two of their own Living land runs, both 22 years. Both ended in year 23's winter
+with Little Bush Moa gone from the land. Years 18 to 23 are full glacial (cold index 0.95), apart
+from a cooling year 22, and the climate's course is the same in every run. So `long30` plays Living
+land and Emergent for 30 years: fresh seeds 51-58, nobody, a learner who tends, and the tender; 48
+runs, 78 minutes.
+
+**The user plays Living land about as well as the tender** (their run of 2026-12-13):
+
+| | Years | Goals a year | Herd goal, years 1-8 / 9 on | Founded nest | Bird goal | Mast goal |
+|---|---|---|---|---|---|---|
+| The user | 22 | 1.45 | 75% / 13% | 39% | 68% | 5 of 6 |
+| Tender | 29.5 | 1.54 | 88% / 35% | 48% | 67% | 39% |
+| Learner who tends | 29.9 | 0.74 | 64% / 35% | 8% | 30% | 9% |
+
+The user missed the herd goal every year from 15 on. That's Living land's long game, not their play:
+after year 12 the land settles at about 30 moa, 8 of them little bush moa and 8 upland, under about
+13 Pouākai, and nobody meets the herd goal much. The tender's runs reached year 30 in 7 of 8 and the
+learner's in 7 of 8. Each run lost ended with Little Bush Moa (years 26 and 29). From year 9, the tender's land closed
+each year with 5 little bush moa or more, until the one run that lost them. Two or three a patch don't
+outlast many full glacial winters, and the user's two runs went over that edge sooner.
+
+**Emergent, over thirty years:**
+
+| 30 years | Years lasted | Goals a year | Herd goal, years 1-8 / 9 on | Founded / bird / mast | Moa in the land after 4, 12, 20, 28 | Little bush / upland moa after 20 | Pouākai after 20 | Score |
+|---|---|---|---|---|---|---|---|---|
+| Living land, nobody | 12.1 | 0.46 | 17% / 3% | 0 / 40 / 12% | 65, 33, -, - | - | - | 1,598 |
+| Emergent, nobody | 14.1 | 0.53 | 20% / 16% | 0 / 44 / 3% | 55, 20, -, - | - | - | 1,822 |
+| Living land, learner who tends | 29.9 | 0.74 | 64% / 35% | 8 / 30 / 9% | 71, 34, 32, 30 | 7.8 / 8.8 | 13.1 | 4,026 |
+| Emergent, learner who tends | 30.0 | 1.44 | 83% / 78% | 25 / 51 / 5% | 61, 34, 35, 47 | 11.3 / 20.5 | 7.1 | 4,998 |
+| Living land, tender | 29.5 | 1.54 | 88% / 35% | 48 / 67 / 39% | 74, 36, 31, 30 | 8.6 / 8.5 | 13.9 | 4,931 |
+| Emergent, tender | 30.0 | 2.03 | 94% / 76% | 56 / 82 / 20% | 65, 45, 41, 46 | 10.8 / 26.1 | 7.5 | 5,707 |
+
+- **Every played Emergent run lasted 30 years** (16 of 16). The herd goal holds after year 8, and the
+  land's moa come back after year 12 where Living land's stay low. Pouākai stay near 7, against
+  Living land's 13 dealt as a share. Of the year's moa, 0.28 a year are caught in view for the
+  tender, against 1.05.
+- **The upland moa pull ahead.** Under Emergent they outnumber the little bush moa two to one across
+  the land from year 12. Nobody playing lost Little Bush Moa in 7 of 8 runs, and a learner's land
+  fell as low as 2. So in Emergent, Little Bush Moa is still the kind to watch. Under Living land
+  the two stay level.
+- **Birds are easier, the mast goal harder.** The tender met 82% of bird goals (kākā 61 of 64)
+  against 67%. The mast goal (mauri gained in the kākā year) was met 20% of the time against 39%;
+  the bench doesn't yet say why.
+- **"[X] is out-competing [Y]!"** At "twice as many, and three more" in the patch in view, it would
+  have said so in 34-38% of Living land years and 57-59% of Emergent's: too often. It now asks for
+  three times as many and four more: about 16-24% of Living land years and about 40% of Emergent's,
+  where the upland moa really do pull ahead.
+
+## 10. Running it
 
 ```
 node tools/ecobench.js run --name confirm       plays a plan (about 45 minutes on 18 of 20 threads)
@@ -358,3 +410,4 @@ node tools/ecobench.js run --name mine --players none,learner,good --seeds 1-8 -
 | `emergent2` | 72 | A moa a meal that lasts, two sizes |
 | `emergentLong` | 32 | Emergent and Living land over twenty years |
 | `emergent3` | 72 | Emergent's herd goal at one more and at two more |
+| `long30` | 48 | Living land and Emergent over thirty years, beside the user's own runs |

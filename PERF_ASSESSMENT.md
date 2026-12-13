@@ -68,9 +68,10 @@ Loading:
 Result, early Free Play, synced frame: slow state 34.6 → 22.6 ms; fast state 16.3 → 12.9 ms.
 The HUD dropped from ~12 ms to ~2.5 ms.
 
-## Performance mode (level-select toggle)
+## Performance mode (Graphics: Low)
 
-`setPerfMode` (mauri_sketch.js). Gameplay is untouched.
+`setPerfMode` (mauri_sketch.js), put in force by Graphics: Low in Settings (`setGraphics`, which
+also sets the Classic look). Gameplay is untouched.
 
 | Trade | Effect |
 |---|---|
@@ -84,17 +85,16 @@ The HUD dropped from ~12 ms to ~2.5 ms.
 
 Early Free Play, fast state: 12.5 → 9.7 ms (−22%) on top of the always-on changes.
 
-- **Saving:** the choice is saved in `localStorage` under `mauri_perfMode`.
-- **URL override:** `?perf=1` or `?perf=0`.
-- **Default:** with no saved choice, touch-first devices (`(pointer: coarse)`) start with
-  performance mode on.
-- **When it takes effect:** a mesh change takes effect at the next level load. The toggle
-  only appears on level select, so that's always the case.
+- **Saving:** Graphics is saved under `mauri_graphics` (and `mauri_perfMode` with it).
+- **URL override:** `?gfx=low` (or `?perf=1`).
+- **Default:** with no saved choice, touch-first devices (`(pointer: coarse)`) start at Low.
+- **When it takes effect:** a mesh change takes effect at the next level load. Set from the
+  pause card mid-level, the rest applies at once and the pause card's notice says so.
 
 ## Not done yet (largest first)
 
 1. **Move world-space indicators into the GL batch.** The moa and kea bars could be solid
-   quads: about 2–3 ms with 16 moa in the slow state. The ♀ ♂ ◆ glyphs would need a small
+   quads: about 2–3 ms with 16 moa in the slow state. The ♀ ♂ signs would need a small
    glyph atlas.
 2. **Remaining HUD.** The goals panel and the four control buttons aren't cached (cheap
    today), and neither is the docked layout's sidebar: event log and population panel. The

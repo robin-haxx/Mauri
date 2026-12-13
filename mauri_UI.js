@@ -572,47 +572,6 @@ class GameUI {
     return y + h;
   }
 
-  // ==========================================
-  // GONE FROM THIS PATCH (Endless Simulation): a kind that has died out or left the quadrant in
-  // view, in red under the migration list, for QUADRANTS.GONE_SEC. Returns the y below it.
-  // ==========================================
-  renderGonePanel(x, y, w, none) {
-    const list = (typeof QUADRANTS !== 'undefined' && QUADRANTS.departures) ? QUADRANTS.departures(this.game) : [];
-    if (!list.length) return none;
-    const bump = typeof SMALL_TEXT_BUMP !== 'undefined' ? SMALL_TEXT_BUMP : 0;
-    const lineH = 16 + bump * 2, pad = 6;
-    push();
-    smallTextSize(12);
-    // (Each message wrapped to the panel, not cut short: a long kind's name still reads whole.)
-    const wrap = (s, room) => {
-      const out = [];
-      let line = '';
-      for (const word of s.split(' ')) {
-        const next = line ? line + ' ' + word : word;
-        if (line && textWidth(next) > room) { out.push(line); line = word; } else line = next;
-      }
-      if (line) out.push(line);
-      return out;
-    };
-    const rows = list.map(g => ({ g, lines: wrap(g.text, w - 36) }));
-    const h = rows.reduce((n, r) => n + r.lines.length * lineH + pad, 0) + pad;
-    const a = Math.min(1, Math.max(...list.map(g => g.left)) * 8);   // (fades out in its last moments)
-    fill(95, 28, 26, 230 * a); stroke(215, 95, 80, 255 * a); strokeWeight(1);
-    rect(x, y, w, h, 10);
-    noStroke();
-    textAlign(LEFT, CENTER);
-    let ry = y + pad;
-    for (const { g, lines } of rows) {
-      const k = Math.min(1, g.left * 8);
-      fill(255, 120, 100, 255 * k); circle(x + 15, ry + lineH / 2 + pad / 2, 8);
-      fill(255, 215, 205, 255 * k);
-      for (const l of lines) { text(l, x + 26, ry + lineH / 2 + pad / 2); ry += lineH; }
-      ry += pad;
-    }
-    pop();
-    this._hudExtra.push({ x, y, w, h });
-    return y + h;
-  }
 
   // Whether (mx, my) is over HUD chrome a click would hit (buttons, dials, panels, the
   // toolbar) rather than the map beneath it. No side effects: a tool dragged off the toolbar
@@ -1018,20 +977,20 @@ class GameUI {
     // field guide stack under it in order.
     let colBottom = this._fsFocusBottomY || (fs.goalsY + goalsH + 24);
     colBottom = this.renderMigrationPanel(fs.goalsX, colBottom + 10, this.layout.sidebarPanelWidth, colBottom);
-    colBottom = this.renderGonePanel(fs.goalsX, colBottom + 8, this.layout.sidebarPanelWidth, colBottom);
 
     // Mast Year: a bar centred above the Mauri dial and the tools (renderMastBar). It replaces
     // the nest-raid panel that year, so the two never both apply.
     if (this.game._mastGoalPanelActive && this.game._mastGoalPanelActive()) {
       this.renderMastBar();
     } else if (this.game._raidPanelActive && this.game._raidPanelActive()) {
-      const rh = Math.round(this.layout.eventLogHeight / 2);
-      const ry = colBottom + 12;
-      this.game._renderRaidPanel(fs.goalsX, ry, this.layout.sidebarPanelWidth, rh);
-      colBottom = ry + rh;
+      // The Nest Raid panel hangs under the season dial (the time), centred on it.
+      const rh = Math.round(this.layout.eventLogHeight / 2), rw = this.layout.sidebarPanelWidth;
+      const ry = fs.ringCY + fs.ringR + 16;
+      this.game._renderRaidPanel(Math.round(fs.ringCX - rw / 2), ry, rw, rh);
+      this.game._hudTopClear = { y: ry + rh, f: frameCount };   // (the big words go below it: Game._renderCatchCaption)
     }
 
-    // Field guide docks below (the focus row, or the raid panel when it's open).
+    // Field guide docks below the focus row.
     if (this.game.encyclopedia && this.game.encyclopedia.open) {
       const gy = colBottom + 12;
       const gh = this.config.canvasHeight - gy - 20;
@@ -2053,17 +2012,19 @@ class GameUI {
     // hover tooltip change every frame, so they draw live on top of it.
     let sig = `${btnSize}|${SMALL_TEXT_BUMP}|`;
     let hoveredDef = null, hoveredX = 0, stormX = null;
-    const unlockGlows = [];
+    const unlockGlows = [], recharging = [];
     let i = 0;
     for (const type in palette) {
       const def = palette[type];
       const x = xOf(type, startX + slots[i]);
       const isHovered = mouseX > x && mouseX < x + btnSize && mouseY > btnY && mouseY < btnY + btnSize;
+      const cooling = this._toolRecharge(type, def) != null;
       sig += `${type}:${this.game.selectedPlaceable === type ? 1 : 0}` +
-             `${this.mauri.canAfford(def.cost) ? 1 : 0}${isHovered ? 1 : 0}${this.game.isToolLocked(type) ? 1 : 0},`;
+             `${this.mauri.canAfford(def.cost) ? 1 : 0}${isHovered ? 1 : 0}${this.game.isToolLocked(type) ? 1 : 0}${cooling ? 1 : 0},`;
       unlockGlows.push({ type, x });
       if (isHovered) { hoveredDef = def; hoveredX = x; }
       if (type === 'Storm') stormX = x;
+      if (cooling) recharging.push({ x, f: this._toolRecharge(type, def) });
       i++;
     }
     const rowW = slots.length ? slots[slots.length - 1] + btnSize : 0;
@@ -2112,8 +2073,27 @@ class GameUI {
       }
     }
 
+    // A one-shot tool recharging (the Rimu Berry Scramble): the same wedge, over its greyed button.
+    for (const r of recharging) {
+      push();
+      translate(r.x + btnSize / 2, btnY + btnSize / 2 - 11 * k);
+      fill(15, 20, 25, 170);
+      noStroke();
+      arc(0, 0, disc, disc, -HALF_PI + r.f * TWO_PI, -HALF_PI + TWO_PI, PIE);
+      pop();
+    }
+
     // Tooltip on hover
     if (hoveredDef) this.renderToolTooltip(hoveredX + btnSize / 2, btnY - 10, hoveredDef);
+  }
+
+  // A one-shot (global) tool still recharging after use: how far along it is (0 to 1), else null.
+  _toolRecharge(type, def) {
+    if (!def || !def.global) return null;
+    const g = this.game, until = (g._globalCooldownUntil && g._globalCooldownUntil[type]) || 0;
+    const left = until - g.playTime;
+    if (left <= 0) return null;
+    return constrain(1 - left / (def.cooldown || 3600), 0, 1);
   }
 
   // The toolbar buttons themselves (everything but the Storm wedge and the tooltip), drawn
@@ -2137,7 +2117,9 @@ class GameUI {
     const disc = Math.round(48 * k);
     const isSelected = this.game.selectedPlaceable === type;
     const locked = this.game.isToolLocked(type);   // greyed until the level unlocks it
-    const canAfford = !locked && this.mauri.canAfford(def.cost);
+    // (A one-shot tool that is recharging is greyed with no frame or ring until it is ready.)
+    const recharging = this._toolRecharge(type, def) != null;
+    const canAfford = !locked && this.mauri.canAfford(def.cost) && !recharging;
     const isHovered = mouseX > x && mouseX < x + btnSize &&
                       mouseY > btnY && mouseY < btnY + btnSize;
 
@@ -2157,8 +2139,8 @@ class GameUI {
       bg = mix(base, hc, 0.16); edge = mix(base, hc, 0.75); weight = 2;
     }
     fill(bg[0], bg[1], bg[2]);
-    stroke(edge[0], edge[1], edge[2]);
-    strokeWeight(weight);
+    if (recharging) noStroke();
+    else { stroke(edge[0], edge[1], edge[2]); strokeWeight(weight); }
     rect(x, btnY, btnSize, btnSize, 10);
 
     // Icon backing disc in the fauna colour, darkened so the sprite/glyph reads on it.
@@ -2180,7 +2162,7 @@ class GameUI {
     noStroke();
     smallTextSize(Math.round(15 * k));
     textAlign(CENTER, BOTTOM);
-    const costCol = locked ? [110, 110, 110] : (canAfford ? [180, 255, 190] : [255, 120, 120]);
+    const costCol = (locked || recharging) ? [110, 110, 110] : (canAfford ? [180, 255, 190] : [255, 120, 120]);
     fill(costCol[0], costCol[1], costCol[2]);
     text(def.cost, x + btnSize / 2, btnY + btnSize - 5 * k);
 
@@ -2509,7 +2491,6 @@ class GameUI {
 
     // Who goes on with the view next summer (Endless Simulation).
     y = this.renderMigrationPanel(x + padding, y + 12, this.layout.sidebarPanelWidth, y);
-    y = this.renderGonePanel(x + padding, y + 8, this.layout.sidebarPanelWidth, y);
 
     // Section 1b: Nest Raid; a non-modal panel below goals, present while the tool toggled
     // it open. (In the kākā mast-goal year the Mast Year bar is up instead, over the tools.)

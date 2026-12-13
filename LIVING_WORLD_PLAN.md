@@ -267,7 +267,7 @@ user's notes (section 9) it was rebuilt so that places live on and only a few mo
 - [ ] **Still not simulated:** the ground between two quadrants. An animal that leaves one edge is
       set down on the next (Phase 1 and Phase 5).
 
-**Rule sets (2026-12-12, `ENDLESS_BENCH.md`).** The level's start screen has a row of rule sets to
+**Rule sets (2026-12-12, `ENDLESS_BENCH.md`).** The level's start screen has two rows of rule sets to
 choose between (kept for the next visit; `?rules=first|tuned|tended|living|emergent` for one visit). Each is a
 set of changes to the dial, built on the one before it:
 - **First build**: the mode as it was first built (the default).
@@ -300,7 +300,9 @@ set of changes to the dial, built on the one before it:
     one dies at about eight. Hungry birds starve as before. (Kills alone weren't enough: a hungry
     Pouākai always finds something, a bird if not a moa, so how often it eats hardly changes with
     the moa's numbers. In the first bench the Pouākai climbed from 10 to 19 across the land while the
-    moa fell from 67 to 16.) A grown young one with no mate leaves in autumn for the neighbouring
+    moa fell from 67 to 16.) A moa is a meal that lasts: it feeds a Pouākai 25 more than its hunger
+    shows, so it grows no hungrier for a while (without that, each killed more than the old ones,
+    which held off above their share). A grown young one with no mate leaves in autumn for the neighbouring
     quadrant with a mate for it, or the most moa for each Pouākai. A quadrant with eight moa and no
     Pouākai, or none that could pair, is found by one from next door, or after two seasons by a young
     one from beyond the land. The flock cap (6) stays. Moving its hunting range no longer moves its
@@ -310,7 +312,12 @@ set of changes to the dial, built on the one before it:
     and a cock over an edge the land doesn't share, with nothing said (`QUADRANTS._quietReturns`).
   - *Kea come downhill* (`livingQuadrants.keaDownhill`): the two quadrants lower than the land's
     middle height are downhill. As winter comes to one in view, an uphill neighbour with more than
-    four kea sends a pair down to nest in its forest; in spring they fly home if there is room.
+    four kea sends kea down to nest in its forest: a hen and a cock where it can spare two, and
+    where it can spare one, a hen if there are cocks here (else a cock, if there are hens). They
+    feed in the forest and stay by their perch there whatever its height (a kea otherwise keeps to
+    its band on the hills, and ate nothing below it, so a hen come down had no food in her crop and
+    couldn't lay). Whether a hen lays is the kea's own chance, as anywhere. In spring they fly home
+    if there is room.
   - *The Rimu Scramble seeds forest* (`mechanics.scrambleSeeds`): two young trees round each rimu
   it shakes, the player's sowing (they count as Forest Seed's do).
 
@@ -508,6 +515,10 @@ teaching how one species becomes two.
 | 2026-12-12 | Old levels unchanged by the tuned rules: the old Endless for 30,000 frames with tools placed, two classic levels and three story modules for 9,000, against the last commit | Every animal in the same place, the same Mauri |
 | 2026-12-13 | Old levels unchanged by the Emergent work: the old Endless for 30,000 frames, two classic levels and three story modules for 14,000, tools placed, same seed, against the code before it | Every animal in the same place, the same Mauri. Endless Simulation's First build the same too with the floor-chase fix switched off; with it on (as shipped) it differs from about the end of the first season, as expected |
 | 2026-12-13 | Emergent, nobody playing, seed 3 for 5 years, run without drawing | No errors. Eyries made, eggs laid at them, young Pouākai crossing to new quadrants, a kea pair down from the tops, kinds quietly back. Lost in year 5 |
+| 2026-12-13 | Benchmark `emergent` and `emergent2` (216 runs, seeds 31-42, 10 years, three stand-ins; `ENDLESS_BENCH.md` section 8) | Emergent meets as many goals as Living land or more (0.68, 1.19 and 2.09 a year against 0.48, 0.93 and 2.03) and keeps more of the year's moa in the land (a learner's after eight years: 43 against 33). Its Pouākai fall from 9 to under 8 across the land as the moa thin, where Living land's are dealt up to 14. No errors |
+| 2026-12-13 | Twenty years, Emergent against Living land (`emergentLong`, 32 runs, seeds 43-50) | Emergent's Pouākai stayed between 3 and 12 across the land, rising and falling with the moa; Living land's were dealt up to 13 to 17. Nobody playing lasted 14.9 years under Emergent, 10.9 under Living land; the tender met 2.07 goals a year against 1.74. No errors |
+| 2026-12-13 | Emergent's herd goal at two more than the year opened with (`emergent3`, 72 runs) | Harder for everyone alike (nobody 9%, learner 48%, tender 70%, against 28%, 70% and 88%); kept at one more |
+| 2026-12-13 | Downhill kea and the Scramble's trees, watched in one run (seed 3, 4 years) | A hen came down to the low quadrant in view, which had a cock, and went home in spring. She had no food in her crop until kea that have come down could feed below their band; then she came to the kea's own chance of laying, and missed it. The Scramble's two trees were alive and growing a year on |
 | 2026-12-13 | In the browser: the tools' slide and fade at a season's turn, the frost outline, the eyrie drawn in 2D and 3D, the Scramble's young trees (3 rimu shaken, 6 trees), the five rule sets on the start screen | As intended. Only the old missing sound and sprite files in the console |
 
 **Not checked:** drawing the whole land, tablets, and any run with a real player. The stand-in is a
@@ -528,3 +539,5 @@ simple script, so its results say whether a run is stable, not whether it is fun
 | 2026-12-12 | The user asked for a second screen showing all four quadrants, choices for the 3D view's angle, and year changes that feel continuous, above all in fast-forward from a 4th year to the next 1st, with no messy ground at the edges |
 | 2026-12-12 | Chosen for that: the simulation's year change is untouched, and the view runs its own longer, eased move over the top. Plants past the window are for show, except in Endless Simulation, where the neighbours' own are drawn. Fast-forward drops to normal speed while the view moves. The second screen keeps the game running when its tab is hidden |
 | 2026-12-12 | The user asked for a benchmark to find how to give goals, set populations and make the player's use of the ecology count. Result: `ENDLESS_BENCH.md`, and a tuned preset behind `rules=tuned`. Whether it becomes the mode's default is the user's to decide |
+| 2026-12-13 | From a real 22-year run, the user asked for: no "none caught" goals; a smoother toolbar change; kea from a full flock uphill joining a downhill quadrant's forest to nest; no Pouākai chasing a kind held at its floor; other kinds quietly back the next year instead of held at a floor; Pouākai that rise and fall with their prey, from an eyrie they go home to and mate at, standing a moment where the prey fell; a Scramble that seeds forest; the Mauri colours on Forest Seed and the Scramble; a frosty shake for pātōtara tapped in winter; and more benchmarking, with each definite tuning added as a rule set |
+| 2026-12-13 | Chosen for that: the gameplay changes are a new rule set, **Emergent** (from Living land), and the default stays First build. The goal, the floor-chase fix and the screen changes go to every set, as fixes did before. "The current quadrant" is taken as the one in view: kea come down only to a downhill quadrant you are watching, in its winter. A hen's laying looks at the moa round her eyrie, since kills alone didn't follow the prey |

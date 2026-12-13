@@ -284,6 +284,26 @@ const PLANS = {
     }
   },
 
+  // Emergent over twenty years against Living land: do its Pouākai die out, or run away, as the ice
+  // deepens and the moa thin? (Kea from the tops now feed in the forest they come down to.)
+  emergentLong: {
+    seeds: '43-50', years: 20, players: ['none', 'tender'],
+    variants: {
+      living: { rules: 'living' },
+      emergent: { rules: 'emergent' }
+    }
+  },
+
+  // Emergent's herd goal: under Emergent nobody playing met "one more than it opened with" twice as
+  // often as under Living land (33% of years, against 18%). Two more, on the seeds of \`emergent\`.
+  emergent3: {
+    seeds: '31-42', years: 10, players: ['none', 'learner+tend', 'tender'],
+    variants: {
+      emergent: { rules: 'emergent' },
+      'emergent, grow +2': { rules: 'emergent', 'goalGrowth.moa': 2 }
+    }
+  },
+
   // The finished preset, once more, on seeds nothing was chosen by.
   final: {
     seeds: '301-310', years: 12, players: ['none', 'learner', 'good', 'good-bird'],

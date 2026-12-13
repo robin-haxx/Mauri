@@ -935,7 +935,9 @@ class Kea extends Kereru {
       let dSq = dx * dx + dy * dy;
       if (p._lured) dSq *= PLANT_LURE.pull * PLANT_LURE.pull;   // tapped by the player (Simulation.lurePlant)
       let inBand = true;
-      if (canElev) { const e = t.getElevationAt(p.pos.x, p.pos.y); inBand = (e >= band.lo && e <= band.hi); }
+      // (One come down from the tops to nest in this forest feeds in it, whatever the height:
+      // QUADRANTS._keaDownhill. A hen lays only with food in her crop.)
+      if (canElev && this._downhill == null) { const e = t.getElevationAt(p.pos.x, p.pos.y); inBand = (e >= band.lo && e <= band.hi); }
       if (inBand) { if (dSq < bestInSq) { bestInSq = dSq; bestIn = p; } }
       else        { if (dSq < bestOutSq) { bestOutSq = dSq; bestOut = p; } }
     }

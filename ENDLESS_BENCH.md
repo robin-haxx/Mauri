@@ -291,10 +291,33 @@ The floors' going costs moa across the land (40 to 31): a kind that dies out in 
 the next year, but as two. A single run kept watch on the returns: about three kinds brought
 back across the land each year.
 
-Not measured: kea coming downhill (the stand-ins don't play for it; one pair came down in the one
-run watched, and a later change keeps them by their forest perch until spring, where before they
-could climb back to the tops) and the Scramble's young trees (the stand-in shakes the rimu once or
-twice a run).
+**A stricter herd goal** (`emergent3`, the seeds of `emergent`): asking for two more than the year
+opened with, not one, made it harder for everyone alike. Met by nobody, a learner and the tender
+in 9%, 48% and 70% of years, against 28%, 70% and 88% (the gap between nobody and the tender is 60
+points either way), and the tender's goals fell from 2.18 to 1.96 a year. So it stays at one. (These
+Emergent runs met 0.63, 1.13 and 2.18 goals a year, against 0.68, 1.19 and 2.09 in `emergent2`: the
+same rules but for the downhill kea's feeding, and within chance.)
+
+**Twenty years** (`emergentLong`, fresh seeds 43-50, nobody and the tender). Emergent's Pouākai
+neither died out nor ran away: across the land they stayed between 3 and 12, mostly 6 to 10, rising
+and falling in a run as its moa did (9, 5, 12, 10 in one), where Living land's were dealt up to 13
+to 17. About two quadrant-years in a hundred closed with none.
+
+| 20 years | Years lasted, nobody playing | Tender: goals a year | Tender: year's moa in the land after 4, 8, 12 | Tender: score |
+|---|---|---|---|---|
+| Living land | 10.9 | 1.74 | 52, 41, 24 | 3,558 |
+| Emergent | 14.9 | 2.07 | 46, 51, 41 | 3,946 |
+
+So Emergent is kinder over a long run: the Pouākai don't grow in number each loop as Living land's
+do, and the deep ice is what thins the herds.
+
+Kea coming downhill and the Scramble's young trees aren't in these benches: the stand-ins don't
+play for the first, and shake the rimu once or twice a run. Watched in one run (seed 3, 4 years): a
+hen came down from an uphill flock of five to the low quadrant in view, which had a cock, and flew
+home in spring. She first had nothing in her crop, since a kea ate only within its band on the hills;
+now one that has come down feeds in the forest and stays by her perch there. She then came to the
+kea's own chance of laying, and missed it. The Scramble's two young trees, round the one rimu it
+shook, were alive and growing (0.4) a year on.
 
 ## 9. Running it
 
@@ -333,3 +356,5 @@ node tools/ecobench.js run --name mine --players none,learner,good --seeds 1-8 -
 | `berry3` | 64 | Again, with the patch a nesting ground for kea |
 | `emergent` | 144 | Emergent against Living land; without its Pouākai, without its returns |
 | `emergent2` | 72 | A moa a meal that lasts, two sizes |
+| `emergentLong` | 32 | Emergent and Living land over twenty years |
+| `emergent3` | 72 | Emergent's herd goal at one more and at two more |

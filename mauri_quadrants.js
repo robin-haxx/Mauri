@@ -376,20 +376,27 @@ const QUADRANTS = {
     for (const q of this.list) q.downhill = q.height < mid;
   },
 
-  // As winter comes to the quadrant in view, if it is downhill: a pair of kea from each uphill
-  // neighbour with more than `above` fly down to nest in its forest (kea lay in winter). In spring
-  // they fly home again, if home has room for them; their young stay.
+  // As winter comes to the quadrant in view, if it is downhill: kea from each uphill neighbour with
+  // more than `above` fly down to nest in its forest (kea lay in winter), a hen and a cock where two
+  // can be spared. Where only one can, it comes only if there is a mate for it here: a hen where
+  // there are cocks, else a cock where there are hens. They feed in the forest, whatever its height
+  // (Kea._findFruitTree), and stay by their perch tree there (Kea._bandwardPoint). In spring they
+  // fly home again, if home has room for them; their young stay.
   _keaDownhill(season) {
     const K = this.cfg().keaDownhill, q = this.list[this.here];
     if (!K || !q) return;
     if (season === 'winter' && q.downhill) {
       let came = 0;
       for (const o of this._neighbours(q)) {
-        if (o.q.downhill || this.count(o.q.i, 'kea') <= (K.above ?? 4)) continue;
+        const spare = this.count(o.q.i, 'kea') - (K.above ?? 4);
+        if (o.q.downhill || spare <= 0) continue;
+        const here = (this._stateOf(q.i).otherEntities.kea || []).filter(b => b.alive && b.mature);
+        const hens = here.some(b => b.isFemale), cocks = here.some(b => !b.isFemale);
         this.inside(o.q, (s) => {
           const flock = (s.otherEntities.kea || []).filter(b => b.alive && b.isFlyer && b.mature && !b._away);
-          const pair = [flock.find(b => b.isFemale), flock.find(b => !b.isFemale)].filter(Boolean).slice(0, Math.min(K.pair ?? 2, this.count(o.q.i, 'kea') - (K.above ?? 4)));
-          for (const b of pair) { b._downhill = o.q.i; this._flyOver(b, o.q, { q, side: OPPOSITE[o.side] }); came++; }
+          const hen = flock.find(b => b.isFemale), cock = flock.find(b => !b.isFemale);
+          const go = Math.min(K.pair ?? 2, spare) >= 2 ? [hen, cock] : [cocks ? hen : hens ? cock : null];
+          for (const b of go.filter(Boolean)) { b._downhill = o.q.i; this._flyOver(b, o.q, { q, side: OPPOSITE[o.side] }); came++; }
         });
       }
       if (came) this.game.addNotification(`${came === 1 ? 'A kea comes' : came + ' kea come'} down from the tops to nest in the forest here.`, 'info');

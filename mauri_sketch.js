@@ -6421,7 +6421,9 @@ class Game {
     const tight = !!sets || zoomed;
     const startW = 220, startH = tight ? 56 : 60, toggleH = tight ? 28 : 32, backW = 120, backH = tight ? 32 : 38, seedH = tight ? 26 : 30;
     const gapStart = tight ? 10 : 12, gapToggle = tight ? 8 : 10, gapSeed = tight ? 10 : 14;
-    const segH = 26, rulesH = sets ? segH + 20 : 0, zoomH = zoomed ? 46 : 0;
+    // (More than four rule sets: two rows of them, the earlier sets on top.)
+    const segH = 26, segRows = sets && sets.length > 4 ? 2 : 1, segGap = 6;
+    const rulesH = sets ? segRows * segH + (segRows - 1) * segGap + 20 : 0, zoomH = zoomed ? 46 : 0;
     // (With the slider, "Play a seed..." and Back share the last row.)
     const rightH = pad + startH + gapStart + rulesH + zoomH + toggleH + gapToggle + (zoomed ? 0 : seedH + gapSeed) + backH + pad;
     const W = Math.min(820, cw - 80), H = Math.max(leftH, rightH);
@@ -6524,31 +6526,37 @@ class Game {
     pop();
     ry += startH + gapStart;
     // The rule sets: a pill for each, the one in force lit, and under them a line on what it is.
+    // More than four go in two rows, the earlier sets on top (each is built on the one before).
     if (sets) {
       const segAll = rightW - 24, sx0 = rcx - segAll / 2, r = segH / 2;
-      // (s.tag: a shorter name for the pill, where four or more share the row. Each pill is as
-      // wide as its name asks, out of the row's width, so a long one isn't squeezed small.)
+      const perRow = Math.ceil(sets.length / segRows);
+      // (s.tag: a shorter name for the pill, where four or more share a row. Each pill is as wide
+      // as its name asks, out of the row's width, so a long one isn't squeezed small.)
       smallTextSize(10);
-      const labels = sets.map(s => (sets.length > 3 && s.tag || s.name).toUpperCase());
-      const asks = labels.map(l => textWidth(l) + 12), askAll = asks.reduce((a, b) => a + b, 0);
-      let bx = sx0;
-      sets.forEach((s, i) => {
-        const segW = segAll * asks[i] / askAll, on = s.key === L.rules, hv = !on && over(bx, ry, segW, segH);
-        const first = i === 0, last = i === sets.length - 1;
-        fill(on ? [62, 128, 82] : hv ? [46, 80, 58] : [30, 44, 36]);
-        stroke(on || hv ? [200, 240, 210] : CACHED_COLORS.btnStroke); strokeWeight(on ? 2 : 1.5);
-        rect(bx + 1, ry, segW - 2, segH, first ? r : 4, last ? r : 4, last ? r : 4, first ? r : 4);
-        noStroke(); fill(on ? 255 : hv ? [200, 240, 210] : CACHED_COLORS.menuText);
-        textAlign(CENTER, CENTER); smallTextSize(10);
-        const label = labels[i], room = segW - 8;
-        if (textWidth(label) > room) textSize(textSize() * room / textWidth(label));
-        text(label, bx + segW / 2, ry + segH / 2);
-        if (!on) this._splashScoreBtns.push({ x: bx, y: ry, w: segW, h: segH, action: () => { touchSound('tick'); useRules(s.key); } });
-        bx += segW;
-      });
+      const labels = sets.map(s => (perRow > 3 && s.tag || s.name).toUpperCase());
+      const asks = labels.map(l => textWidth(l) + 12);
+      for (let row = 0; row < segRows; row++) {
+        const from = row * perRow, to = Math.min(sets.length, from + perRow), y = ry + row * (segH + segGap);
+        const askAll = asks.slice(from, to).reduce((a, b) => a + b, 0);
+        let bx = sx0;
+        for (let i = from; i < to; i++) {
+          const s = sets[i], segW = segAll * asks[i] / askAll, on = s.key === L.rules, hv = !on && over(bx, y, segW, segH);
+          const first = i === from, last = i === to - 1;
+          fill(on ? [62, 128, 82] : hv ? [46, 80, 58] : [30, 44, 36]);
+          stroke(on || hv ? [200, 240, 210] : CACHED_COLORS.btnStroke); strokeWeight(on ? 2 : 1.5);
+          rect(bx + 1, y, segW - 2, segH, first ? r : 4, last ? r : 4, last ? r : 4, first ? r : 4);
+          noStroke(); fill(on ? 255 : hv ? [200, 240, 210] : CACHED_COLORS.menuText);
+          textAlign(CENTER, CENTER); smallTextSize(10);
+          const label = labels[i], room = segW - 8;
+          if (textWidth(label) > room) textSize(textSize() * room / textWidth(label));
+          text(label, bx + segW / 2, y + segH / 2);
+          if (!on) this._splashScoreBtns.push({ x: bx, y, w: segW, h: segH, action: () => { touchSound('tick'); useRules(s.key); } });
+          bx += segW;
+        }
+      }
       const cur = sets.find(s => s.key === L.rules);
       fill(muted); smallTextSize(10); textAlign(CENTER, CENTER);
-      text(cur ? cur.short : '', rcx, ry + segH + 8);
+      text(cur ? cur.short : '', rcx, ry + segRows * segH + (segRows - 1) * segGap + 8);
       ry += rulesH;
     }
     // The start zoom: a notched track from wide to close, the notch in force lit. A press on the

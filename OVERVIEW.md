@@ -281,7 +281,7 @@ picking up future tasks. The other docs:
   `TerrainGenerator.forestGain`); and, under Emergent, Pouākai that live by their prey from eyries
   (`mechanics.eagleLife`, `mauri_eyrie.js`), no floors in the year but the year's own kinds with a
   kind gone from a quadrant quietly back the next year (`livingQuadrants.returns`), kea that come
-  down from a full flock uphill to nest in winter (`livingQuadrants.keaDownhill`), and a Rimu
+  down from a full flock uphill to nest in the forest in winter (`livingQuadrants.keaDownhill`), and a Rimu
   Scramble that seeds young trees (`mechanics.scrambleSeeds`). Other levels don't use any of it.
   The endless levels' start screen also sets the start zoom (`START_ZOOM` in `mauri_sketch.js`),
   which goes with the seed. A kind gone from the quadrant in view is told in red under the goals

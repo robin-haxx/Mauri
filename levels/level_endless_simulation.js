@@ -130,7 +130,7 @@ ENDLESS_SIM_RULES.tuned.dial = {
   eagleHungerRate: 0.0095, awayHunt: 0.5,
   hungerRateMult: 0.6, winterFood: 1.75,
   onTop: true, recolonise: false, goalScore: 40,
-  goals: 'ways', mastTarget: 460, mastTreeWorth: 3,
+  goals: 'ways', mastTarget: 500, mastTreeWorth: 3,
   fedClutch: {
     kea:    { turns: 1, unfed: 0.6 },                // a Berry Cache this season or last (they lay in winter)
     kaka:   { trees: 5, within: 130, unfed: 0.6 },   // trees the player has sown, this visit or an earlier one

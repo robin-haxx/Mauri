@@ -78,8 +78,8 @@ const QUADRANTS = {
     // year's own kinds open with `floor.less` fewer of their floor made up (no fewer than
     // `floor.min`), Pouākai get hungry `hunger` faster (a share of their pace), and under the
     // forest they see `spot` further into a moa's cover (hardStep and what reads it). From step
-    // `nextDoor`, no moa comes from nowhere: a kind gone from a quadrant, or a lonely moa's mate,
-    // comes only from a neighbour with some to spare (nextDoorOnly).
+    // `nextDoor`, no moa of `nextKinds` (every kind, if not given) comes from nowhere: one gone from a
+    // quadrant, or a lonely moa's mate, comes only from a neighbour with some to spare (nextDoorOnly).
     hardening: null
   },
 
@@ -129,9 +129,12 @@ const QUADRANTS = {
   },
   // From hardening.nextDoor's step on, no moa comes from nowhere: a kind gone from a quadrant, or a
   // lonely moa's mate, comes only from a neighbour that has some to spare (_quietReturns, _matchLonely).
-  nextDoorOnly() {
+  // (hardening.nextKinds: only these kinds, where given; the rest still come back from beyond, so the
+  // Pouākai have something to hunt.)
+  nextDoorOnly(key) {
     const H = this.on() && this.cfg().hardening;
-    return !!(H && H.nextDoor != null && this.hardStep() >= H.nextDoor);
+    if (!(H && H.nextDoor != null && this.hardStep() >= H.nextDoor)) return false;
+    return !H.nextKinds || H.nextKinds.includes(key);
   },
   // How much further a Pouākai sees into the forest's cover (Moa.forage: mechanics.forestCover).
   spotPlus() {
@@ -371,12 +374,12 @@ const QUADRANTS = {
   _quietReturns() {
     const R = this.cfg().returns;
     if (!R) return;
-    const nextDoor = this.nextDoorOnly(), wanted = [];
+    const wanted = [];
     for (const q of this.list) this.inside(q, (s) => {
       const now = this._counts(s);
       for (const key of q.kinds || []) {
         if (now[key] || !this.game._speciesUsable(key)) continue;
-        if (nextDoor && YEAR_CROSSING.isMoa(key)) { wanted.push([q, key]); continue; }
+        if (YEAR_CROSSING.isMoa(key) && this.nextDoorOnly(key)) { wanted.push([q, key]); continue; }
         const sides = ['north', 'east', 'south', 'west'], shared = this._neighbours(q).map(o => o.side);
         const side = sides.filter(d => !shared.includes(d)).find(d => YEAR_CROSSING.entry(s, d, 0.5)) || sides.find(d => YEAR_CROSSING.entry(s, d, 0.5)) || 'north';
         if (YEAR_CROSSING.isMoa(key)) {
@@ -883,7 +886,7 @@ const QUADRANTS = {
         return !!m && this._sendOver(s, o.q, m, { q, side: OPPOSITE[o.side] });
       }));
       if (came) { told(`${this._A(key)} is on its way here from a neighbouring country, looking for a mate.`); continue; }
-      if (kinOnly || this.nextDoorOnly()) continue;   // (late in the hardening, none come from far off)
+      if (kinOnly || this.nextDoorOnly(key)) continue;   // (late in the hardening, none come from far off)
       this.inside(q, (s) => {
         const m = s._createFromRegistry('moa', key, 0, 0, Moa);
         if (!m) return;

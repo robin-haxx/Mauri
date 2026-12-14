@@ -4,11 +4,11 @@ What hundreds of automatic runs say about Endless Simulation's goals, its popula
 player's tools are worth, and the preset built from them. Sits beside `LIVING_WORLD_PLAN.md` (the
 mode's plan). The tool is `tools/ecobench.js`.
 
-**Status (2026-12-14):** the level's start screen offers five rule sets, each built on the one before:
+**Status (2026-12-14):** the level's start screen offers six rule sets, each built on the one before:
 **First build** (the default: the mode as it was, apart from the fixes in section 5), **Tuned**
-(sections 1 to 4), **Tended**, **Living land** (section 7) and **Emergent** (section 8). The choice is
-kept for the next visit; `?rules=tuned` (or `first`, `tended`, `living`, `emergent`) picks one for a
-single visit. The old Endless and the story levels are unchanged. Thirty-year runs of Living land
+(sections 1 to 4), **Tended**, **Living land** (section 7), **Emergent** (section 8) and **Hard
+years** (sections 10 and 11). The choice is kept for the next visit; `?rules=tuned` (or `first`,
+`tended`, `living`, `emergent`, `hard`) picks one for a single visit. The old Endless and the story levels are unchanged. Thirty-year runs of Living land
 and Emergent, beside two of the user's own 22-year runs, are in section 9. Stats exports now name
 the rule set.
 
@@ -371,7 +371,99 @@ outlast many full glacial winters, and the user's two runs went over that edge s
   three times as many and four more: about 16-24% of Living land years and about 40% of Emergent's,
   where the upland moa really do pull ahead.
 
-## 10. Running it
+## 10. Hard years (`hard30`)
+
+The user's 82-year Emergent run (2026-12-13) placed nothing after year 44 and lasted to year 83; its
+plants grew ever denser. Benched, Emergent's tended land held 249 plants a quadrant in year 1, 405 by
+year 16, 649 by 24 and 832 by 30. Grown lancewood can't be eaten, never died and kept seeding. The
+herd it opened with each year never fell below 4, the floor. **Hard years** (from Emergent) gives
+plants lives and a cap, and hardens the land in steps from year 9 (LIVING_WORLD_PLAN.md). `hard30`
+plays both for 32 years on seeds 61-68: nobody, a learner who tends, the tender, and the tender who
+stops at year 12 (`tender-idle12`, as the user did); 64 runs, about 95 minutes.
+
+| 32 years | Years lasted (each) | Herd goal, years 1-12 / 13 on | Moa in the land, years 20 / 32 | Plants a quadrant, years 20 / 32 |
+|---|---|---|---|---|
+| Emergent, nobody | 21.1 (7-32, 3 of 8 to the end) | 23% / 18% | 19 / 27 | 209 / 257 |
+| Hard years, nobody | 14.1 (7-19) | 24% / 19% | - | - |
+| Emergent, stops at 12 | 24.3 (13, 13, 14, 26, 32 ×4) | 82% / 42% | 25 / 24 | 418 / 678 |
+| Hard years, stops at 12 | 23.4 (12, 17, 20, 23, 25, 26, 32, 32) | 89% / 38% | 23 / 19 | 282 / 294 |
+| Emergent, learner who tends | 32 (all) | 68% / 79% | 35 / 35 | 385 / 697 |
+| Hard years, learner who tends | 32 (all) | 67% / 58% | 19 / 20 | 276 / 311 |
+| Emergent, tender | 30.6 (one lost at 21) | 82% / 79% | 37 / 41 | 527 / 891 |
+| Hard years, tender | 32 (all) | 89% / 74% | 30 / 26 | 344 / 433 |
+
+- **Plants stay level.** A Hard years quadrant holds about 300 plants from year 12 on, where
+  Emergent's climbs past 650.
+- **The land thins, and the tender keeps up.** Every Hard years tender run reached year 32, using
+  more storms (about 115 mauri a year from year 20, against 100). The learner's herd goal falls from
+  79% to 58% after year 12, but all eight of its runs still reached year 32.
+- **Stopping at 12 isn't punished much harder.** Six of eight runs ended between years 17 and 26,
+  against five of eight between 13 and 26 under Emergent. Two still reached year 32.
+- **What kept the land up: moa made from nothing.** Each year about 15 moa were made up across the
+  land: about 3 to bring the year's herd to its floor, and about 8 of the other kinds back where one
+  had died out of a quadrant (heavy-footed, stout-legged and giant moa mostly), each a pair from
+  nowhere. A lone moa was also sent a mate "from far off" every autumn.
+- **A pair hardly ever breeds.** In years a zone moa opened with two or fewer, the year's own kind
+  laid in 41% of played years, and its rival (the other zone moa, not the year's) in 14%. A probe of
+  each hen through her laying window (seed 61, 22 years) found why: hens made up to the floor have
+  no nest and wait two years for one; a hen who laid last year rests a year in two; the only cock is
+  her son or brother; there is no cock; or he is out of reach. Round 2 (section 11) answers these.
+
+## 11. Hard years, round 2 (`hard2`, `hard3`, `hard4`)
+
+The user's 17-year Hard years run (2026-12-14) ended at year 18, when Little Bush Moa died out. They
+placed nothing in years 16-18, and their bird goals were met by birds sitting at their caps. They
+found that two bush moa in an upland year (or the other way round) could hardly be made to breed,
+however much they were fed. Round 2 makes a fed pair breed, and stops making zone moa from nothing
+late. A new stand-in, the **pair feeder** (`pair`), places a patch of the season's food (wharariki
+in winter, else pātōtara) by each grown moa of a zone kind that has three or fewer, in its laying
+season and the season before.
+
+- **A pair you feed can breed** (`tendedPair`). A moa fed at a pātōtara or wharariki the player grew
+  is *tended* for a season. While tended, its mate reach is 1.5 times longer and its cock's rest after
+  mating is halved. A hen also lays even in a year she would rest, settles a nest (nearby, or her own)
+  without the two-year wait, and in her laying season or the one before calls a cock over from next
+  door when there is none here. In a trial, a lone hen and cock of one kind were cut out of a real
+  game in the season before laying (six seeds), and her nest was taken from her:
+
+  | Lone pair, laid in | Upland | Little bush |
+  |---|---|---|
+  | Fed, round 2 | 6 of 6 | 6 of 6 |
+  | Fed, without the round 2 rule | 3 of 4 | 1 of 6 |
+  | Not fed, round 2 | 3 of 4 | 0 of 6 |
+
+  Across `hard4`, where a zone kind opened a year with two or three, it laid in 42-46% of the year's
+  rivals for the pair feeders, against 24-36% for the players who don't feed pairs, and 14-26% under
+  round 1.
+
+- **No zone moa from nowhere, late** (`hardening.nextDoor`, `nextKinds`). From year 13, an upland or
+  little bush moa gone from a quadrant comes back only as a hen and a cock walking over from a
+  neighbour that can spare them, and a lonely one's mate comes only from next door. In the first try
+  (`hard2`) no kind at all came from nowhere: about 0.3 moa a year were made up from year 13, against
+  13 before. But the Pouākai starved, from about 7 in the land to 2-4 by year 20 and none in some
+  quadrants. In `hard3` the other moa kinds come back again, and only the two zone moa don't.
+
+- **Pouākai come back to a thinned land** (`eagleLife.colonise.moa` 5, from 8). Two of `hard3`'s
+  eight runs with nobody playing lasted to year 30. Their land had lost its Pouākai, never again held
+  the eight moa that draw one back, and its last pairs lived on with nothing hunting them.
+
+| 30 years, seeds 61-68 | Round 1 (`hard30`, to 32) | `hard2` | `hard3` | `hard4` (kept) |
+|---|---|---|---|---|
+| Nobody | 14.1 (7-19) | 14.4 (one to 30) | 16.6 (two to 30) | **12.9 (7-19)** |
+| Stops at 12 | 23.4 (two to the end) | 18.1 (two to 30) | 18.0 (13-29) | **15.8 (13-21)** |
+| Learner who tends | 32, all | 29.4 | 29.4 | **27.1 (five of eight to 30)** |
+| Tender | 32, all | 27.9 | 28.9 | **23.9 (four of eight to 30)** |
+| Tender who feeds pairs | - | 26.5 | 27.6 | **27.3 (six of eight to 30)** |
+| Learner who feeds pairs | - | 28.4 | 28.4 | **26.6 (five of eight to 30)** |
+| Pouākai in the land, year 20 (tender) | 7.3 | 1.7 | 4.9 | **7.2** |
+
+- **The late game needs tending now.** Left alone from year 12, every `hard4` run is over by year 21;
+  in round 1, two of eight reached the end. Even the tender, who places all season, loses half its
+  runs between years 13 and 21. The stand-ins that feed the out-competed kind's pairs keep the most.
+- **The herd goal is harder from year 13** (48-58%, against 58-74% in round 1), and fewer moa are in
+  the land by year 28 (14-21, against 20-26).
+
+## 12. Running it
 
 ```
 node tools/ecobench.js run --name confirm       plays a plan (about 45 minutes on 18 of 20 threads)
@@ -411,3 +503,7 @@ node tools/ecobench.js run --name mine --players none,learner,good --seeds 1-8 -
 | `emergentLong` | 32 | Emergent and Living land over twenty years |
 | `emergent3` | 72 | Emergent's herd goal at one more and at two more |
 | `long30` | 48 | Living land and Emergent over thirty years, beside the user's own runs |
+| `hard30` | 64 | Hard years against Emergent over 32 years; a tender who stops at year 12 |
+| `hard2` | 64 | Round 2 of Hard years (fed pairs breed; no moa from nowhere from year 13); pair feeders |
+| `hard3` | 48 | The same, with only the zone moa kept from coming from nowhere |
+| `hard4` | 48 | The same, with Pouākai drawn back to five moa (kept) |

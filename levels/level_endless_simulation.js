@@ -225,15 +225,20 @@ ENDLESS_SIM_RULES.hard.dial = {
   // From year 9, a step every four years (9, 13, 17, 21): the year's own kinds open with one fewer
   // made up each step (4, 3, 2, then a pair), and Pouākai grow 15% hungrier and see 0.1 further
   // into the forest's cover (half their reach at first, nine tenths by year 21). From the second
-  // step (year 13) no moa comes from nowhere: a kind gone from a quadrant, or a lonely moa's mate,
-  // comes only from a neighbour with some to spare.
-  hardening: { from: 9, every: 4, steps: 4, floor: { less: 1, min: 2 }, hunger: 0.15, spot: 0.1, nextDoor: 2 },
+  // step (year 13) no upland or little bush moa comes from nowhere: one gone from a quadrant, or a
+  // lonely one's mate, comes only from a neighbour with some to spare. (The other kinds still come
+  // back from beyond: with them gone too, the Pouākai starved, and the land got easier. Section 11.)
+  hardening: { from: 9, every: 4, steps: 4, floor: { less: 1, min: 2 }, hunger: 0.15, spot: 0.1,
+               nextDoor: 2, nextKinds: ['upland_moa', 'little_bush_moa'] },
   // A moa fed on the pātōtara or wharariki you grew, this season or last, looks for a mate half as
   // far again; a hen lays this year even in a year she would rest, settles a nest at once if she has
   // none, calls a cock from next door if the only ones here are her kin (in her laying season or the
   // one before, once a year), and the wait after mating is halved. So a pair can breed, if you feed them.
   tendedPair: { seasons: 1, reach: 1.5, rest: true, settle: true, call: true, cooldown: 0.5 }
 };
+// A quadrant with five moa and no Pouākai is found by one (Emergent: eight). A land left to thin
+// lost its Pouākai, never had eight again, and its last pairs then lived on with nothing to hunt them.
+ENDLESS_SIM_RULES.hard.dial.eagleLife = Object.assign({}, ENDLESS_SIM_RULES.emergent.dial.eagleLife, { colonise: { moa: 5 } });
 
 // Which rule set is in force, and putting one in force: the dial and the cast as written above,
 // then each set it builds on, then its own; then the level is built again from them. (The level's

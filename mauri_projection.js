@@ -53,7 +53,7 @@ const Projection = {
   // the land stays where it is in the frame.
   PIVOT: 0.4,
   TILT_MIN: 0.06,
-  TILT_MAX: 0.4,
+  TILT_MAX: 0.5,       // (0.4 until 2026-12-14; the user asked for a lower view)
   RELIEF_MIN: 0.4,
   RELIEF_MAX: 1.6,
   fromView(tilt, relief) {
@@ -64,7 +64,7 @@ const Projection = {
   // How much ground the 3D view can show past the window's far or near edge at the most it can
   // lean, as a share of the window's depth. The mesh reaches this far, so the angle can change
   // without the land being built again.
-  OVERSCAN: 0.72,
+  OVERSCAN: 1.0,       // (0.72 when the lowest view was tilt 0.4)
 
   // ---- the projection (allocation-free scalars for the render hot path) ------
   // screenX is unchanged in plan-oblique; kept as a call for symmetry.

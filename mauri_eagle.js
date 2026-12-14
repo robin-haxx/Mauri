@@ -330,21 +330,28 @@ class HaastsEagle extends Boid {
     return force;
   }
   
+  // Keep clear of other Pouākai in the air. Not of one that is down (resting where it fed, roosting
+  // or waiting at its eyrie, or landed for a story): kept 100 apart from a mate roosting there, a bird
+  // hunting a moa near the eyrie was held on a ring round it, back and forth, as long as the moa
+  // stayed. And while it is after a bird of its own it only keeps from running into another (a
+  // third of the distance).
   separate(nearbyEagles) {
     const force = this._separationForce;
     force.set(0, 0);
     let count = 0;
     const px = this.pos.x, py = this.pos.y;
+    const R2 = (this.state === 'hunting' && this.target) ? this.separationDistSq / 9 : this.separationDistSq;
     
     for (let i = 0; i < nearbyEagles.length; i++) {
       const other = nearbyEagles[i];
-      if (other === this) continue;
+      if (other === this || !other.alive) continue;
+      if (other.state === 'resting' || other._perch) continue;   // (down, not flying)
       
       const dx = px - other.pos.x;
       const dy = py - other.pos.y;
       const distSq = dx * dx + dy * dy;
       
-      if (distSq < this.separationDistSq && distSq > 0.0001) {
+      if (distSq < R2 && distSq > 0.0001) {
         force.x += dx / distSq;
         force.y += dy / distSq;
         count++;

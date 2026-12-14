@@ -7,7 +7,7 @@ mode's plan). The tool is `tools/ecobench.js`.
 **Status (2026-12-14):** the level's start screen offers six rule sets, each built on the one before:
 **First build** (the default: the mode as it was, apart from the fixes in section 5), **Tuned**
 (sections 1 to 4), **Tended**, **Living land** (section 7), **Emergent** (section 8) and **Hard
-years** (sections 10 and 11). The choice is kept for the next visit; `?rules=tuned` (or `first`,
+years** (sections 10 to 12). The choice is kept for the next visit; `?rules=tuned` (or `first`,
 `tended`, `living`, `emergent`, `hard`) picks one for a single visit. The old Endless and the story levels are unchanged. Thirty-year runs of Living land
 and Emergent, beside two of the user's own 22-year runs, are in section 9. Stats exports now name
 the rule set.
@@ -463,7 +463,61 @@ season and the season before.
 - **The herd goal is harder from year 13** (48-58%, against 58-74% in round 1), and fewer moa are in
   the land by year 28 (14-21, against 20-26).
 
-## 12. Running it
+## 12. Mauri that falls every four years (`mauri1`)
+
+The user asked (2026-12-14) that in Hard years mauri per second fall by ×0.8 every four years, and for
+a bench of ways to cut mauri or rewards so that the late game bites. Built as `mechanics.mauriDecay`
+(dial `mauriDecay: { every: 4, passive: 0.8 }`, Hard years only; `Game.mauriDecay`): the rate is
+multiplied by 0.8 once each loop of the four quadrants, so ×1 in years 1-4, ×0.8 in 5-8, ×0.64 in
+9-12, ×0.51 in 13-16 and ×0.33 in 21-24. The on-screen rate shows it. A `rewards` factor would do the
+same to every other kind of mauri (eagles fed, hatching, eating); it is off. Year records now carry
+`earnedBy`, the year's mauri by source.
+
+**Where mauri comes from** (Hard years, no cut): about 90% is the steady income. Eagles fed give 3-6%,
+hatching 2-3%, and `eat` 0-5%. `eat` is paid for a meal only while the bank is under 50, a floor that
+keeps a player able to act.
+
+Seeds 61-68, 26 years, eight runs a cell:
+
+| Years lasted (runs to year 26) | No cut | Rate ×0.8 a loop (kept) | Rewards ×0.8 too | Both ×0.7 a loop |
+|---|---|---|---|---|
+| Tender | 22.9 (4) | **19.8 (2)** | 19.8 (0) | 16.4 (0) |
+| Tender who feeds pairs | 24.5 (6) | **20.4 (3)** | 19.9 (1) | 16.9 (0) |
+| Learner who tends | 24.3 (6) | **24.5 (7)** | 24.5 (7) | 22.4 (2) |
+| Stops at 12 | - | 15.9 | - | - |
+| Nobody | - | 10.3 | - | - |
+
+| Banked at a year's end (years ending under 60) | 9-12 | 13-16 | 17-20 | 21-26 |
+|---|---|---|---|---|
+| Tender, no cut | 370 (6%) | 378 (3%) | 296 (4%) | 201 (6%) |
+| Tender, ×0.8 | 87 (25%) | 62 (42%) | 45 (81%) | 48 (67%) |
+| Tender who feeds pairs, no cut | 81 (31%) | 86 (34%) | 69 (55%) | 66 (49%) |
+| Tender who feeds pairs, ×0.8 | 65 (47%) | 51 (73%) | 45 (72%) | 40 (89%) |
+| Learner who tends, no cut | 1664 | 2046 | 2497 | 2861 |
+| Learner who tends, ×0.8 | 1137 | 1071 | 1050 | 771 |
+
+- **×0.8 a loop does what was asked, and mostly late.** Years 1-4 are untouched, and through year 12
+  the tenders meet the herd goal as often as without it (74-81%). From year 13 a tender ends most
+  years with under 60 banked, and its herd goal falls from 60% to 44% (66% to 40% for the one who
+  feeds pairs). It lasts three to four years less, and half as many reach year 26. Kept.
+- **Cutting the rewards too changes nothing that can be measured.** They are a tenth of all mauri.
+  As the rate falls, the one that grows is `eat`, 11-21% of a tender's mauri from year 13. It is the
+  floor under a spent bank and softens the cut, as it should. Not kept.
+- **×0.7 on both is too much.** The tenders last 16-17 years and none reaches 26, and even the learner
+  loses six of eight early. The aim was a late game that needs tending by years 20-24, not one lost
+  by 17.
+- **A saver isn't touched.** The learner who tends spends about 150 a year against 200-350 earned,
+  has 1100 banked by year 12, and with the cut still has 770 at year 26. It lasts as long as before.
+  A cut in income only bites a player who spends what they earn. To reach a saver, the cost would
+  have to fall on the bank itself (a slow fade of mauri above some amount) or prices would rise each
+  loop. Neither is built.
+- **The Pouākai fix (made at the same time, every rule set) makes early hunts surer.** In years 1-4
+  the Pouākai kill about 0.6 more moa a year than in `hard4` (4.1-4.3 to 4.6-5.0), from as many hunts:
+  a hunter is no longer held back near its mate at the eyrie. From year 5 they kill as many as before.
+  Without the cut the stand-ins last about as long as in `hard4` (tender: four of eight to the end in
+  both). Nobody lasts 10.3 years against 12.9, but seed by seed it moves both ways (4 to 16).
+
+## 13. Running it
 
 ```
 node tools/ecobench.js run --name confirm       plays a plan (about 45 minutes on 18 of 20 threads)
@@ -507,3 +561,4 @@ node tools/ecobench.js run --name mine --players none,learner,good --seeds 1-8 -
 | `hard2` | 64 | Round 2 of Hard years (fed pairs breed; no moa from nowhere from year 13); pair feeders |
 | `hard3` | 48 | The same, with only the zone moa kept from coming from nowhere |
 | `hard4` | 48 | The same, with Pouākai drawn back to five moa (kept) |
+| `mauri1` | 112 | Hard years' mauri per second ×0.8 a loop (kept); rewards cut too; ×0.7 on both; none |

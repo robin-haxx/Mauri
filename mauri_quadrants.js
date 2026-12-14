@@ -1112,7 +1112,9 @@ const QUADRANTS = {
       if (!key) continue;
       const herd = s.moas.filter(m => m.alive && m.speciesKey === key && !m._follow && !(skip && skip.has(m)));
       if (herd.length <= (key === now ? F.keep : F.keepOther)) continue;
-      const c = herd.filter(m => !m._leaving && !m.isPregnant && !m.matingPartner && !this._small(m) && !this._hasEgg(s, m) && (skip || this._exit(s, side, m)));
+      // (A moa courting or mating in spring still goes: going on with the view comes first, and it
+      // lets its mate go. One carrying an egg, or with one in a nest, stays with it.)
+      const c = herd.filter(m => !m._leaving && !m.isPregnant && !this._small(m) && !this._hasEgg(s, m) && (skip || this._exit(s, side, m)));
       if (!c.length) continue;
       const rank = (m) => (m._homeNest ? 2 : 0) + (this._kids(s, m).length ? 2 : 0) + (m.isFemale === (hens * 2 <= party.length) ? 0 : 1);
       return c.sort((a, b) => rank(a) - rank(b))[0];

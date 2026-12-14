@@ -184,6 +184,7 @@ const EAGLE_LIFE = {
     if (e._laidYear === year || (e._meals || 0) < (B.fed ?? 2) || e.hunger > e.huntThreshold) return;
     const mate = e.partner;
     if (!mate || !mate.alive || !mate.mature || mate._life && mate._life.phase === 'leave') return;
+    if (mate.state === 'hunting' && mate.target) return;   // (not called home from a chase: it broke off mid-dive. Asked again later)
     if (B.prey && this.preyPer(e, sim) < B.prey) return;   // (the hunting round her eyrie is too thin)
     const cap = (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.eagleMaxPopulation) ?? 12;
     const pending = sim.eggs.filter(g => g.alive && !g.hatched && g.offspringType === 'eagle').length;

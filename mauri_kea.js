@@ -33,6 +33,32 @@ function keaRaidRollSec() {
   return (M.keaRaid && M.keaRaid.rollSec != null) ? M.keaRaid.rollSec : 4;
 }
 
+// A nest that has just been raided, won or lost, is let be for mechanics.keaRaid.nestRest seasons
+// (1 by default): without it the kea of a flock took turns at the same nest, one raid after
+// another. Kept on the nesting site, and on the egg where it has none. (A raid the player sends a
+// kea on, by tapping an egg, isn't held back.)
+function keaNestRestUntil(sim) {
+  const M = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS ? LEVEL_MECHANICS : {};
+  const seasons = (M.keaRaid && M.keaRaid.nestRest != null) ? M.keaRaid.nestRest : 1;
+  const season = (typeof CONFIG !== 'undefined' && CONFIG.seasonDuration) || 2100;
+  return keaRaidNow(sim) + seasons * season;
+}
+function keaRaidNow(sim) { return (sim && sim.game && sim.game.playTime != null) ? sim.game.playTime : frameCount; }
+function keaRestNest(sim, site, egg) {
+  const until = keaNestRestUntil(sim);
+  if (site) site._raidRestUntil = until;
+  if (egg) egg._raidRestUntil = until;
+}
+function keaNestRested(sim, egg) {
+  const now = keaRaidNow(sim);
+  if ((egg._raidRestUntil || 0) > now) return true;
+  const sites = sim.nestingSites;
+  if (sites) for (const s of sites) {
+    if ((s._raidRestUntil || 0) > now && s.alive !== false && s.isInRange && s.isInRange(egg.pos)) return true;
+  }
+  return false;
+}
+
 function nearestRaidableEgg(sim, x, y, reach) {
   if (!sim || !sim.getNearbyEggs) return null;
   const eggs = sim.getNearbyEggs(x, y, reach);
@@ -41,6 +67,7 @@ function nearestRaidableEgg(sim, x, y, reach) {
     const e = eggs[i];
     if (!e.alive || e.hatched || e._story) continue;   // (a story's egg is the story's: 2f's Pipi)
     if (e.offspringType && e.offspringType !== 'moa') continue;
+    if (keaNestRested(sim, e)) continue;
     const dx = e.pos.x - x, dy = e.pos.y - y, d2 = dx * dx + dy * dy;
     if (d2 <= bestSq) { bestSq = d2; best = e; }
   }
@@ -746,6 +773,7 @@ class Kea extends Kereru {
       const e = eggs[i];
       if (!e.alive || e.hatched || e._story) continue;
       if (e.offspringType && e.offspringType !== 'moa') continue;   // only moa nests
+      if (keaNestRested(sim, e)) continue;                          // (raided a moment ago)
       const dx = e.pos.x - px, dy = e.pos.y - py, d2 = dx * dx + dy * dy;
       if (d2 < bestSq) { bestSq = d2; best = e; }
     }
@@ -768,6 +796,7 @@ class Kea extends Kereru {
       }
       // At the odds: the moa around the nest decide it. A kea that loses is driven off.
       const success = mode === 'odds' && sim.raidSuccessChance ? random() < sim.raidSuccessChance(site, egg.pos, egg.parentSpecies, 1) : true;
+      if (mode === 'odds') keaRestNest(sim, site, egg);
       if (success) this._raidWon(sim, egg, mode);
       else this._raidLost(sim, egg);
       if (mode === 'odds') this._raidEvent(sim, site, success, egg);
@@ -828,6 +857,7 @@ class Kea extends Kereru {
         chance: () => sim.raidSuccessChance(site, egg.pos, egg.parentSpecies, kea.filter(k => k.alive && k._standoff === raid).length),
         alive: () => egg.alive && !egg.hatched && kea.some(k => k.alive && k._standoff === raid),
         onRoll: (success) => {
+          keaRestNest(sim, site, egg);
           const here = kea.filter(k => k.alive && k._standoff === raid);
           for (const k of here) { k._standoff = null; k._slot = null; }
           if (!here.length) return;
@@ -845,7 +875,8 @@ class Kea extends Kereru {
           }
           here[0]._raidEvent(sim, site, success, egg);
         },
-        onCancel: () => { for (const k of kea) if (k._standoff === raid) { k._standoff = null; k._slot = null; } }
+        // (Called off, the kea flushed by a storm or the egg gone: the nest is let be all the same.)
+        onCancel: () => { keaRestNest(sim, site, egg); for (const k of kea) if (k._standoff === raid) { k._standoff = null; k._slot = null; } }
       });
     }
     // (A level that teaches the raid, keaRaid.teach: its first raid waits, count held, until

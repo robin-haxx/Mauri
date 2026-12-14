@@ -85,9 +85,10 @@ const ENDLESS_SIM_DIAL = {
                              //   { wild: { type: years }, stand, crowdAll, cap } (Simulation._agePlants)
   hardening: null,           // the land hardens as the ice ages, a step every few years: the year's herd made up less,
                              //   Pouākai hungrier and seeing further under the forest: { from, every, steps, floor, hunger, spot }
-  tendedPair: null           // a moa fed on the pātōtara or wharariki you grew breeds more easily: a mate found further off,
+  tendedPair: null,          // a moa fed on the pātōtara or wharariki you grew breeds more easily: a mate found further off,
                              //   a hen's rest year waived, a nest at once, a cock called from next door:
                              //   { seasons, reach, rest, settle, call, cooldown } (Moa._tended)
+  mauriDecay: null           // each loop of the land, mauri is worth less: { every, passive, rewards } (Game.mauriDecay)
 };
 
 // Who lives in each quadrant as the run begins, in the order of the tour. The two zone moa (upland
@@ -234,7 +235,10 @@ ENDLESS_SIM_RULES.hard.dial = {
   // far again; a hen lays this year even in a year she would rest, settles a nest at once if she has
   // none, calls a cock from next door if the only ones here are her kin (in her laying season or the
   // one before, once a year), and the wait after mating is halved. So a pair can breed, if you feed them.
-  tendedPair: { seasons: 1, reach: 1.5, rest: true, settle: true, call: true, cooldown: 0.5 }
+  tendedPair: { seasons: 1, reach: 1.5, rest: true, settle: true, call: true, cooldown: 0.5 },
+  // Each loop of the land (years 5, 9, 13, ...) the mauri earned each second is 0.8 times what it was.
+  // Rewards stay whole: cutting them too changed nothing measurable (bench mauri1, ENDLESS_BENCH.md section 12).
+  mauriDecay: { every: 4, passive: 0.8 }
 };
 // A quadrant with five moa and no Pouākai is found by one (Emergent: eight). A land left to thin
 // lost its Pouākai, never had eight again, and its last pairs then lived on with nothing to hunt them.
@@ -454,6 +458,7 @@ function buildEndlessSim() {
       scrambleSeeds: D.scrambleSeeds,
       plantLife: D.plantLife,              // (Hard years: what seeded itself, and grown stands, have lives. Simulation._agePlants)
       tendedPair: D.tendedPair,            // (Hard years: a pair the player feeds can breed. Moa._tended)
+      mauriDecay: D.mauriDecay,            // (Hard years: mauri is worth less each loop. Game.mauriDecay)
       huntCamera: { focusOnly: true },     // a zoomed-in view eases to a hunt on a focus moa, and back
 
       nestingSites: Object.assign({}, OM.nestingSites, {

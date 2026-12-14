@@ -138,7 +138,7 @@ function play({ seed, player, years, set: changes = {}, hook = null, rules = nul
       hunts: {}, hunted: {}, spared: {}, starved: {}, rescued: {}, away: {}, hatched: {}, laid: {}, atFounded: 0, bornAll: bornAll(),
       eggs: sim.eggs.filter(e => e.alive && !e.hatched && e.parentSpecies === moa).length, trees0: sim.countForestTrees ? sim.countForestTrees() : 0, glade: null, winterHunger: 0,
       goals: game.goals.map(g => ({ n: g.name, at: null })), seasons: [], sample: { n: 0, bal: 0, avg: 0, minMoa: 99, minBird: 99, hid: 0, hunger: 0 },
-      earned: game.mauri.totalEarned, spentAt: game.mauri.totalSpent, born: births(), nests0: sim.stats.nestingSitesMade || 0, mauri0: game.mauri.mauri, tools0: Object.assign({}, P.spent) };
+      earned: game.mauri.totalEarned, earnedBy: Object.assign({}, game.mauri.earnedBy || {}), spentAt: game.mauri.totalSpent, born: births(), nests0: sim.stats.nestingSitesMade || 0, mauri0: game.mauri.mauri, tools0: Object.assign({}, P.spent) };
     Y.madeUp = made0; made0 = {}; Y.hard = QUADRANTS.hardStep ? QUADRANTS.hardStep() : 0;
     Y.returned = QUADRANTS.list.reduce((a, q) => a + (q.returned || 0), 0);
     QD = {}; Y.qBorn0 = QUADRANTS.list.map(q => Object.assign({}, q.i === QUADRANTS.here ? sim.stats.birthsBySpecies : q.stats.birthsBySpecies));
@@ -155,6 +155,8 @@ function play({ seed, player, years, set: changes = {}, hook = null, rules = nul
     Y.hens = herd.filter(m => m.isFemale && m.canMateByAge()).length; Y.young = herd.filter(m => !m.canMateByAge()).length;
     Y.homes = sim.nestingSites.filter(n => n.alive && n.forSpecies === Y.moa).length;
     Y.followers = sim.moas.filter(m => m.alive && m._follow && !QUADRANTS._small(m)).length;
+    const by = {}; for (const k in game.mauri.earnedBy || {}) { const d = Math.round(game.mauri.earnedBy[k] - (Y.earnedBy[k] || 0)); if (d) by[k] = d; }
+    Y.earnedBy = by;
     Y.earned = Math.round(game.mauri.totalEarned - Y.earned); Y.spent = Math.round(game.mauri.totalSpent - Y.spentAt); delete Y.spentAt;
     Y.mauri = Math.round(game.mauri.mauri); Y.mauri0 = Math.round(Y.mauri0);
     Y.nests = (sim.stats.nestingSitesMade || 0) - Y.nests0; delete Y.nests0;

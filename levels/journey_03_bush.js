@@ -218,7 +218,7 @@ const JOURNEY_BUSH = (() => {
           { eagle: { hunger: 4 } },
           { say: [
             ['guide', "Koukou has come down into forest she does not know, with her mother and father. Little bush moa feed here, on the same fern.", { lit: [...FAMILY, 'little_bush_moa'] }],
-            ['guide', "Watch the family feed. A small mark over a moa means its meal was cut short: too many beaks on one patch.", { lit: FAMILY }],
+            ['guide', "Watch the family feed. Too many beaks on one patch, and a moa's meal is cut short.", { lit: FAMILY }],
             ['guide', "Look at what the bush moa choose when they have a choice.", { lit: ['little_bush_moa'] }]
           ] }
         ] },

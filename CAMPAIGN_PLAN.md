@@ -121,8 +121,8 @@ All titles below are placeholders.
 - **The lever.** Lancewood, which only bush moa eat. Planted away from the baby, it draws the
   bush moa off.
 - **The clue in the world.** A few wild lancewood grow on the land, and bush moa can be seen
-  choosing them before the tool is given. A small mark shows over a moa whose meal was cut
-  short by crowding.
+  choosing them before the tool is given. (A small mark over a moa whose meal was cut short by
+  crowding was dropped on 2026-12-15; the story's message about it stays.)
 - **The year.** Summer: the problem appears. Autumn: the Pouākai comes, and the storm still
   hides a moa, as tile 1 taught. Winter: more bush moa come into the refuge and the crowding
   is at its worst, so one stand is not enough. Spring: the booming, and the walk north.

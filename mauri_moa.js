@@ -315,6 +315,7 @@ class Moa extends Boid {
 
   isReadyToMate() {
     if (this._noBreed) return false;   // (a story's bird, until its story says: ChapterRunner._markStoryBirds)
+    if (this._follow || this._leaving) return false;   // (going on with the view, or off the land: that comes first)
     const ready = this.canMate && this.mateCooldown <= 0 && this.canMateByAge() && 
       !this.isPregnant && !this.matingPartner && 
       this.hunger < this.matingHungerThreshold && 
@@ -342,7 +343,7 @@ class Moa extends Boid {
   }
 
   canBeMate() {
-    return this.alive && !this._noBreed && this.canMate && this.mateCooldown <= 0 && this.canMateByAge() &&
+    return this.alive && !this._noBreed && !this._follow && !this._leaving && this.canMate && this.mateCooldown <= 0 && this.canMateByAge() &&
       !this.isPregnant && !this.matingPartner &&
       this.hunger < this.matingHungerThreshold * 1.5 && this._calendarAllows();
   }
@@ -1672,6 +1673,10 @@ class Moa extends Boid {
   // caught on the way. After forty seconds without reaching the edge it is taken as gone.
   beginLeaving(x, y, { speed = 1.15 } = {}) {
     this._stayAt = null;
+    // (Leaving comes before mating: a mate it was with, or courting it, is let go.)
+    const mp = this.matingPartner;
+    if (mp && mp.matingPartner === this) { mp.matingPartner = null; mp.matingTimer = 0; mp.currentState = MOA_STATE.IDLE; }
+    this.matingTimer = 0;
     this._leaving = { x, y, t: 0, speed };
     this.targetPlant = null; this.targetMate = null; this.matingPartner = null; this.isMigrating = false;
   }

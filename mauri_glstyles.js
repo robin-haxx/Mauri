@@ -542,7 +542,12 @@ void main(){
   // ---- Mārama / Ahiahi: sun, sky and the shadows the ranges cast -----------------------------
   float sh=B.r*cl;
   float ao=mix(1.0,B.g,uLook.x);
-  float foamN=texture(uNoise, vWorld*0.021+vec2(uTime*0.004,0.0)).b;
+  // The surf: two layers of the noise drifting slowly different ways across each other (about 2
+  // and 1.3 world px a second), so it moves and changes shape. One layer, near still, read as a
+  // fixed pattern (2026-12-14). A glade sits far above the sea, so its whole pool is 'shore' and
+  // wears this.
+  float foamN=texture(uNoise, vWorld*0.021+vec2(uTime*0.040, uTime*0.017)).b*0.55
+             +texture(uNoise, vWorld*0.034+vec2(0.37-uTime*0.030, 0.61+uTime*0.034)).b*0.45;
   if(vWater>0.5){
     float h=caustic();
     vec3 cc=clamp(vec3(h)+vec3(0.0,0.42,0.5),0.0,1.0);
@@ -552,7 +557,7 @@ void main(){
     col=cc*mix(vec3(1.0),sceneLit,0.6);
     col+=uSunCol*h*0.30*sh*uLook.w;                                  // the sun glinting on the crests
     float shore=smoothstep(uGeo.w-0.030,uGeo.w-0.004,vElev);
-    col=mix(col,vec3(0.95,0.97,0.98),shore*(0.30+0.45*smoothstep(0.45,0.7,foamN)));   // surf on the shelf
+    col=mix(col,vec3(0.95,0.97,0.98),shore*(0.30+0.45*smoothstep(0.47,0.64,foamN)));   // surf on the shelf (narrower: two layers average out)
     if(uWx.x*(1.0-uWx.y)>0.01){                                          // a shower: rings on the water
       vec2 p=vWorld*0.13; vec2 cell=floor(p); vec2 f=fract(p)-0.5;
       float hh=hash12(cell); float ph=fract(uTime*0.85+hh);

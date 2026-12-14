@@ -266,6 +266,10 @@ const YEAR_VIEW = {
   FRAMES: 190,        // how long the view takes to cross to the next quadrant...
   FRAMES_LAND: 250,   // ...and when the land is being made again around it
   MAX_STEP: 2,        // the most of it one frame can cover (frames' worth), however long that frame took
+  // Graphics Low (CONFIG.perfMode): the land made again in fewer frames, and a slow frame may cover
+  // more of it, so a slow machine isn't held in the morph (it drew both lands' plants all through it).
+  FRAMES_LAND_LOW: 130,
+  MAX_STEP_LOW: 4,
 
   on: false,
   t: 0, frames: 1, e: 0,
@@ -343,7 +347,7 @@ const YEAR_VIEW = {
     // (The land can only ease in where its mesh was made for it. Otherwise it is simply there.)
     if (grew && !(relief ? GLTerrain.easesIn(t) : this.land.flat)) this._dropLand();
     this.on = true; this.t = 0; this.e = 0;
-    this.frames = grew ? this.FRAMES_LAND : this.FRAMES;
+    this.frames = grew ? (CONFIG.perfMode ? this.FRAMES_LAND_LOW : this.FRAMES_LAND) : this.FRAMES;
     t._morph = this.land;
     // The point of the old window at the middle of the screen, and the same point of the new,
     // larger window laid over it, so that nothing on screen has moved when the new one takes over.
@@ -358,7 +362,7 @@ const YEAR_VIEW = {
 
   // A step of it (Game._updateWorldGridPan, each update).
   step(game, dt) {
-    const tr = game._yearTransition, f = Math.min(this.MAX_STEP, dt);
+    const tr = game._yearTransition, f = Math.min(CONFIG.perfMode ? this.MAX_STEP_LOW : this.MAX_STEP, dt);
     // Where the next quadrant is peopled afresh, the animals go from view before the move. Where the
     // quadrants live on they stay in view, but for the year the land is made again: they are moved
     // to their new ground then, out of sight, and come back as it settles.

@@ -636,6 +636,14 @@ function strokeColor(colorArray) {
 // ============================================
 const CACHED_COLORS = {};
 
+// The green outline of where the item in hand can go (Game._placeableArea): its grid step in
+// world px, and the marching-squares table (corner mask -> pairs of side midpoints to join;
+// sides 0 top, 1 right, 2 bottom, 3 left; the two saddles keep their corners apart).
+const PLACE_AREA_STEP = 6;
+const PLACE_AREA_BAND = 5;   // (the faint strip on the outline's inner side, world px)
+const PLACE_AREA_CASES = [[], [[3, 2]], [[2, 1]], [[3, 1]], [[0, 1]], [[0, 1], [3, 2]], [[0, 2]], [[3, 0]],
+                          [[3, 0]], [[0, 2]], [[3, 0], [2, 1]], [[0, 1]], [[3, 1]], [[2, 1]], [[3, 2]], []];
+
 function initCachedColors() {
   Object.assign(CACHED_COLORS, {
     placementValid: [100, 255, 100, 100],
@@ -1232,6 +1240,7 @@ class MauriManager {
     this.mauri = startingAmount;
     this.totalEarned = 0;
     this.totalSpent = 0;
+    this.earnedBy = {};   // what it was earned for ('passive', 'goal', 'hatch', ...): for the stats and the bench
     
     this.perMoaPerSecond = 0;
     this.onMoaEat = 1;
@@ -1260,8 +1269,12 @@ class MauriManager {
   }
   
   earn(amount, x, y, reason) {
+    // (mechanics.mauriDecay: worth less each loop of the land. Game.mauriDecay)
+    if (reason !== 'passive' && typeof game !== 'undefined' && game && game.mauriDecay) amount *= game.mauriDecay(reason);
     this.mauri += amount;
     this.totalEarned += amount;
+    const why = reason || 'other';
+    this.earnedBy[why] = (this.earnedBy[why] || 0) + amount;
     
     if (x !== undefined && y !== undefined) {
       this.floatingTexts.push({
@@ -2796,6 +2809,7 @@ class Game {
           income *= effPop / pop;   // scale the whole passive income by the taper
         }
       }
+      if (income > 0 && _eco) income *= this.mauriDecay('passive');   // (ecosystemStats has it already)
       if (income > 0) this.mauri.earn(income, undefined, undefined, 'passive');
     }
 
@@ -3414,8 +3428,19 @@ class Game {
     // never fully craters (the old raw power crushed a 5:1 spread to ~0.01, stalling the run).
     const minBal = cfg.minBalance ?? 0.2;
     const balance = minBal + (1 - minBal) * Math.pow(worstBalance, harsh);
-    const mauriPerSec = avgPop * balance * (cfg.scale ?? 1);
+    const mauriPerSec = avgPop * balance * (cfg.scale ?? 1) * this.mauriDecay('passive');
     return { avgPop, balance, rawBalance, mauriPerSec, aboveFloor: n };
+  }
+
+  // mechanics.mauriDecay { every, passive, rewards }: each `every` years (a loop of the land), the
+  // mauri earned each second is worth `passive` times what it was, and every other reward (goals,
+  // hatchings, eggs, a Pouākai fed) `rewards` times. 1 where a level has none.
+  mauriDecay(reason) {
+    const D = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS && LEVEL_MECHANICS.mauriDecay;
+    if (!D) return 1;
+    const f = reason === 'passive' ? D.passive : D.rewards;
+    if (f == null || f === 1) return 1;
+    return Math.pow(f, Math.floor((this.cycle || 0) / (D.every || 4)));
   }
 
   // ============================================================================
@@ -5629,10 +5654,11 @@ class Game {
     return { cx, w, h };   // (where the picture is: a raid's mana button, _drawRaidOdds)
   }
 
-  // The signs of the journey's rules, drawn in the world pass over the birds: a mark over a
-  // moa whose meal was cut short (by a crowd, or by a flock overhead), green fruit on the
+  // The signs of the journey's rules, drawn in the world pass over the birds: green fruit on the
   // rimu the year before a mast, and a ring round a lone favoured patch that a second patch
-  // would make a nest. Each is switched on by the level's mechanics; none touches the sim.
+  // would make a nest. (A mark over a moa whose meal was cut short was dropped on 2026-12-15, at
+  // the user's ask; the meal is still noted, for the story's messages.)
+  // Each is switched on by the level's mechanics; none touches the sim.
   // PLACEHOLDER ART: plain shapes, to be replaced by sprites.
   _renderWorldSigns() {
     const M = (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS) || null;
@@ -5640,21 +5666,6 @@ class Game {
     if (!M || !sim) return;
     const k = Math.pow(Math.max(1, this.camera ? this.camera.zoom : 1), -0.75);
     push();
-    if (M.crowdingSign || M.flockStripsFloor) {
-      const now = this.playTime;
-      for (const m of sim.moas) {
-        const s = m._shortMeal;
-        if (!m.alive || !s || now > s.until) continue;
-        const x = m.pos.x, y = this._groundPaintY(m.pos.x, m.pos.y) - (m.size || 12) - 7 * k;
-        const a = Math.min(1, (s.until - now) / 40);
-        noStroke();
-        fill(16, 22, 28, 200 * a);
-        ellipse(x, y, 11 * k, 11 * k);
-        // crowded: a bitten leaf (amber). stripped: an empty husk (grey-brown).
-        if (s.why === 'crowded') fill(255, 196, 90, 255 * a); else fill(196, 170, 140, 255 * a);
-        arc(x, y, 7.5 * k, 7.5 * k, 0.6, TWO_PI - 0.6, PIE);
-      }
-    }
     if (M.greenFruitSign && this._lessonMastYear(1)) {
       // (The rimu list is refreshed once a second; trees do not move.)
       if (!this._rimuList || this.playTime - (this._rimuListAt || 0) > 60) {
@@ -8073,107 +8084,256 @@ class Game {
     drawingContext.setLineDash([]);
     pop();
 
-    // Cursor ghost with validity tint
+    // Where it can go, outlined; then the cursor ghost with validity tint.
+    this._renderPlaceableArea(p.type, p);
     if (!this.isInGameArea(mouseX, mouseY)) return;
     const { x: tx, y: ty } = this._pointerWorld(mouseX, mouseY);
-    if (tx < 0 || tx > this.terrain.mapWidth || ty < 0 || ty > this.terrain.mapHeight) return;
+    // (Off the map, in the land the low 3D view shows past its edges, the ghost still shows,
+    // red: it used to vanish there.)
+    const onMap = this.terrain.isInBounds(tx, ty);
     // (Berries being moved: the nests they would aim the kea at, as when placing them.)
-    if (p.type === 'keaLure' || p.type === 'patotara') this._renderBerryRaidPreview(tx, ty, p.type);
+    if (onMap && (p.type === 'keaLure' || p.type === 'patotara')) this._renderBerryRaidPreview(tx, ty, p.type);
 
-    const spacingCheck = this.canPlaceWithSpacing(tx, ty, p.type, p);
-    let biomeOk = true;
-    if (def.allowedBiomes) biomeOk = def.allowedBiomes.includes(this.terrain.getBiomeAt(tx, ty).key);
-    if (biomeOk) biomeOk = this._nearForestOk(def, tx, ty);
-    const ok = this.terrain.canPlace(tx, ty) && spacingCheck.allowed && biomeOk;
+    const { ok, spacing } = this._placeCheck(def, p.type, tx, ty, p);
 
-    push();
-    translate(tx, this._groundPaintY(tx, ty));
-    noFill();
-    stroke(ok ? CACHED_COLORS.placementValid : CACHED_COLORS.placementInvalid);
-    strokeWeight(1);
     // A storm draws itself under the cursor; its ring shows whether it can be set down here.
     if (p.type === 'Storm') {
+      push();
+      translate(tx, this._groundPaintY(tx, ty));
+      noFill();
+      stroke(ok ? CACHED_COLORS.placementValid : CACHED_COLORS.placementInvalidStrong);
       strokeWeight(2);
       ellipse(0, 0, p.radius * 2, p.radius * 2);
       pop();
-      this._renderStormCoverPreview(tx, ty, p.radius, p, ok);
+      if (onMap) this._renderStormCoverPreview(tx, ty, p.radius, p, ok);
       return;
     }
+    this._drawPlaceGhost(tx, ty, def, ok, false);
+    this._drawPlaceBlocker(tx, ty, spacing);
+  }
+
+  renderPlacementPreview() {
+    // Global one-shot interactables (Mast Year) place nothing on the map; no ghost.
+    const type = this.selectedPlaceable;
+    const def = (this.activePlaceables && this.activePlaceables[type]) || PLACEABLES[type];
+    if (!def || def.global) return;
+    // Where it can go, outlined (shown with the pointer on the panel too, to plan by).
+    this._renderPlaceableArea(type);
+    if (!this.isInGameArea(mouseX, mouseY)) return;
+    
+    const { x: tx, y: ty } = this._pointerWorld(mouseX, mouseY);
+    // (Off the map, in the land the low 3D view shows past its edges, the ghost still shows,
+    // red: it used to vanish there.)
+    const onMap = this.terrain.isInBounds(tx, ty);
+    const { ok: canPlace, spacing: spacingCheck } = this._placeCheck(def, type, tx, ty);
+    this._drawPlaceGhost(tx, ty, def, canPlace, !def.ignoresSpacing);
+
+    // Berry Cache: show what this placement will AFFECT: its coverage ring (lay it over the
+    // target moa nest), the wide invisible-in-play kea draw reach, and every moa nest + kea
+    // the cache will touch, highlighted. Helps aim the cache at a real nest.
+    if (onMap) {
+      if (type === 'keaLure') this._renderKeaLurePreview(tx, ty, def);
+      if (type === 'keaLure' || type === 'patotara') this._renderBerryRaidPreview(tx, ty, type);
+      if (type === 'Storm' && def.blocksEagleVision) this._renderStormCoverPreview(tx, ty, def.radius, null, canPlace);
+    }
+    this._drawPlaceBlocker(tx, ty, spacingCheck);
+  }
+
+  // Whether `def` (of `type`) could go at (x, y) as tryPlace and tryDropMove judge it, not
+  // counting the cost or a cooldown: on the map, on ground that takes it, in its biome, near
+  // forest if it needs that, and clear of other items (`exclude`: one being moved). Also
+  // returns the spacing check, for the line to whatever is in the way.
+  _placeCheck(def, type, x, y, exclude = null) {
+    const spacing = this.canPlaceWithSpacing(x, y, type, exclude);
+    let ok = spacing.allowed && this.terrain.canPlace(x, y);
+    if (ok && def.allowedBiomes) ok = def.allowedBiomes.includes(this.terrain.getBiomeAt(x, y).key);
+    if (ok) ok = this._nearForestOk(def, x, y);
+    return { ok, spacing };
+  }
+
+  // The ghost under the pointer: the item's reach, its spacing (dashed), and the item itself.
+  // A spot it can't go wore a faint 1 px red ring, easy to lose against the land; it is drawn
+  // as strongly as a good spot now, and crossed out (2026-12-15).
+  _drawPlaceGhost(tx, ty, def, ok, spacingRing) {
+    push();
+    translate(tx, this._groundPaintY(tx, ty));
+    noFill();
+    stroke(ok ? CACHED_COLORS.placementValid : CACHED_COLORS.placementInvalidStrong);
+    strokeWeight(ok ? 1 : 2);
     ellipse(0, 0, def.radius * 2, def.radius * 2);
+    if (spacingRing) {
+      stroke(ok ? CACHED_COLORS.spacingValid : CACHED_COLORS.spacingInvalid);
+      strokeWeight(1);
+      drawingContext.setLineDash([4, 4]);
+      ellipse(0, 0, (def.minSpacing || 40) * 2, (def.minSpacing || 40) * 2);
+      drawingContext.setLineDash([]);
+    }
     const col = def._parsedColor;
     if (col) fill(red(col), green(col), blue(col), ok ? 150 : 80);
     else fill(150, 200, 160, ok ? 150 : 80);
     stroke(ok ? CACHED_COLORS.placementValidStrong : CACHED_COLORS.placementInvalidStrong);
     strokeWeight(2);
     ellipse(0, 0, 18, 18);
+    if (!ok) {
+      stroke(255, 235, 235, 235);
+      strokeWeight(2);
+      line(-4.5, -4.5, 4.5, 4.5);
+      line(-4.5, 4.5, 4.5, -4.5);
+    }
     pop();
   }
 
-  renderPlacementPreview() {
-    // Global one-shot interactables (Mast Year) place nothing on the map; no ghost.
-    const _gdef = this.activePlaceables && this.activePlaceables[this.selectedPlaceable];
-    if (_gdef && _gdef.global) return;
-    if (!this.isInGameArea(mouseX, mouseY)) return;
-    
-    const { x: tx, y: ty } = this._pointerWorld(mouseX, mouseY);
-    
-    if (tx < 0 || tx > this.terrain.mapWidth || ty < 0 || ty > this.terrain.mapHeight) return;
-    
-    const def = (this.activePlaceables && this.activePlaceables[this.selectedPlaceable]) || PLACEABLES[this.selectedPlaceable];
-    const canPlaceTerrain = this.terrain.canPlace(tx, ty);
-    const spacingCheck = this.canPlaceWithSpacing(tx, ty, this.selectedPlaceable);
-    let biomeOk = true;
-    if (def.allowedBiomes) {
-      const b = this.terrain.getBiomeAt(tx, ty);
-      biomeOk = def.allowedBiomes.includes(b.key);
-    }
-    if (biomeOk) biomeOk = this._nearForestOk(def, tx, ty);
-    const canPlace = canPlaceTerrain && spacingCheck.allowed && biomeOk;
-    
+  // A dashed line from the ghost to the item too close to it, and a ring round that item, both
+  // on the ground (the line used to run to its flat-map spot in 3D).
+  _drawPlaceBlocker(tx, ty, spacing) {
+    const b = spacing && !spacing.allowed && spacing.blocker;
+    if (!b) return;
+    const by = this._groundPaintY(b.pos.x, b.pos.y);
     push();
-    translate(tx, this._groundPaintY(tx, ty));
-    
-    noFill();
-    stroke(canPlace ? CACHED_COLORS.placementValid : CACHED_COLORS.placementInvalid);
+    stroke(CACHED_COLORS.blockerLine);
     strokeWeight(1);
-    ellipse(0, 0, def.radius * 2, def.radius * 2);
-    
-    if (!def.ignoresSpacing) {
-      stroke(canPlace ? CACHED_COLORS.spacingValid : CACHED_COLORS.spacingInvalid);
-      drawingContext.setLineDash([4, 4]);
-      ellipse(0, 0, (def.minSpacing || 40) * 2, (def.minSpacing || 40) * 2);
-      drawingContext.setLineDash([]);
-    }
-    
-    const col = def._parsedColor;
-    fill(red(col), green(col), blue(col), canPlace ? 150 : 80);
-    stroke(canPlace ? CACHED_COLORS.placementValidStrong : CACHED_COLORS.placementInvalidStrong);
+    drawingContext.setLineDash([3, 3]);
+    line(tx, this._groundPaintY(tx, ty), b.pos.x, by);
+    drawingContext.setLineDash([]);
+    noFill();
+    stroke(CACHED_COLORS.blockerHighlight);
     strokeWeight(2);
-    ellipse(0, 0, 18, 18);
+    ellipse(b.pos.x, by, b.radius * 2 + 10, b.radius * 2 + 10);
     pop();
+  }
 
-    // Berry Cache: show what this placement will AFFECT: its coverage ring (lay it over the
-    // target moa nest), the wide invisible-in-play kea draw reach, and every moa nest + kea
-    // the cache will touch, highlighted. Helps aim the cache at a real nest.
-    if (this.selectedPlaceable === 'keaLure') this._renderKeaLurePreview(tx, ty, def);
-    if (this.selectedPlaceable === 'keaLure' || this.selectedPlaceable === 'patotara') this._renderBerryRaidPreview(tx, ty, this.selectedPlaceable);
-    if (this.selectedPlaceable === 'Storm' && def.blocksEagleVision) this._renderStormCoverPreview(tx, ty, def.radius, null, canPlace);
+  // ---- Where the item in hand can go: a green outline (2026-12-15) ------------------------
+  // The user found it unclear where an item could be set down. The ground is sampled on a grid
+  // every PLACE_AREA_STEP px by _placeCheck's rules (the forest reach and the spacing round each
+  // item stamped as discs, not asked point by point) and traced with marching squares. The grid
+  // runs half a step past the map on every side, so the map's own edge closes the outline. It
+  // is built again when the item, the land, the items on it or the forest change, and every two
+  // seconds besides (for the snow line).
+  _placeableArea(type, exclude = null) {
+    const def = (this.activePlaceables && this.activePlaceables[type]) || PLACEABLES[type];
+    const T = this.terrain, sim = this.simulation;
+    if (!def || def.global || !T || !sim) return null;
+    const S = PLACE_AREA_STEP, W = T.mapWidth, H = T.mapHeight;
+    let n = 0, sig = 0, trees = 0;
+    for (const p of sim.placeables) if (p.alive && p !== exclude) { n++; sig += p.pos.x * 1.37 + p.pos.y; }
+    const forest = !!(def.requiresNearForest && typeof FOREST_TREES !== 'undefined');
+    if (forest) for (const pl of sim.plants) if (pl.alive && FOREST_TREES.has(pl.type)) trees++;
+    const key = `${type}|${W}x${H}|${T._activeOriginX},${T._activeOriginY}|${n}|${sig | 0}|${trees}`;
+    const A = this._placeArea;
+    if (A && A.key === key && A.hm === T.heightMap && A.bm === T.biomeIndexMap && frameCount - A.at < 120) return A;
 
-    if (!spacingCheck.allowed && spacingCheck.blocker) {
-      push();
-      stroke(CACHED_COLORS.blockerLine);
-      strokeWeight(1);
-      drawingContext.setLineDash([3, 3]);
-      line(tx, ty, spacingCheck.blocker.pos.x, spacingCheck.blocker.pos.y);
-      drawingContext.setLineDash([]);
-      
-      noFill();
-      stroke(CACHED_COLORS.blockerHighlight);
-      strokeWeight(2);
-      const br = spacingCheck.blocker.radius;
-      ellipse(spacingCheck.blocker.pos.x, spacingCheck.blocker.pos.y, br * 2 + 10, br * 2 + 10);
-      pop();
+    const cols = Math.ceil(W / S) + 2, rows = Math.ceil(H / S) + 2, N = cols * rows;
+    const at = i => (i - 0.5) * S;   // grid point i's x (or y): half a step off the map at each end
+    const ok = new Uint8Array(N);
+    for (let r = 0; r < rows; r++) {
+      const y = at(r);
+      for (let c = 0; c < cols; c++) {
+        const x = at(c);
+        if (!T.canPlace(x, y)) continue;   // (off the map too)
+        if (def.allowedBiomes && !def.allowedBiomes.includes(T.getBiomeAt(x, y).key)) continue;
+        ok[r * cols + c] = 1;
+      }
     }
+    // Calls fn(i) for each grid point within R of (x0, y0) (strictly, as the spacing rule is).
+    const disc = (x0, y0, R, fn) => {
+      const c0 = Math.max(0, Math.ceil((x0 - R) / S + 0.5)), c1 = Math.min(cols - 1, Math.floor((x0 + R) / S + 0.5));
+      const r0 = Math.max(0, Math.ceil((y0 - R) / S + 0.5)), r1 = Math.min(rows - 1, Math.floor((y0 + R) / S + 0.5));
+      const R2 = R * R;
+      for (let r = r0; r <= r1; r++) {
+        const dy = at(r) - y0;
+        for (let c = c0; c <= c1; c++) { const dx = at(c) - x0; if (dx * dx + dy * dy < R2) fn(r * cols + c); }
+      }
+    };
+    if (forest && sim.isForestPatch) {   // (_nearForestOk: enough live forest trees within reach)
+      const R = def.nearForestRadius ?? 140, need = def.nearForestMinTrees ?? 1, count = new Uint16Array(N);
+      for (const pl of sim.plants) if (pl.alive && FOREST_TREES.has(pl.type)) disc(pl.pos.x, pl.pos.y, R + 0.01, i => { count[i]++; });
+      for (let i = 0; i < N; i++) if (count[i] < need) ok[i] = 0;
+    }
+    if (!def.ignoresSpacing) {   // (canPlaceWithSpacing)
+      const mine = def.minSpacing || 40;
+      for (const p of sim.placeables) {
+        if (!p.alive || p === exclude) continue;
+        const od = PLACEABLES[p.type];
+        if (!od || od.ignoresSpacing) continue;
+        disc(p.pos.x, p.pos.y, (mine + (od.minSpacing || 40)) * 0.5, i => { ok[i] = 0; });
+      }
+    }
+    // Marching squares: each cell's corners (top-left 8, top-right 4, bottom-right 2,
+    // bottom-left 1) pick which of its sides' midpoints (0 top, 1 right, 2 bottom, 3 left) to join.
+    // Each segment also gets a strip PLACE_AREA_BAND px wide on its inner side (towards the
+    // nearest corner that is in), so the outline says which side the item can go.
+    const seg = [], band = [], B = PLACE_AREA_BAND;
+    const corner = [[0, 0, 8], [1, 0, 4], [1, 1, 2], [0, 1, 1]];   // (dx, dy in steps, mask bit)
+    for (let r = 0; r < rows - 1; r++) {
+      for (let c = 0; c < cols - 1; c++) {
+        const i = r * cols + c;
+        const m = ok[i] * 8 + ok[i + 1] * 4 + ok[i + cols + 1] * 2 + ok[i + cols];
+        if (m === 0 || m === 15) continue;
+        const x = at(c), y = at(r), h = S * 0.5;
+        const pts = [[x + h, y], [x + S, y + h], [x + h, y + S], [x, y + h]];
+        for (const [a, b] of PLACE_AREA_CASES[m]) {
+          let ax = pts[a][0], ay = pts[a][1], bx = pts[b][0], by = pts[b][1];
+          const mx = (ax + bx) / 2, my = (ay + by) / 2;
+          let best = Infinity, ix = 0, iy = 0;
+          for (const [dx, dy, bit] of corner) {
+            if (!(m & bit)) continue;
+            const qx = x + dx * S, qy = y + dy * S, d = (qx - mx) ** 2 + (qy - my) ** 2;
+            if (d < best) { best = d; ix = qx; iy = qy; }
+          }
+          let nx = -(by - ay), ny = bx - ax;
+          const len = Math.hypot(nx, ny) || 1;
+          if (nx * (ix - mx) + ny * (iy - my) < 0) { nx = -nx; ny = -ny; }
+          nx *= B / len; ny *= B / len;
+          // (All strips wound the same way, so that one fill can't cancel where two overlap.)
+          if ((bx - ax) * ny - (by - ay) * nx < 0) { const tx = ax, ty = ay; ax = bx; ay = by; bx = tx; by = ty; }
+          seg.push(ax, ay, bx, by);
+          band.push(bx + nx, by + ny, ax + nx, ay + ny);
+        }
+      }
+    }
+    return (this._placeArea = { key, hm: T.heightMap, bm: T.biomeIndexMap, at: frameCount,
+                                seg: new Float32Array(seg), band: new Float32Array(band), py: null, pkey: null });
+  }
+
+  _renderPlaceableArea(type, exclude = null) {
+    const A = this._placeableArea(type, exclude);
+    if (!A || !A.seg.length) return;
+    const seg = A.seg, band = A.band, nPts = seg.length / 2;
+    // The outline's points stood on the ground (in 3D), kept until the view or the land moves.
+    const relief = !!(CONFIG.view3D && typeof Projection !== 'undefined' && Projection.relief);
+    const pkey = relief ? `${Projection.K}|${Projection.LIFT}|${Projection.BASE}|${this.terrain._morph ? frameCount : 0}` : 'flat';
+    if (A.pkey !== pkey || !A.py) {
+      A.py = new Float32Array(nPts);
+      A.bpy = new Float32Array(nPts);
+      for (let i = 0; i < nPts; i++) {
+        A.py[i] = this._groundPaintY(seg[2 * i], seg[2 * i + 1]);
+        A.bpy[i] = this._groundPaintY(band[2 * i], band[2 * i + 1]);
+      }
+      A.pkey = pkey;
+    }
+    const py = A.py, bpy = A.bpy, ctx = drawingContext;
+    const k = Math.pow(Math.max(1, this.camera ? this.camera.zoom : 1), -0.75);
+    ctx.save();
+    ctx.setLineDash([]);
+    // The strip on the inner side: a faint green, one fill (overlaps don't darken).
+    ctx.beginPath();
+    for (let i = 0; i < nPts; i += 2) {
+      ctx.moveTo(seg[2 * i], py[i]); ctx.lineTo(seg[2 * i + 2], py[i + 1]);
+      ctx.lineTo(band[2 * i], bpy[i]); ctx.lineTo(band[2 * i + 2], bpy[i + 1]); ctx.closePath();
+    }
+    ctx.fillStyle = 'rgba(125, 255, 135, 0.2)';
+    ctx.fill('nonzero');
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < nPts; i += 2) { ctx.moveTo(seg[2 * i], py[i]); ctx.lineTo(seg[2 * i + 2], py[i + 1]); }
+    ctx.strokeStyle = 'rgba(6, 26, 10, 0.5)';   // a dark edge under it, to read on pale ground
+    ctx.lineWidth = 3.6 * k;
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(125, 255, 135, ${(0.78 + 0.17 * Math.sin(frameCount * 0.06)).toFixed(3)})`;
+    ctx.lineWidth = 1.6 * k;
+    ctx.stroke();
+    ctx.restore();
   }
   
   // Berry Cache placement overlay (see renderPlacementPreview). Drawn in the world/game

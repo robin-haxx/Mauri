@@ -344,11 +344,25 @@ set of changes to the dial, built on the one before it:
       last, looks for a mate half as far again. A hen like that lays this year even in a year she
       would rest (once a year), settles a nest at once if she has none (`QUADRANTS.settleTended`), and
       her wait after mating is halved. The log says when one of the last few lays.
-    - *Nothing from nowhere, late* (`hardening.nextDoor`, `QUADRANTS.nextDoorOnly`): from the second
-      step (year 13), a moa kind gone from a quadrant comes back only as a hen and a cock walking over
-      from a neighbour that keeps two after they go, and a lonely moa's mate comes only from next door.
-      Before, both were made from nothing: about eight moa a year across the land, and a lone mate
-      each autumn. The year's own herd is still made up to its floor as the year opens (two from year 17).
+    - *No zone moa from nowhere, late* (`hardening.nextDoor`, `nextKinds`, `QUADRANTS.nextDoorOnly`):
+      from the second step (year 13), an upland or little bush moa gone from a quadrant comes back
+      only as a hen and a cock walking over from a neighbour that keeps two after they go, and a lonely
+      one's mate comes only from next door. Before, both were made from nothing. The other kinds still
+      come back from beyond: when they didn't either (the first try), the Pouākai starved, from about
+      7 in the land to 2-4 by year 20, and the late game got easier. The year's own herd is still made
+      up to its floor as the year opens (two from year 17).
+    - *Pouākai come back to a thinned land* (`eagleLife.colonise.moa` 5, from Emergent's 8): with
+      nothing made from nowhere, a land left alone lost its Pouākai and never had eight moa again,
+      so its last pairs lived on unhunted.
+    - Benched as `hard2` to `hard4` (ENDLESS_BENCH.md section 11): left alone from year 12, every run
+      ends by year 21 (round 1: two of eight reached year 32); the tender loses half by year 21; a fed
+      lone pair laid in 12 of 12 trials (1 of 6 little bush pairs without the rule).
+  - *Mauri falls every four years* (2026-12-14, the user's ask; `mechanics.mauriDecay`, dial
+    `mauriDecay: { every: 4, passive: 0.8 }`, `Game.mauriDecay`): mauri per second is ×0.8 for each
+    loop of the land, from year 5. Rewards (eagles fed, hatching, eating) are left whole. Benched as
+    `mauri1` (ENDLESS_BENCH.md section 12): from year 13 a tender runs its bank dry and lasts three to
+    four years less; cutting rewards too changes nothing measurable; ×0.7 on both loses tenders by 17.
+    A player who saves isn't touched by any cut to income.
 
 **For every rule set (2026-12-13).** The "none caught" goal is no longer served (it was missed in
 nearly every year of a real 22-year run, and Storm's cover is rewarded through the herd goal anyway).
@@ -578,4 +592,8 @@ simple script, so its results say whether a run is stable, not whether it is fun
 | 2026-12-14 | From a real 82-year Emergent run, the user: Emergent plays itself in the late game (nothing placed after year 44, and it lasted to year 83). It should want careful tending of the populations and storms to turn hunts away by years 20 to 24, and the plants grow far too dense. Also: the big words for "out-competing" and a kind gone, the Rimu Scramble greyed while it recharges, one bar over each bird, and Graphics Low/Medium/High |
 | 2026-12-14 | Chosen for that: a new rule set, **Hard years** (from Emergent): plants that seeded themselves, and grown stands, have lives and a cap; and the land hardens in four steps from year 9 (smaller made-up herds, hungrier and keener Pouākai under the forest). Emergent stays as it was, for comparison |
 | 2026-12-14 | From a 17-year Hard years run, the user: a year that opens with two of a kind (the out-competed one) can hardly be bred from; pātōtara and wharariki should widen the mate search a little and lift whatever stands in the way, so that with effort at least one chick hatches. And the land still plays itself with little play, though Hard years is better |
-| 2026-12-14 | Chosen for that: Hard years itself changes (it isn't committed, and the user is playing it): fed moa breed (`tendedPair`), and from year 13 no moa comes from nowhere (`hardening.nextDoor`). The year's own made-up herd stays, as the floor that keeps play possible |
+| 2026-12-14 | Chosen for that: Hard years itself changes (it isn't committed, and the user is playing it): fed moa breed (`tendedPair`), and from year 13 no upland or little bush moa comes from nowhere (`hardening.nextDoor`). The year's own made-up herd stays, as the floor that keeps play possible |
+| 2026-12-14 | Hard years round 2 benched (`hard2`, `hard3`, `hard4`, 160 runs, seeds 61-68, 30 years; `ENDLESS_BENCH.md` section 11). With no moa of any kind from nowhere, the Pouākai starved (about 2 by year 20). With only the zone moa kept from it, and Pouākai drawn back to five moa, not eight, left alone from year 12 every run ends by year 21, and the tender loses half by then | Kept: `nextKinds` (upland, little bush) and `eagleLife.colonise.moa` 5 |
+| 2026-12-14 | The user asked for: no kea raiding the same nest several times running; the water's one fixed noise pattern as two slowly drifting; Pouākai that no longer jerk and rubber-band while hunting; a camera that orbits sideways on a right-drag, and a lower lowest angle; a shorter land remake every 4 years at Graphics Low; spring migration before spring mating; mauri per second ×0.8 every 4 years; and a benchmark of ways to cut mauri or rewards so the late game bites |
+| 2026-12-14 | Chosen for that, for every rule set: a nest raided (or a raid called off) is let be for a season (`keaRaid.nestRest`), except where the player points a kea at it; the Pouākai's separation skips birds that are down, and shrinks to a third while it is on a kill, since a hunter was being held on a ring 100 px round its mate at the eyrie; a mate in a chase isn't called home to breed; moa chosen to go on with the view don't court, and a courting moa may be chosen and leaves its mate. In Hard years only: `mauriDecay` { every 4, passive 0.8 } (years 5, 9, 13, …). The orbit is left as its own piece of work (`TERRAIN_STYLES.md` section 8) |
+| 2026-12-14 | `mauri1` benched (112 runs, seeds 61-68, 26 years; `ENDLESS_BENCH.md` section 12). Mauri is about 90% the steady income. With ×0.8 a loop, from year 13 the tenders end most years under 60 banked, their herd goal falls from 60-66% to 40-44%, and they last 19.8-20.4 years against 22.9-24.5. Rewards ×0.8 too: no measurable change (they are a tenth). ×0.7 on both: tenders last 16-17. The learner who tends banks 1000+ and isn't touched | Kept: `mauriDecay` { every 4, passive 0.8 } in Hard years, rewards left whole. Next lever, if a saver should feel it too: a fade on the bank, or prices that rise each loop (not built) |

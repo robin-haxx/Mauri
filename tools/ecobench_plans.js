@@ -339,6 +339,33 @@ const PLANS = {
     }
   },
 
+  // Round 2 sent no moa of any kind from nowhere from year 13, and the Pouākai starved (about 3 by
+  // year 20, against 7). Now only the two zone moa come from next door; the other kinds still come back.
+  hard3: {
+    seeds: '61-68', years: 30, players: ['none', 'learner+tend', 'tender', 'tender-idle12', 'tender+pair', 'learner+pair'],
+    variants: { 'hard, round 2b': { rules: 'hard' } }
+  },
+
+  // In two of eight runs with nobody playing, round 2b's land thinned until its Pouākai were gone,
+  // never had the eight moa that draw one back, and its last pairs lived on to year 30. Now five.
+  hard4: {
+    seeds: '61-68', years: 30, players: ['none', 'learner+tend', 'tender', 'tender-idle12', 'tender+pair', 'learner+pair'],
+    variants: { 'hard, round 2c': { rules: 'hard' } }
+  },
+
+  // Mauri in the late game (2026-12-14): the user asked for the mauri earned each second to fall to
+  // 0.8 of itself every four years, and for ways to cut mauri or rewards so the late game bites.
+  // Hard years as it now is, without the fall, with every other reward falling too, and harder.
+  mauri1: {
+    seeds: '61-68', years: 26, players: ['tender', 'learner+tend', 'tender+pair'],
+    variants: {
+      'passive x0.8 a loop': { rules: 'hard', players: ['tender', 'learner+tend', 'tender+pair', 'tender-idle12', 'none'] },
+      'no fall': { rules: 'hard', mauriDecay: null },
+      'rewards x0.8 too': { rules: 'hard', 'mauriDecay.rewards': 0.8 },
+      'passive x0.7, rewards x0.7': { rules: 'hard', 'mauriDecay.passive': 0.7, 'mauriDecay.rewards': 0.7 }
+    }
+  },
+
   // The finished preset, once more, on seeds nothing was chosen by.
   final: {
     seeds: '301-310', years: 12, players: ['none', 'learner', 'good', 'good-bird'],

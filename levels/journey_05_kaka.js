@@ -195,7 +195,7 @@ const JOURNEY_KAKA = (() => {
           { say: [
             ['guide', "Pukepuke has come north into higher country, with Mama and Papa.", { lit: FAMILY }],
             ['guide', "In the forest below, a flock of kākā is feeding. The forest is shared: under a flock, a moa finds less.", { lit: ['kaka'] }],
-            ['guide', "A small mark over a moa means its meal was cut short. And the Pouākai hunts here too.", { lit: ['haasts_eagle'] }]
+            ['guide', "And the Pouākai hunts here too.", { lit: ['haasts_eagle'] }]
           ] }
         ] },
 

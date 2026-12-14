@@ -314,6 +314,29 @@ Full frames, CPU-synced, stayed within 8.9–9.9 ms for every look.
   - the plain-Node runner.
 
   The Nature of Code guide's exercise 15.6 and its file map were updated to match.
+- **2026-12-14:** the user found the water's surface read as one fixed noise pattern. It was
+  Seasons' surf: a glade sits far above the sea, so its whole pool counts as shore and wears
+  the surf, which drifted about 0.3 world px a second. The surf is now two layers of the noise
+  at two scales, drifting about 2 and 1.3 px a second in different directions, so it moves and
+  changes shape. Classic's caustic was left as it was. It is only a faint shimmer (it peaks at
+  about 0.15), and a second layer would double the dearest per-pixel cost on the land for
+  little to see. A by-the-way: at Low (one turn of the loop) the caustic's average never drops
+  below 1, so Low's water has always been plain.
+- **2026-12-14:** the lowest view angle goes from tilt 0.4 to 0.5 (K 0.5, the projection's floor),
+  and the mesh's reach past the window (`Projection.OVERSCAN`) from 0.72 to 1.0 to cover it.
+  At 0.5 with tall hills the frame stays filled to the far edge.
+- **2026-12-14:** at Low, the 4-year land remake takes 130 frames rather than 250, and a slow
+  frame may cover up to 4 frames of it rather than 2 (`YEAR_VIEW.FRAMES_LAND_LOW`,
+  `MAX_STEP_LOW`). A slow machine was held in it, drawing both lands' plants all the while.
+- **2026-12-14:** a horizontal orbit (hold the right button and drag) was asked for "if
+  possible", and is left as its own piece of work. The projection is built on screen x being
+  world x. That runs through:
+  - both terrain programs;
+  - the painter's sort by y;
+  - about 50 places that lift a point onto the relief;
+  - picking and culling;
+  - sprite facing;
+  - the mesh, which reaches past the window only in y.
 
 ## 9. Lessons
 

@@ -201,7 +201,7 @@ const LEVEL_FREEPLAY_KAHURANGI = {
         focus: ['kea'],
         introduce: [{ type: 'kaka', count: 3 }],
         nestingGoal: true,
-        note: "Year of the Kea; the alpine parrots come down to nest in the podocarp forest below. Kākā are introduced to that forest. Plant kawakawa now while the forest is still warm; it will not survive the first winter.",
+        note: "Year of the Kea; kākā are introduced to the forest.",
         // Kawakawa is frost-tender: plantable this year only; at the first winter the waterhole
         // takes its slot (kawakawaReplacement).
         availablePlaceables: { kawakawa: { cost: 25, duration: 3600 }, keaLure: {}, nestRaid: {}, shelter: {}, Storm: {} }
@@ -211,7 +211,7 @@ const LEVEL_FREEPLAY_KAHURANGI = {
         focus: ['kaka'],
         nestingGoal: true,
         mastGoalYear: true,
-        note: "Year of the Kākā; grow the flock in the sheltered lowland forest. Use the Forest Seed to spread podocarp forest into the lowland near existing groves; new rimu and beech to feed the kākā through winter. Gain enough mauri this year to invoke the Mast: reach it and the rimu mast comes early next year (the milder downslope), so the kākāpō breed there and a kōkako stretch opens after; miss it and the mast falls late, in the cold upslope.",
+        note: "Year of the Kākā; grow the flock in the lowland forest.",
         availablePlaceables: { forestBoost: {}, waterhole: {}, shelter: {}, Storm: {} }
       },
       { // pos 2; Year 3 (across / downslope; bush moa). Branches on the mast-goal outcome.
@@ -219,12 +219,12 @@ const LEVEL_FREEPLAY_KAHURANGI = {
           reached: { // the mast came early; breed the kākāpō in the milder downslope forest
             focus: ['kakapo'], mast: true,
             introduce: [{ type: 'kakapo', count: 4 }],
-            note: "The Mast came early! The downslope forest blooms with rimu fruit; the kākāpō breed at last. Grow them while the masting holds. Loose the Rimu Berry Scramble to shake a berry glut from the rimu; food and cover for the kākāpō.",
+            note: "The mast came early! The kākāpō breed at last.",
             availablePlaceables: { rimuScramble: {}, waterhole: {}, shelter: {}, Storm: {} }
           },
           missed: { // no mast yet; consolidate the bush moa and grow new nests
             focus: [], nestingGoal: true,
-            note: "No mast this year. Hold the little bush moa; plant lancewood downslope to draw them into new forest groves and found fresh nests before the cold upslope year.",
+            note: "No mast this year. Hold the little bush moa.",
             availablePlaceables: { waterhole: {}, shelter: {}, Storm: {} }
           }
         }
@@ -234,13 +234,13 @@ const LEVEL_FREEPLAY_KAHURANGI = {
           reached: { // kākāpō already secured downslope; a South Island kōkako STRETCH opens
             focus: ['kokako'], nestingGoal: true, kokakoStretch: true,
             introduce: [{ type: 'kokako', count: 3 }],
-            note: "With the kākāpō secured downslope, a stretch: grow the South Island kōkako in the forest refuge, and plant speargrass to found new upland moa nests in the high country.",
+            note: "A stretch: grow the South Island kōkako.",
             availablePlaceables: { forestBoost: {}, waterhole: {}, shelter: {}, Storm: {} }
           },
           missed: { // the rimu mast falls late, in the COLD upslope; the hard kākāpō year
             focus: ['kakapo'], mast: true, nestingGoal: true,
             introduce: [{ type: 'kakapo', count: 4 }],
-            note: "The rimu mast falls late; here, in the cold upslope. The kākāpō must breed in harsher country. Loose the Rimu Berry Scramble for a berry glut to feed and secure them. Hold the upland moa alongside them; no kōkako can be spared this loop.",
+            note: "The rimu mast falls late, in the cold upslope.",
             availablePlaceables: { rimuScramble: {}, waterhole: {}, shelter: {}, Storm: {} }
           }
         }
@@ -415,7 +415,7 @@ const LEVEL_FREEPLAY_KAHURANGI = {
 
   menu: {
     title: "Free Play; Kahurangi",
-    subtitle: "PLAYTEST: Exports run stats .txt + JSON",
+    subtitle: "PLAYTEST: Advancing Ice Age (Full Emergent Forest)",
     areaLabel: "NZGDC: Traversing the landscape!",
     areaSubtitle: "Upper West Coast, South Island",
     // Free Play features its three flighted stars (kea, kākā, kākāpō). The menu renderer

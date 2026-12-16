@@ -517,7 +517,112 @@ Seeds 61-68, 26 years, eight runs a cell:
   Without the cut the stand-ins last about as long as in `hard4` (tender: four of eight to the end in
   both). Nobody lasts 10.3 years against 12.9, but seed by seed it moves both ways (4 to 16).
 
-## 13. Running it
+## 13. The sky's storms (`storms`)
+
+The user asked (2026-12-15) that the storm come off Endless Simulation's toolbar: the sky keeps one
+up over the quadrant in view, on high ground well in from the edges, and the player calls one more a
+year, in a Storms mode that also moves them (`mechanics.skyStorms`, `STORM_SKY` in `mauri_skies.js`;
+all rule sets). A storm of the sky's lasts 45-75 seconds, and the next gathers as it clears; the
+player's lasts 60 (it was 20, with a ten-second recharge and 40 mauri). The stand-ins move the
+nearest storm, as before, and call the year's only when there is none to move.
+
+Seeds 1-6, 8 years, six runs a cell, against the code before it:
+
+| | Years lasted | Goals met | Herd at the end | Banked | Storms called a year | Storms moved a year |
+|---|---|---|---|---|---|---|
+| First build, nobody | 4.7 → 4.8 | 25% → 33% | 2.8 → 2.6 | 958 → 1052 | - | - |
+| First build, learner | 8 → 8 | 40% → 37% | 5.1 → 4.8 | 845 → 1160 | 1.9 → 0 | 4.9 → 6.2 |
+| First build, good | 8 → 8 | 69% → 71% | 5.4 → 5.4 | 292 → 340 | 1.5 → 0.1 | 8.0 → 11.4 |
+| Living land, learner | 8 → 8 | 30% → 28% | 7.4 → 7.5 | 1112 → 1279 | 1.5 → 0 | 1.7 → 4.0 |
+| Living land, good | 8 → 8 | 71% → 70% | 10.6 → 10.1 | 536 → 598 | 1.3 → 0 | 5.3 → 9.9 |
+
+- **The balance barely moves.** Goals and herds are within a few points either way, which six seeds
+  can't tell from chance. The sky's storm gives a little cover to someone who does nothing (a third of
+  goals met against a quarter), since it stands on the high ground where the upland moa feed.
+- **Storms are moved rather than called.** With one always up, the stand-ins hardly ever call theirs
+  (0.1 a year) and move storms half as often again. They save the 40 mauri a call cost: 50-300 more
+  banked by year 8.
+
+## 14. Hard years, round 3 (`hard6none`, `hard6r2`, `hard6`)
+
+The user sent three Hard years runs (2026-12-15): one played for 16 years (128 things placed; it
+ended in year 17 when Upland Moa died out), and two left to themselves that lasted 9 and 13 years.
+Their ask: a land nobody tends should quite consistently not last through year 8, and a player who
+engages and chooses well should be able to last to year 16 and more.
+
+- **Why a land left alone lasted.** Each quadrant's herd held at four to six. As each year opened the
+  year's own kinds were made up to four, and out of view the Pouākai hunted at half pace (Tuned's
+  `awayHunt` 0.5), so a herd left at about 4.7 came back at about 3.7. A year that opened with five or
+  six of the year's moa was lost 1% of the time; with three or four, 13%; with two or fewer, 39%.
+- **Round 3's numbers** (in Hard years itself, as round 2 was): the year's own kinds made up to three
+  (`floors.focus` 3); the hardening from year 5, not 9 (steps at 5, 9, 13 and 17; at year 5 the floor
+  falls to two, and stays there); Pouākai that hunt as hard out of view as in it (`awayHunt` 1), and
+  get hungry three quarters faster again (`eagleHungerRate` 0.0165, from 0.0095). Storms still turn
+  the hunts in view away.
+- **Three faults that ended runs, played or not** (fixed in Hard years only):
+  - *The herd in view walked off the land* (`keepHerd`). The year's own kinds in view could be sent
+    next door, a hen or cock to be a lonely moa's mate, or a pair late in the hardening. In 41 of 176
+    losses benched with nobody playing, the herd ended with fewer deaths than moa: the last of it had
+    walked off (seed 77: a little bush hen and her chick, in autumn).
+  - *A walk that got nowhere was never given up* (`walkGain`). A walk counted as getting on when it
+    was 400 nearer in distance squared: half a unit, 480 units off. Now it must be ten units nearer;
+    twelve seconds four times running without that and the walk is given up, and the moa makes its
+    home where it stands.
+  - *Moa were brought in where the land leads nowhere* (`entryReach`). The way in over an edge was
+    checked against the land's coarse regions, which take a pocket behind a thin ridge, or a sliver
+    by a corner, for open ground. Seed 62: a made-up upland pair came in to a walled pocket in the
+    south-east's north-east corner with nothing to eat, and pushed all year for a glade beyond the
+    ridge (the walk above), starving. Seed 67: a little bush pair set down by the north-east corner
+    never moved. Now the way in must lead 120 units onto the land, by a flood in six-unit steps. With
+    a floor of two the year's herd is often just that pair: before this check, five of the six runs
+    the stand-ins who tend lost before year 16 ended with a pair or three starving in view, hunted by
+    nothing.
+  - In First build the first fix alone kept a land left to itself 6.0 years against 4.8, and the
+    good stand-in met 80% of its goals against 71% (seeds 1-6, 8 years), so the other rule sets keep
+    the faults as built. With the switches off, First build and Living land replay those 30 runs of
+    `storms` exactly.
+
+Nobody playing, seeds 61-84, 12 years at most. Years lived are whole years; "by year 8" counts runs
+that lived seven or fewer.
+
+| Nobody, 24 seeds | Years lived, mean (median) | Over by year 8 | Over by year 10 | Longest |
+|---|---|---|---|---|
+| Round 2, as it was | 10.0 (11) | 5 | 7 | 10 to the end |
+| Round 2's numbers, the three fixes in | 10.2 (12) | 3 | 9 | 14 to the end |
+| Round 3, Pouākai at 0.0143 | 5.7 (5) | 16 | 24 | 9 |
+| Round 3, Pouākai at 0.0155 | 6.0 (6) | 17 | 21 | 2 to the end |
+| **Round 3, Pouākai at 0.0165 (kept)** | **5.4 (5)** | **18** | **22** | **10** |
+
+| Nobody, years 1-4 / 5-8 | Herd it opens with | Killed in view | Starved | Hatched |
+|---|---|---|---|---|
+| Round 2 | 7.1 / 6.0 | 1.9 / 1.3 | 0.2 / 0.5 | 1.3 / 0.9 |
+| Round 3 | 5.2 / 2.4 | 2.5 / 1.6 | 0.0 / 0.1 | 1.0 / 0.4 |
+
+The stand-ins who tend, seeds 61-68, 24 years at most, Pouākai at 0.0165:
+
+| 24 years | Years lived | Goals met, years 1-8 / 9-16 / 17-24 | Herd at the year's end, same |
+|---|---|---|---|
+| Tender who feeds pairs | 24, all | 63% / 51% / 41% | 6.0 / 3.3 / 2.6 |
+| Tender | 24, all | 56% / 45% / 40% | 5.7 / 2.9 / 2.5 |
+| Learner who tends | 24, all | 35% / 29% / 27% | 5.6 / 2.6 / 2.6 |
+| Learner | 24, all | 31% / 19% / 19% | 5.0 / 2.5 / 2.5 |
+| Tender who stops at year 12 | 13.6 (12-17) | - | - |
+
+- **A land left alone is over by year 8 three times in four, and by year 10 eleven in twelve.** Round
+  2 left alone lasted ten years on average, and ten of 24 runs reached the end. The fixes alone make a
+  land left alone last a little longer (no herd walks off, no pair starves in a pocket), so the
+  numbers carry the change: a herd made up to three, then two from year 5, hunted out of view as in it.
+- **The hungers are close.** From 0.0143 to 0.0165 is two runs in 24 over by year 8, about what the
+  seeds alone move. 0.0165 is kept as the surer: none of its runs reached the end, and the stand-ins
+  who tend lost none of 32 runs (at 0.0155, five ended before year 24, two of them in year 8).
+- **Tending keeps a pair, not a herd, from year 9.** The tenders' herds end the year at two or three
+  from year 9 on, and they meet 40-50% of goals. A tender who stops at year 12 is over within one to
+  six years of stopping.
+- **The stand-ins storm every hunt they see.** A real player moves storms less, so a real run that
+  engages will end sooner than theirs. If the user's own runs that engage now end well before year
+  16, 0.0143 is the gentler setting benched here.
+
+## 15. Running it
 
 ```
 node tools/ecobench.js run --name confirm       plays a plan (about 45 minutes on 18 of 20 threads)
@@ -562,3 +667,7 @@ node tools/ecobench.js run --name mine --players none,learner,good --seeds 1-8 -
 | `hard3` | 48 | The same, with only the zone moa kept from coming from nowhere |
 | `hard4` | 48 | The same, with Pouākai drawn back to five moa (kept) |
 | `mauri1` | 112 | Hard years' mauri per second ×0.8 a loop (kept); rewards cut too; ×0.7 on both; none |
+| `storms` | 60 | The sky's storms and the year's call against the Storm tool, First build and Living land |
+| `hard6none` | 72 | Hard years round 3 left alone, the Pouākai at three hungers (0.0165 kept) |
+| `hard6r2` | 48 | Round 2 as it was, and with round 3's three fixes, left alone |
+| `hard6` | 80 | Round 3 with the stand-ins who tend, and one who stops at year 12, 24 years |

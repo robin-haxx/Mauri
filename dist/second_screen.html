@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<!-- The second screen: the whole land as a working drawing, fed by the game in another tab.
+     The game's half, and how the two talk, is mauri_secondscreen.js. This page needs none of the
+     game's files: everything it draws arrives in the messages. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Avian Age: second screen</title>
+<style>
+  :root { --page:#0b100e; --panel:#141d19; --line:#2a3831; --line2:#405248; --ink:#e9efe9; --ink2:#9fb0a5; --accent:#c8f0d2; --warn:#fab219; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--page); color:var(--ink); font:13px/1.4 system-ui, "Segoe UI", sans-serif; overflow:hidden; }
+  #app { display:grid; grid-template:auto 1fr / 1fr 350px; height:100%; }
+  header { grid-column:1 / -1; display:flex; flex-wrap:wrap; align-items:center; gap:8px 18px; padding:8px 14px; background:var(--panel); border-bottom:1px solid var(--line); }
+  h1 { font-size:14px; margin:0; font-weight:600; }
+  #when { display:flex; align-items:center; gap:10px; font-variant-numeric:tabular-nums; }
+  #season { width:150px; height:6px; border-radius:3px; background:var(--line); position:relative; overflow:hidden; }
+  #season i { position:absolute; inset:0 auto 0 0; background:var(--accent); }
+  .tag { color:var(--ink2); }
+  .tag b { color:var(--ink); font-weight:600; }
+  button, label.t { font:inherit; color:var(--ink); background:#1c2822; border:1px solid var(--line2); border-radius:7px; padding:4px 10px; cursor:pointer; }
+  button:hover, label.t:hover { border-color:var(--accent); }
+  button[aria-pressed=true] { background:#2c4a37; border-color:var(--accent); }
+  button:focus-visible, input:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .grow { flex:1; }
+  .row { display:flex; gap:6px; flex-wrap:wrap; }
+  #mapbox { position:relative; min-width:0; min-height:0; overflow:hidden; }
+  #map { position:absolute; inset:0; width:100%; height:100%; cursor:grab; touch-action:none; }
+  #map.drag { cursor:grabbing; }
+  #tip { position:absolute; pointer-events:none; background:#0b100eee; border:1px solid var(--line2); border-radius:8px; padding:7px 10px; max-width:260px; display:none; }
+  #tip b { display:block; }
+  #tip span { color:var(--ink2); }
+  #wait { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; background:var(--page); text-align:center; padding:20px; }
+  #wait p { margin:0; color:var(--ink2); max-width:46ch; }
+  #wait strong { font-size:17px; }
+  aside { background:var(--panel); border-left:1px solid var(--line); overflow:auto; padding:10px; display:flex; flex-direction:column; gap:10px; }
+  .card { border:1px solid var(--line); border-radius:10px; padding:9px 11px; }
+  .card.here { border-color:var(--accent); }
+  .card h2 { font-size:13px; margin:0 0 5px; display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:600; }
+  .card h2 em { margin-left:auto; font-style:normal; font-weight:400; color:var(--ink2); font-size:12px; }
+  table { border-collapse:collapse; width:100%; table-layout:fixed; }
+  td { padding:1px 0; vertical-align:middle; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  td.n { text-align:right; font-variant-numeric:tabular-nums; width:24px; }
+  td.y { color:var(--ink2); text-align:right; width:54px; font-size:12px; }
+  td.s { width:80px; text-align:right; }
+  td.k { width:22px; }
+  td svg { display:inline-block; vertical-align:middle; }
+  .facts { color:var(--ink2); font-size:12px; margin-top:5px; }
+  .log { margin:6px 0 0; padding:0; list-style:none; font-size:12px; color:var(--ink2); border-top:1px solid var(--line); padding-top:5px; }
+  .log li { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .sl { display:flex; align-items:center; gap:8px; color:var(--ink2); }
+  .sl input { flex:1; accent-color:#7fcf96; min-width:60px; }
+  .sl output { width:34px; text-align:right; color:var(--ink); font-variant-numeric:tabular-nums; }
+  @media (min-width:1640px) { #app { grid-template-columns:1fr 690px; } aside { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); align-content:start; } }
+  @media (max-width:860px) { #app { grid-template:auto 1fr 42% / 1fr; } aside { border-left:0; border-top:1px solid var(--line); } }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1 id="title">Second screen</h1>
+    <div id="when"><span id="year"></span><div id="season"><i></i></div><span id="state" class="tag"></span></div>
+    <div class="row"><button id="pause">Pause</button><button id="fast" aria-pressed="false">Fast-forward</button></div>
+    <span class="grow"></span>
+    <div class="row" id="layers"></div>
+  </header>
+  <div id="mapbox">
+    <canvas id="map"></canvas>
+    <div id="tip"></div>
+    <div id="wait"><strong>Waiting for the game</strong><p id="waitwhy">Open Avian Age in another tab of this browser and start a level. This page finds it by itself.</p></div>
+  </div>
+  <aside>
+    <div id="cards" style="display:contents"></div>
+    <div class="card">
+      <h2 style="cursor:default">3D view in the game <em><button id="angle0">Reset</button></em></h2>
+      <div class="sl"><span style="width:64px">Angle</span><input id="tilt" type="range" step="0.01" aria-label="3D view angle"><output id="tiltv"></output></div>
+      <div class="sl"><span style="width:64px">Hill height</span><input id="relief" type="range" step="0.05" aria-label="Hill height"><output id="reliefv"></output></div>
+    </div>
+  </aside>
+</div>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const TICK = 50;            // ms between asks while the page is looked at
+const ch = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('mauri_second_screen');
+const stats = {};           // each quadrant's slower news, kept between the messages that bring it
+let gameId = location.hash.slice(1) || null, heard = 0, land = null, frame = null, full = true;
+const send = (cmd, more) => ch && ch.postMessage(Object.assign({ cmd, to: gameId }, more));
+
+// ---- Who is who: a colour for each kind that never changes, a shape for each group, and initials -----
+const HUES = { blue:'#338ced', orange:'#e76624', aqua:'#00a888', yellow:'#d28e05', magenta:'#e24d8b', green:'#0aac23', violet:'#9887ef', red:'#eb6263' };
+const KIND = {
+  upland_moa: HUES.blue, little_bush_moa: HUES.orange, stout_legged_moa: HUES.aqua, south_island_giant_moa: HUES.yellow, heavy_footed_moa: HUES.magenta,
+  kea: HUES.green, kaka: HUES.violet, kakapo: HUES.red, kokako: HUES.blue, kereru: HUES.orange, eagle: '#ffffff'
+};
+const hue = (k) => KIND[k.key] || '#b9c4bd';   // (a kind with no colour of its own: grey, with its initials)
+const initials = (k) => k.name.replace(/[^A-Za-zÀ-ž' -]/g, '').split(/[ -]/).filter(Boolean).map(w => w[0].toUpperCase()).join('').slice(0, 3);
+const DOING = ['', 'Hunting', 'Leaving for the next quadrant', 'Going on with the view', 'Walking somewhere', 'Feeding', 'With an egg to lay', 'Resting'];
+const AGE = ['Grown', 'Half-grown', 'Chick'], SEASON = { summer:'Summer', autumn:'Autumn', winter:'Winter', spring:'Spring' };
+const side = (a, areas) => areas[0] * areas[1] === 1 ? 'The land' : (areas[1] > 1 ? (a.row === 0 ? 'North' : 'South') : '') + (areas[0] > 1 ? (areas[1] > 1 ? '-' : '') + (a.col === 0 ? 'west' : 'east') : '');
+
+// ---- Layers ------------------------------------------------------------------------------------------
+const LAYERS = { plants: ['Plants', true], nests: ['Nests & glades', true], names: ['Initials', true], hunger: ['Hunger', false], view: ['View frame', true] };
+for (const k in LAYERS) {
+  const b = document.createElement('button'); b.textContent = LAYERS[k][0];
+  const show = () => b.setAttribute('aria-pressed', LAYERS[k][1]);
+  b.onclick = () => { LAYERS[k][1] = !LAYERS[k][1]; show(); };
+  show(); $('layers').append(b);
+}
+const all = document.createElement('button'); all.textContent = 'Whole land'; all.onclick = () => { aim = null; }; $('layers').append(all);
+
+// ---- Messages ----------------------------------------------------------------------------------------
+if (!ch) $('waitwhy').textContent = 'This browser cannot connect two tabs (no BroadcastChannel).';
+else ch.onmessage = ({ data: m }) => {
+  if (m.cmd === 'here') { if (!gameId || performance.now() - heard > 2000) { gameId = m.from; full = true; } return; }
+  if (m.from !== gameId) return;
+  heard = performance.now();
+  if (m.cmd === 'idle') { frame = null; waitFor('The game is open', 'Start a level and it shows here.'); return; }
+  if (m.cmd === 'land') { takeLand(m); full = true; return; }
+  if (m.cmd === 'frame' && land && m.land === land.key) takeFrame(m);
+};
+const waitFor = (head, why) => { $('cards').innerHTML = ''; for (const i in stats) delete stats[i]; $('wait').style.display = 'flex'; $('wait').querySelector('strong').textContent = head; $('waitwhy').textContent = why; };
+setInterval(() => {
+  if (document.hidden || !ch) return;
+  if (performance.now() - heard > 2500) {
+    if (heard) frame = null;
+    if (heard) waitFor('Lost the game', 'Its tab was closed or reloaded. This page picks it up again by itself.');
+    ch.postMessage({ cmd: 'hello' });
+  }
+  if (gameId) { send('tick', { land: land && land.key, full }); full = false; }
+}, TICK);
+document.addEventListener('visibilitychange', () => { full = true; });
+
+// ---- The ground: drawn once for each land, with the season's snow laid over -----------------------------
+const hex = (h) => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16));
+let ground = {}, plantLayer = {};
+function takeLand(m) {
+  land = m; ground = {}; plantLayer = {}; shown.clear();
+  const stops = m.biomes.map(b => b.colors.map(hex));
+  const n = m.cols * m.rows, rgb = land.rgb = new Uint8ClampedArray(n * 3);
+  for (let y = 0, i = 0; y < m.rows; y++) for (let x = 0; x < m.cols; x++, i++) {
+    const e = m.h[i] / 255, b = m.biomes[m.b[i]], s = stops[m.b[i]];
+    const p = Math.max(0, Math.min(0.999, (e - b.min) / Math.max(0.001, b.max - b.min))) * (s.length - 1), a = s[p | 0], c = s[Math.min(s.length - 1, (p | 0) + 1)], f = p % 1;
+    const dx = (m.h[i + (x < m.cols - 1 ? 1 : 0)] - m.h[i - (x ? 1 : 0)]), dy = (m.h[i + (y < m.rows - 1 ? m.cols : 0)] - m.h[i - (y ? m.cols : 0)]);
+    const shade = Math.max(0.62, Math.min(1.2, 1 + (dx + dy) * 0.022)) * 0.62;   // (kept dark: the animals are what to see)
+    for (let k = 0; k < 3; k++) rgb[i * 3 + k] = (a[k] + (c[k] - a[k]) * f) * shade;
+  }
+}
+function groundFor(season) {
+  if (ground[season]) return ground[season];
+  const c = document.createElement('canvas'); c.width = land.cols; c.height = land.rows;
+  const g = c.getContext('2d'), im = g.createImageData(c.width, c.height), d = im.data, line = (land.snow[season] ?? 1) * 255, rgb = land.rgb;
+  for (let i = 0; i < land.cols * land.rows; i++) {
+    const s = land.h[i] >= line ? Math.min(0.75, 0.35 + (land.h[i] - line) * 0.02) : 0;
+    d[i * 4] = rgb[i * 3] + (176 - rgb[i * 3]) * s; d[i * 4 + 1] = rgb[i * 3 + 1] + (188 - rgb[i * 3 + 1]) * s; d[i * 4 + 2] = rgb[i * 3 + 2] + (198 - rgb[i * 3 + 2]) * s; d[i * 4 + 3] = 255;
+  }
+  g.putImageData(im, 0, 0);
+  return ground[season] = c;
+}
+
+// ---- Each frame of news ----------------------------------------------------------------------------------
+const shown = new Map();   // animals by id: where each is drawn, easing to where it is
+const A = 10;              // numbers to an animal (mauri_secondscreen.js: _frame)
+function takeFrame(m) {
+  const first = !frame; frame = m;
+  $('wait').style.display = 'none';
+  const seen = new Set();
+  for (const p of m.places) {
+    const ox = p.col * land.W, oy = p.row * land.H, a = p.animals;
+    for (let i = 0; i < a.length; i += A) {
+      const id = a[i], x = a[i + 2] + ox, y = a[i + 3] + oy; seen.add(id);
+      let s = shown.get(id); if (!s) shown.set(id, s = { x, y, dir: a[i + 4] });
+      if (Math.hypot(s.x - x, s.y - y) > 80) { s.x = x; s.y = y; }
+      Object.assign(s, { id, tx: x, ty: y, tdir: a[i + 4], kind: m.kinds[a[i + 1]], age: a[i + 5], hunger: a[i + 6], doing: a[i + 7], sex: a[i + 8], prey: a[i + 9], place: p.i });
+    }
+    if (p.plants) plantLayer[p.i] = paintPlants(p, m.plantKinds);
+  }
+  for (const id of shown.keys()) if (!seen.has(id)) shown.delete(id);
+  const g = m.game;
+  $('title').textContent = g.level; document.title = `Year ${g.year} ${SEASON[g.season]}: second screen`;
+  $('year').textContent = `Year ${g.year}, ${SEASON[g.season] || g.season}`;
+  $('season').firstElementChild.style.width = Math.round(g.progress * 100) + '%';
+  $('state').innerHTML = [g.state === 'paused' ? 'Paused' : g.moving ? 'The view is moving on' : g.state !== 'playing' ? g.state : '', g.hidden ? 'game tab hidden, run from here' : '', `seed <b>${g.seed}</b>`, `mauri <b>${g.mauri}</b>`].filter(Boolean).join(' · ');
+  $('pause').textContent = g.state === 'paused' ? 'Resume' : 'Pause';
+  $('fast').setAttribute('aria-pressed', g.fast);
+  for (const [k, range] of [['tilt', g.tiltRange], ['relief', g.reliefRange]]) {
+    const e = $(k); e.min = range[0]; e.max = range[1];
+    if (document.activeElement !== e || first) e.value = g[k];
+    $(k + 'v').textContent = g[k].toFixed(2);
+  }
+  if (m.full) cards(m);
+}
+
+const PX = 2;   // plants are painted once a second onto a layer this many px to a world unit
+const PLANT = { rimu:'#2f6b41', beech:'#42784e', fern:'#3b7a37', tussock:'#8f7d41', flax:'#5c8a41', patotara:'#9c6f4b', coprosma:'#96593a', wharariki:'#6c9c74' };
+function paintPlants(p, kinds) {
+  const old = plantLayer[p.i], c = old || document.createElement('canvas');
+  if (!old) { c.width = Math.ceil(land.W * PX); c.height = Math.ceil(land.H * PX); }
+  const g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height);
+  const a = p.plants;
+  for (let i = 0; i < a.length; i += 4) {
+    const k = kinds[a[i + 2]], grown = a[i + 3] / 100, r = (k.tree ? 10 : 5) * (0.55 + 0.45 * grown);
+    g.globalAlpha = grown ? (k.tree ? 0.7 : 0.6) : 0.3;
+    g.fillStyle = grown ? PLANT[k.key] || '#6f9a6a' : '#7d7a6c';
+    g.beginPath(); g.arc(a[i] * PX, a[i + 1] * PX, r, 0, 7); g.fill();
+    if (k.tree) { g.globalAlpha = 0.5; g.strokeStyle = '#0d1712'; g.lineWidth = 1; g.stroke(); }
+  }
+  return c;
+}
+
+// ---- The cards: what lives in each quadrant -----------------------------------------------------------------
+const mark = (k, r = 6) => {
+  const c = hue(k), s = 2 * r + 2, m = r + 1;
+  const d = k.group === 'moa' ? `<circle cx="${m}" cy="${m}" r="${r - 1}" fill="${c}"/>` : k.group === 'bird' ? `<path d="M${m} 1L${s - 1} ${s - 2}H1Z" fill="${c}"/>` : `<path d="M${m} 1L${s - 1} ${m}L${m} ${s - 1}L1 ${m}Z" fill="${c}"/>`;
+  return `<svg width="${s}" height="${s}" aria-hidden="true">${d}</svg>`;
+};
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+function spark(hist, key, now) {
+  const v = hist.slice(-24).map(h => h.c[key] || 0).concat(now), W = 70, H = 16, top = Math.max(4, ...v);
+  if (v.length < 2) return '';
+  const pts = v.map((n, i) => `${(2 + i * (W - 6) / (v.length - 1)).toFixed(1)},${(H - 2 - n * (H - 4) / top).toFixed(1)}`);
+  const [ex, ey] = pts[pts.length - 1].split(',');
+  return `<svg width="${W}" height="${H}" role="img" aria-label="Season by season: ${v.join(', ')}"><title>Season by season: ${v.join(', ')}</title><polyline points="${pts.join(' ')}" fill="none" stroke="#6c8376" stroke-width="1.5"/><circle cx="${ex}" cy="${ey}" r="2.5" fill="#c8f0d2"/></svg>`;
+}
+function cards(m) {
+  const html = m.places.slice().sort((a, b) => a.row - b.row || a.col - b.col).map(p => {
+    const st = stats[p.i] = p.stats || stats[p.i] || {}, n = {}, young = {}, a = p.animals;
+    for (let i = 0; i < a.length; i += A) { const k = a[i + 1]; n[k] = (n[k] || 0) + 1; if (a[i + 5]) young[k] = (young[k] || 0) + 1; }
+    // (A kind that has lived here and is gone still has its row.)
+    m.kinds.forEach((k, i) => { if (!n[i] && (st.hist || []).some(h => h.c[k.key])) n[i] = 0; });
+    const order = { moa: 0, bird: 1, eagle: 2 };
+    const rows = Object.keys(n).map(Number).sort((x, y) => order[m.kinds[x].group] - order[m.kinds[y].group] || m.kinds[x].name.localeCompare(m.kinds[y].name)).map(i => {
+      const k = m.kinds[i], focus = m.game.focus.includes(k.key);
+      return `<tr><td class="k">${mark(k)}</td><td${focus ? ' style="color:var(--accent)"' : ''}>${esc(k.name)}${focus ? ' ★' : ''}</td><td class="n">${n[i]}</td><td class="y">${young[i] ? young[i] + ' young' : ''}</td><td class="s">${spark(st.hist || [], k.key, n[i])}</td></tr>`;
+    }).join('');
+    const facts = [`${p.nests.length} nests`, `${p.eggs.length} eggs`, st.in != null ? `${st.in} came in, ${st.out} left` : '', st.phase === 'glade' ? 'herds at the glades' : '', st.raids ? `${st.raids} nest raid${st.raids > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
+    const log = (st.log || []).slice(-3).reverse().map(l => `<li title="${esc(l.text)}">${esc(l.text)}</li>`).join('');
+    return `<div class="card${p.here ? ' here' : ''}"><h2 data-i="${p.i}" title="Look closer">${side(p, land.areas)}<em>${p.here ? 'in view' : p.next && m.game.moving ? 'the view is coming' : m.places.length > 1 ? 'year ' + nextYear(p.i, m) : ''}</em></h2><table>${rows}</table><div class="facts">${facts}</div>${log ? `<ul class="log">${log}</ul>` : ''}</div>`;
+  }).join('');
+  $('cards').innerHTML = html;
+}
+// When the view next comes to quadrant i (the tour goes round them in order, one a year).
+const nextYear = (i, m) => { const n = m.places.length, y = m.game.year - 1; return y + ((i - y % n + n) % n || n) + 1; };
+$('cards').onclick = (e) => { const h = e.target.closest('h2[data-i]'); if (h) closer(+h.dataset.i); };
+function closer(i) { const p = frame && frame.places.find(q => q.i === i); if (p) aim = aim && aim.i === i ? null : { i, x: (p.col + 0.5) * land.W, y: (p.row + 0.5) * land.H, k: 0 }; }
+
+// ---- The controls -------------------------------------------------------------------------------------------
+$('pause').onclick = () => send('pause');
+$('fast').onclick = () => send('fast');
+const angle = (done) => send('angle', { tilt: +$('tilt').value, relief: +$('relief').value, done });
+for (const k of ['tilt', 'relief']) { $(k).oninput = () => angle(false); $(k).onchange = () => { angle(true); $(k).blur(); }; }
+$('angle0').onclick = () => { $('tilt').value = 0.28; $('relief').value = 1; angle(true); };
+// The mouse's side buttons slide the angle while held, as in the game (forward leans it lower). They
+// are not clicks here, and don't leave the page.
+// (The pointer press is not cancelled: a browser then sends no mouse events for it. The first of the
+// pointer and mouse press begins the slide; the mouse press and release are swallowed.)
+let sliding = null, sideDown = -1;
+const sideBtn = (e) => e.button === 3 || e.button === 4, swallow = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
+const slideStop = () => { sideDown = -1; if (sliding) { clearInterval(sliding); sliding = null; angle(true); } };
+const slideStart = (e) => {
+  if (sideDown === e.button) return;
+  slideStop();
+  sideDown = e.button;
+  const dir = e.button === 4 ? 1 : -1, t = $('tilt');
+  const step = () => { t.value = (+t.value + dir * 0.01).toFixed(2); $('tiltv').textContent = (+t.value).toFixed(2); angle(false); };
+  step();
+  sliding = setInterval(step, 55);
+};
+window.addEventListener('pointerdown', (e) => { if (sideBtn(e)) { e.stopImmediatePropagation(); slideStart(e); } }, true);
+window.addEventListener('mousedown', (e) => { if (sideBtn(e)) { swallow(e); slideStart(e); } }, true);
+window.addEventListener('pointerup', (e) => { if (sideBtn(e)) { e.stopImmediatePropagation(); slideStop(); } }, true);
+window.addEventListener('mouseup', (e) => { if (sideBtn(e)) { swallow(e); slideStop(); } }, true);
+for (const t of ['click', 'auxclick']) window.addEventListener(t, (e) => { if (sideBtn(e)) swallow(e); }, true);
+window.addEventListener('blur', slideStop);
+
+// ---- The map ------------------------------------------------------------------------------------------------
+const cv = $('map'), ctx = cv.getContext('2d');
+let aim = null;            // what is looked at: null the whole land, else { x, y, k (0: fit a quadrant), i }
+const cam = { x: 0, y: 0, k: 0 };
+let mouse = null, drag = null, last = performance.now();
+const size = () => ({ w: cv.clientWidth, h: cv.clientHeight });
+function wanted() {
+  const s = size(), W = land.W * land.areas[0], H = land.H * land.areas[1], fit = Math.min((s.w - 24) / W, (s.h - 24) / H);
+  if (!aim) return { x: W / 2, y: H / 2, k: fit };
+  return { x: aim.x, y: aim.y, k: aim.k || Math.min((s.w - 24) / land.W, (s.h - 24) / land.H) };
+}
+const toLand = (px, py) => { const s = size(); return { x: (px - s.w / 2) / cam.k + cam.x, y: (py - s.h / 2) / cam.k + cam.y }; };
+cv.addEventListener('wheel', (e) => {
+  e.preventDefault(); if (!land) return;
+  const w = wanted(), k = Math.max(wantedAll().k * 0.8, Math.min(8, w.k * Math.exp(-e.deltaY * 0.0015))), p = toLand(e.offsetX, e.offsetY), f = cam.k / k;
+  aim = { x: p.x - (p.x - cam.x) * f, y: p.y - (p.y - cam.y) * f, k };
+  if (k <= wantedAll().k * 1.02) aim = null;
+}, { passive: false });
+const wantedAll = () => { const a = aim; aim = null; const w = wanted(); aim = a; return w; };
+cv.onpointerdown = (e) => { cv.setPointerCapture(e.pointerId); drag = { x: e.offsetX, y: e.offsetY, cx: cam.x, cy: cam.y, moved: false }; };
+cv.onpointermove = (e) => {
+  mouse = { x: e.offsetX, y: e.offsetY };
+  if (!drag) return;
+  if (Math.hypot(e.offsetX - drag.x, e.offsetY - drag.y) > 4) drag.moved = true;
+  if (drag.moved) { cv.classList.add('drag'); aim = { x: drag.cx - (e.offsetX - drag.x) / cam.k, y: drag.cy - (e.offsetY - drag.y) / cam.k, k: cam.k }; cam.x = aim.x; cam.y = aim.y; }
+};
+cv.onpointerup = cv.onpointercancel = () => { drag = null; cv.classList.remove('drag'); };
+cv.onpointerleave = () => { mouse = null; };
+cv.ondblclick = (e) => { if (!frame) return; const p = toLand(e.offsetX, e.offsetY), q = frame.places.find(q => q.col === Math.floor(p.x / land.W) && q.row === Math.floor(p.y / land.H)); if (q) closer(q.i); };
+
+function shape(group, r) {
+  ctx.beginPath();
+  if (group === 'moa') { ctx.arc(0, 0, r, 0.5, Math.PI * 2 - 0.5); ctx.lineTo(r * 1.75, 0); ctx.closePath(); }          // a body and a beak, the way it is going
+  else if (group === 'bird') { ctx.moveTo(r * 1.4, 0); ctx.lineTo(-r, r * 0.95); ctx.lineTo(-r * 0.45, 0); ctx.lineTo(-r, -r * 0.95); ctx.closePath(); }
+  else { ctx.moveTo(r * 1.5, 0); ctx.lineTo(0, r * 0.35); ctx.lineTo(-r * 0.7, r * 2); ctx.lineTo(-r * 0.5, 0); ctx.lineTo(-r * 0.7, -r * 2); ctx.lineTo(0, -r * 0.35); ctx.closePath(); }   // wings
+}
+function draw(now) {
+  requestAnimationFrame(draw);
+  const dt = Math.min(100, now - last); last = now;
+  const s = size(), dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(s.w * dpr) || cv.height !== Math.round(s.h * dpr)) { cv.width = Math.round(s.w * dpr); cv.height = Math.round(s.h * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, s.w, s.h);
+  if (!land || !frame) { $('tip').style.display = 'none'; return; }
+  const w = wanted(), ease = cam.k ? 1 - Math.exp(-dt / 90) : 1;
+  cam.x += (w.x - cam.x) * ease; cam.y += (w.y - cam.y) * ease; cam.k = cam.k ? cam.k * Math.pow(w.k / cam.k, ease) : w.k;
+  const k = cam.k, px = 1 / k, g = frame.game, W = land.W * land.areas[0], H = land.H * land.areas[1];
+  ctx.translate(s.w / 2, s.h / 2); ctx.scale(k, k); ctx.translate(-cam.x, -cam.y);
+
+  ctx.imageSmoothingEnabled = true;
+  const gw = land.cols * land.scale, gh = land.rows * land.scale;
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
+  ctx.drawImage(groundFor(g.season), 0, 0, gw, gh);
+  if (g.blend > 0.01) { ctx.globalAlpha = g.blend; ctx.drawImage(groundFor(g.next), 0, 0, gw, gh); ctx.globalAlpha = 1; }
+  if (LAYERS.plants[1]) for (const p of frame.places) if (plantLayer[p.i]) ctx.drawImage(plantLayer[p.i], p.col * land.W, p.row * land.H, land.W, land.H);
+
+  if (LAYERS.nests[1]) for (const p of frame.places) {
+    const ox = p.col * land.W, oy = p.row * land.H;
+    for (const q of p.items) {
+      ctx.beginPath(); ctx.arc(q.x + ox, q.y + oy, q.r, 0, 7);
+      if (q.glade) { ctx.fillStyle = '#4aa3c933'; ctx.fill(); ctx.strokeStyle = '#7cc6e6'; ctx.lineWidth = 1.5 * px; ctx.stroke(); }
+      else { ctx.fillStyle = '#ffffff14'; ctx.fill(); ctx.strokeStyle = '#ffffffaa'; ctx.lineWidth = 1.2 * px; ctx.setLineDash([5 * px, 4 * px]); ctx.stroke(); ctx.setLineDash([]); label(q.name, q.x + ox, q.y + oy - q.r - 3 * px, px); }
+    }
+    for (const n of p.nests) {
+      ctx.beginPath(); ctx.arc(n.x + ox, n.y + oy, Math.min(n.r * 0.5, 14), 0, 7);
+      ctx.strokeStyle = n.kind >= 0 ? hue(frame.kinds[n.kind]) : '#cfc7a5'; ctx.lineWidth = (n.mine ? 3 : 1.5) * px; ctx.setLineDash([3 * px, 3 * px]); ctx.stroke(); ctx.setLineDash([]);
+    }
+    ctx.fillStyle = '#fff8e6'; ctx.strokeStyle = '#2b2416'; ctx.lineWidth = px;
+    for (const e of p.eggs) { ctx.beginPath(); ctx.ellipse(e.x + ox, e.y + oy, 2.6, 3.4, 0, 0, 7); ctx.fill(); ctx.stroke(); }
+  }
+
+  // The animals, each easing to where it last was said to be.
+  const near = { d: 14 * px, s: null }, at = mouse && !drag ? toLand(mouse.x, mouse.y) : null, mv = 1 - Math.exp(-dt / 70), size0 = Math.max(4.2, 4.4 * px);
+  for (const a of shown.values()) {
+    a.x += (a.tx - a.x) * mv; a.y += (a.ty - a.y) * mv;
+    let dd = (a.tdir - a.dir + Math.PI * 3) % (Math.PI * 2) - Math.PI; a.dir += dd * mv;
+    const prey = a.prey && shown.get(a.prey);
+    if (prey) { ctx.strokeStyle = '#ff8f7d'; ctx.lineWidth = 1.5 * px; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(prey.x, prey.y); ctx.stroke(); }
+  }
+  for (const a of shown.values()) {
+    const r = size0 * [1, 0.8, 0.6][a.age] * (a.kind.group === 'eagle' ? 1.25 : 1);
+    ctx.save(); ctx.translate(a.x, a.y);
+    if (a.doing === 2 || a.doing === 3) { ctx.beginPath(); ctx.arc(0, 0, r * 2.1, 0, 7); ctx.strokeStyle = '#ffffffcc'; ctx.lineWidth = 1.2 * px; ctx.stroke(); }
+    if (LAYERS.hunger[1] && a.hunger > 0.35) { ctx.beginPath(); ctx.arc(0, 0, r * 1.9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, a.hunger)); ctx.strokeStyle = a.hunger > 0.75 ? '#d03b3b' : '#fab219'; ctx.lineWidth = 2 * px; ctx.stroke(); }
+    ctx.rotate(a.dir); shape(a.kind.group, r);
+    ctx.fillStyle = hue(a.kind); ctx.strokeStyle = '#0b100e'; ctx.lineWidth = 2 * px; ctx.stroke(); ctx.fill();
+    ctx.restore();
+    if (LAYERS.names[1] && k > 1.15 && a.age < 2) label(initials(a.kind), a.x, a.y - r - 3.5 * px, px, 10);
+    if (at) { const d = Math.hypot(a.x - at.x, a.y - at.y); if (d < near.d) { near.d = d; near.s = a; } }
+  }
+  ctx.restore();
+
+  // The quadrants' edges, their names, and what the game has on screen.
+  ctx.strokeStyle = '#e9efe955'; ctx.lineWidth = px;
+  for (let c = 1; c < land.areas[0]; c++) { ctx.beginPath(); ctx.moveTo(c * land.W, 0); ctx.lineTo(c * land.W, H); ctx.stroke(); }
+  for (let r = 1; r < land.areas[1]; r++) { ctx.beginPath(); ctx.moveTo(0, r * land.H); ctx.lineTo(W, r * land.H); ctx.stroke(); }
+  ctx.strokeStyle = '#2a3831'; ctx.strokeRect(0, 0, W, H);
+  if (frame.places.length > 1) for (const p of frame.places) label(side(p, land.areas), p.col * land.W + 10 * px, p.row * land.H + 20 * px, px, 13, 'left');
+  if (LAYERS.view[1] && frame.view) {
+    const v = frame.view, t = view || (view = Object.assign({}, v));
+    for (const q in v) t[q] += (v[q] - t[q]) * (1 - Math.exp(-dt / 60));
+    ctx.strokeStyle = '#c8f0d2'; ctx.lineWidth = 2 * px; ctx.strokeRect(t.x0, t.y0, t.x1 - t.x0, t.y1 - t.y0);
+  }
+
+  const tip = $('tip'), a = near.s;
+  if (a && mouse) {
+    tip.innerHTML = `<b>${esc(a.kind.name)}</b><span>${[AGE[a.age], a.sex === 1 ? 'female' : a.sex === 2 ? 'male' : '', DOING[a.doing], `hunger ${Math.round(a.hunger * 100)}%`].filter(Boolean).join(', ')}</span>`;
+    tip.style.display = 'block';
+    tip.style.left = Math.min(mouse.x + 14, s.w - tip.offsetWidth - 8) + 'px'; tip.style.top = Math.min(mouse.y + 14, s.h - tip.offsetHeight - 8) + 'px';
+  } else tip.style.display = 'none';
+}
+let view = null;
+function label(t, x, y, px, pt = 11, align = 'center') {
+  ctx.font = `600 ${pt * px}px system-ui, "Segoe UI", sans-serif`; ctx.textAlign = align; ctx.textBaseline = 'alphabetic';
+  ctx.lineWidth = 3 * px; ctx.lineJoin = 'round'; ctx.strokeStyle = '#0b100ecc'; ctx.strokeText(t, x, y);
+  ctx.fillStyle = '#e9efe9'; ctx.fillText(t, x, y);
+}
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>

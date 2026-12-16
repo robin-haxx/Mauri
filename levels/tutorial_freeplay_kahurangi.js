@@ -124,7 +124,7 @@ const TIPS = {
         const uphill = zones.upland && zones.upland.moa === off;
         const name = FP_MOA_NICKNAME[off] || game._freeplaySpeciesName(off);
         lines.push(`The ${name} isn't a "FOCUS" species this year, we will go ${uphill ? 'uphill' : 'downhill'} to meet them soon. ` ,
-                   "Keeping their numbers up by feeding them kawakawa and ferns, will help the forest in the long term!");
+                   "Keeping their numbers up will help the forest!");
       }
       return lines;
     },

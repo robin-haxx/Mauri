@@ -1,84 +1,115 @@
 // ============================================================================
 // ENDLESS SIMULATION; TUTORIAL SCRIPT (levels/level_endless_simulation.js)
-// See levels/tutorial_01_kahurangi.js for the tip-format authoring guide.
-// Five short tips, each when it is first wanted: what is different here, the storm at the
-// first hunt, the breeding year at the first egg, the glade in the first autumn, and the move to
-// the second quadrant.
-// The player is taken to know the first Endless level or the story levels.
+// Endless Simulation speaks the first Endless level's tips and dialog (Mutunga kore:
+// levels/tutorial_freeplay_kahurangi.js), read from its script, so a change there changes both.
+// (It had five tips of its own until 2026-12-16; they are in git history.) A few are told
+// this mode's way, over the top of the first level's:
+//   - The kea's berries. Where the pātōtara patch is the Berry Cache (mechanics.berryPatch), the
+//     "BERRIES!" tip answers a patch set down (or sprouted, where only a sprouted patch draws kea),
+//     in the Year of the Kea; Strongbeak then tells of pātōtara and the kea taking a nest, not the
+//     player's Nest Raid, which this mode doesn't have.
+//   - The storm. Storms are called and moved in the STORMS mode, not dropped from the toolbar:
+//     es_storm points at its button, and es_hunt_hidden follows the first time a focus moa gets
+//     under cover and the Pouākai loses it (TUTORIAL_EVENTS.PREY_HIDDEN).
+// Loaded after tutorial_freeplay_kahurangi.js (index.html), whose script it reads.
 // ============================================================================
 (function () {
 
-const TIPS = {
-  es_same: {
-    id: 'es_same',
-    trigger: { type: TRIGGER_TYPE.EVENT, event: TUTORIAL_EVENTS.YEAR_START, condition: (game, data) => !!data && data.cycle === 0 },
-    title: "Four places, all alive",
-    content: [
-      "This is one of four places. Each has its own animals, and they live on while we are away. We visit each for a year, then move on.",
-      "Meet the year's goals, and more moa will come with us. Tap a moa to see who it is, how old it is, and whose chick it was."
-    ],
+const FP = TUTORIAL_REGISTRY.get('freeplay_kahurangi');
+
+// The Year of the Kea: kea are this year's focus.
+const esKeaYear = (game) => (game.freeplayFocus || []).includes('kea');
+// The pātōtara patch is the Berry Cache here (mechanics.berryPatch), and draws kea once set down
+// (berryPatch.placed) or once sprouted.
+const esPatch = () => typeof LEVEL_MECHANICS !== 'undefined' ? LEVEL_MECHANICS.berryPatch : null;
+
+// The "BERRIES!" tip has three triggers here; whichever fires first shows it (queued counts too).
+const ES_KEA_BERRIES_IDS = ['fp_kea_berries', 'fp_kea_berries_sprouted', 'fp_kea_berries_autumn'];
+const esKeaBerriesShown = (game) => {
+  const t = game.tutorial;
+  return ES_KEA_BERRIES_IDS.some(id => t.shownTips.has(id)) ||
+         t.pendingTips.some(p => ES_KEA_BERRIES_IDS.includes(p.id));
+};
+
+const esName = (game, k) => ({ upland_moa: 'upland moa', little_bush_moa: 'bush moa' })[k] ||
+  (k && game._freeplaySpeciesName ? game._freeplaySpeciesName(k) : 'focus species');
+
+const TIPS = Object.assign({}, FP, {
+  // A Berry Cache, or a pātōtara patch that draws kea as it's set down.
+  fp_kea_berries: Object.assign({}, FP.fp_kea_berries, {
+    trigger: {
+      type: TRIGGER_TYPE.EVENT, event: TUTORIAL_EVENTS.PLACEMENT,
+      condition: (game, data) => !!data && esKeaYear(game) && !esKeaBerriesShown(game) &&
+        (data.type === 'keaLure' || (data.type === 'patotara' && !!esPatch() && !!esPatch().placed))
+    }
+  }),
+  // ...or one sprouted, where only a sprouted patch draws them.
+  fp_kea_berries_sprouted: Object.assign({}, FP.fp_kea_berries, {
+    id: 'fp_kea_berries_sprouted',
+    trigger: {
+      type: TRIGGER_TYPE.EVENT, event: TUTORIAL_EVENTS.PLANT_SPROUTED,
+      condition: (game, data) => !!data && data.type === 'patotara' && esKeaYear(game) && !esKeaBerriesShown(game)
+    }
+  }),
+  // ...or the kea year's autumn, with neither (they find the berries themselves).
+  fp_kea_berries_autumn: Object.assign({}, FP.fp_kea_berries_autumn, {
+    trigger: {
+      type: TRIGGER_TYPE.EVENT, event: TUTORIAL_EVENTS.SEASON_CHANGE,
+      condition: (game, data) => !!data && data.seasonKey === 'autumn' && esKeaYear(game) && !esKeaBerriesShown(game)
+    }
+  }),
+
+  fp_kea_strongbeak: Object.assign({}, FP.fp_kea_strongbeak, {
+    content: () => {
+      const BP = esPatch(), M = typeof LEVEL_MECHANICS !== 'undefined' ? LEVEL_MECHANICS : {};
+      const takeover = !!(M.keaRaid && M.keaRaid.takeover);
+      const bait = BP ? 'pātōtara' : 'berries';
+      return [
+        `The kea will follow wherever you place ${bait}, and you can disperse them with STORMS.`,
+        "As well as berries, they snack on moa eggs...",
+        takeover
+          ? `If your Moa are taking up too much territory, set ${bait} by their nest: two more kea than moa there will take it over.`
+          : `If your Moa are taking up too much territory, set ${bait} by their nest, and the kea will raid it.`,
+        BP && BP.nest
+          ? "With Moa driven out, Kea can nest by the berries in winter."
+          : "With Moa driven out, Kea have the forest to themselves."
+      ];
+    },
+    highlight: () => esPatch() ? { type: 'element', target: 'tool:patotara' } : { type: 'element', target: 'tool:keaLure' },
+    highlightAlt: { type: 'element', target: 'stormsButton' }
+  }),
+
+  // ---------- A focus species is being hunted: open STORMS ----------
+  // The first level's fp_storm (its grace window on the hunting eagles, the hunter flashing above
+  // the overlay), pointing at the STORMS button.
+  fp_storm: Object.assign({}, FP.fp_storm, {
+    title: (game, data) => `The Pouākai is hunting your ${esName(game, data && data.target && data.target.speciesKey)}!`,
+    content: ["STORMS can be used to protect moa from eagles. Open STORMS to call upon Tāwhirimātea!"],
     guidePosition: 'center',
-    nextTip: null, pauseGame: true, showOnce: true, priority: 0
-  },
+    highlight: { type: 'element', target: 'stormsButton' },
+    guidedPlaceable: null
+  }),
 
-  es_storm: {
-    id: 'es_storm',
-    trigger: { type: TRIGGER_TYPE.EVENT, event: TUTORIAL_EVENTS.EAGLE_HUNTING },
-    title: "The Pouākai is hunting!",
+  // ---------- ...and once a hunted focus moa is hidden from it ----------
+  es_hunt_hidden: {
+    id: 'es_hunt_hidden',
+    trigger: {
+      type: TRIGGER_TYPE.EVENT, event: TUTORIAL_EVENTS.PREY_HIDDEN,
+      condition: (game, data) => !!(data && data.speciesKey && game._freeplayFocusSet &&
+                                    game._freeplayFocusSet().has(data.speciesKey))
+    },
+    title: "Hidden from the Pouākai",
     content: [
-      "Call a STORM over the moa it is after. The Pouākai can't see a moa under cloud.",
-      "Press and hold a storm to move it. A moa on its way somewhere will lean toward the cloud."
-    ],
-    guidePosition: 'bottomLeft',
-    highlight: { type: 'element', target: 'tool:Storm' },
-    guidedPlaceable: 'Storm',
-    nextTip: null, pauseGame: true, showOnce: true, priority: 1
-  },
-
-  es_egg: {
-    id: 'es_egg',
-    trigger: { type: TRIGGER_TYPE.EVENT, event: TUTORIAL_EVENTS.EGG_LAID },
-    title: "A nest, then one egg",
-    content: [
-      "A hen needs a nest before she can lay, and lays one egg every year or two. Upland moa lay in summer, the other moa in spring.",
-      "A chick takes three years to grow up. A young hen then needs a nest of her own: two patches of her favourite plant, side by side, will make one."
+      "The Pouākai still need to hunt! Your role as kaitiaki is to guide their hunts to keep the forest in balance.",
+      "Observe how this hunt ends."
     ],
     guidePosition: 'center',
     renderAboveOverlay: (game, data) => game.renderSpotlightAboveUI({
-      species: data && data.speciesKey ? [data.speciesKey] : [],
-      at: data && data.egg ? data.egg.pos : null
+      species: [], at: data && data.moa && data.moa.alive ? data.moa.pos : null
     }),
-    nextTip: null, pauseGame: true, showOnce: true, priority: 2
-  },
-
-  es_glade: {
-    id: 'es_glade',
-    trigger: { type: TRIGGER_TYPE.EVENT, event: TUTORIAL_EVENTS.SEASON_CHANGE, condition: (game, data) => !!data && data.seasonKey === 'autumn' },
-    title: "Winter is coming",
-    content: [
-      "The moa will soon walk down to the GLADE, the small lake in the forest. There is food beside it all winter, but only enough for a few.",
-      "They are in the open on the way. Lead them with storms, and grow WHARARIKI for those who go hungry."
-    ],
-    guidePosition: 'bottomLeft',
-    renderAboveOverlay: (game) => {
-      const g = game.simulation && game.simulation.placeables.find(p => p.alive && p.scenery);
-      if (g) game.renderSpotlightAboveUI({ species: [], at: g.pos });
-    },
     nextTip: null, pauseGame: true, showOnce: true, priority: 1
-  },
-
-  es_walk: {
-    id: 'es_walk',
-    trigger: { type: TRIGGER_TYPE.EVENT, event: TUTORIAL_EVENTS.YEAR_START, condition: (game, data) => !!data && data.cycle === 1 },
-    title: "Time to move on",
-    content: [
-      "The moa we leave will live on without us, and we will see them again in four years. A few come with us, and walk in over the edge to the nearest glade.",
-      "A storm is coming over with them. Move it along their way, and call others ahead of it."
-    ],
-    guidePosition: 'center',
-    nextTip: null, pauseGame: true, showOnce: true, priority: 0
   }
-};
+});
 
 TUTORIAL_REGISTRY.register('endless_simulation', TIPS);
 })();

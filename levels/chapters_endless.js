@@ -223,7 +223,7 @@ const CHAPTERS_ENDLESS = (() => {
     cast: {
       mama:       { title: "Mama Moa",      species: FOCUS, manual: true, pitch: 0.85 },
       papa:       { title: "Papa Moa",      species: FOCUS, manual: true },
-      friendMama: { title: "the neighbour hen", species: FOCUS, manual: true, pitch: 0.9 },
+      friendMama: { title: "the neighbour female", species: FOCUS, manual: true, pitch: 0.9 },
       friendPapa: { title: "the neighbour",  species: FOCUS, manual: true },
       pukepuke:   { title: "Pukepuke",      species: FOCUS, manual: true, scale: 0.6 },
       koukou:     { title: "Koukou",        species: FOCUS, manual: true, scale: 0.6 }
@@ -293,7 +293,7 @@ const CHAPTERS_ENDLESS = (() => {
           tally,
           { say: [
             ['guide', "The two families are home on the tops, an egg in each nest. From here the years go round, and the same birds live through them.", { lit: ['nests'] }],
-            ['guide', "Herds are small and grow slowly: a hen lays one egg, and a chick takes three years to grow up. Tap any animal to see who it is and follow it.", { lit: [FOCUS] }],
+            ['guide', "Herds are small and grow slowly: a female lays one egg, and a chick takes three years to grow up. Tap any animal to see who it is and follow it.", { lit: [FOCUS] }],
             ['guide', "Storms, pātōtara and wharariki are what you have. Nothing here is safe from dying out, and the Pouākai must eat too.", { lit: ['haasts_eagle'] }]
           ] }
         ] },
@@ -391,7 +391,7 @@ const CHAPTERS_ENDLESS = (() => {
       { when: { extinct: 'focus' }, reason: "The upland moa are gone from the tops, in year {year}." },
       { when: (x) => { const u = uplands(x); return u.length > 0 && !u.some(m => m.isFemale) &&
                          !x.runner.sim.eggs.some(e => e.alive && !e.hatched && e.parentSpecies === FOCUS); },
-        reason: "No upland hen is left on the tops, in year {year}." }
+        reason: "No female upland moa is left on the tops, in year {year}." }
     ],
 
     goals: [],

@@ -53,6 +53,9 @@ class Simulation {
     // The Pouākai pairs' eyries (mechanics.eagleLife, mauri_eyrie.js): drawn with the nests.
     this.eyries = [];
 
+    // Butterflies about the flowering plants near the view (mauri_butterflies.js): scenery only.
+    this.butterflies = [];
+
     this._speciesStableTimes = {};
     this.speciesLastAlive = {};
 
@@ -1799,7 +1802,8 @@ class Simulation {
     
     // Update other entity types
     this._updateOtherEntities(mauri, dt);
-    
+    if (typeof BUTTERFLIES !== 'undefined') BUTTERFLIES.update(this, dt);
+
     this._updateSpeciesStability(dt);
 
     // Predator-prey coupling: the top-down eagle controller (eagle numbers track the moa
@@ -2053,6 +2057,7 @@ class Simulation {
       site.playerMade = true;
       site.forSpecies = watch.speciesKey;
       site.createdCycle = this.game ? this.game.cycle : 0;
+      site.foundedAt = this.game ? (this.game.playTime || 0) : 0;   // (the newest is preferred: QUADRANTS._newestNest)
       this.nestingSites.push(site);
       this._invalidateCache();
       if (watch.grove) {
@@ -2523,6 +2528,8 @@ class Simulation {
     this._renderOwnPlants(this.treePlants, 30, inView, _own, _ga);
     // Layer 5b: plants outlined over the foliage (PLANT_OVER_OUTLINE: wharariki).
     if (_own.plants >= 1) this._renderFiltered(this.groundPlants, 0, Simulation._overOutline, false, inView, 'renderOverOutline');
+    // Layer 5c: butterflies (mauri_butterflies.js), over the shrubs they flutter round.
+    if (this.butterflies.length) this._renderFiltered(this.butterflies, 30, null, true, inView, 'render');
 
     // Layer 6: Eagles, over the trees in flight (aliveCheck true so a just-starved bird stops
     // drawing immediately instead of lingering until the next cleanup pass). One about to take
@@ -2632,6 +2639,7 @@ class Simulation {
     this._collectCast(this.eggs, cast, inView, lift, null);
     if (this.shells && this.shells.length) this._collectCast(this.shells, cast, inView, lift, null);
     this._collectCast(this.moas, cast, inView, lift, null);
+    if (this.butterflies.length) this._collectCast(this.butterflies, cast, inView, lift, null);
     for (const type in this.otherEntities) {
       this._collectCast(this.otherEntities[type], cast, inView, lift, null);
     }

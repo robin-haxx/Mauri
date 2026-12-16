@@ -86,6 +86,11 @@ const EntitySprites = {
     takeoff: [],
     fly: []
   },
+  // The butterflies' wingbeat (mauri_butterflies.js): seen from straight above, head to the
+  // right. 16 frames, played in BUTTERFLY.CYCLE's order.
+  butterfly: {
+    fly: []
+  },
   loaded: false,
   loadAttempted: false,
   
@@ -195,6 +200,11 @@ const EntitySprites = {
       this.keaAnim.fly.push(loadImage(`${spritePath}kea_fly${i}.png`, () => {},
         () => console.warn(`Could not load kea_fly${i}.png`)));
     }
+    for (let i = 0; i < 16; i++) {
+      const n = String(i).padStart(2, '0');
+      this.butterfly.fly.push(loadImage(`${spritePath}Butterfly/butterfly_${n}.png`, () => {},
+        () => console.warn(`Could not load butterfly_${n}.png`)));
+    }
 
     this.loaded = true;
   },
@@ -257,6 +267,11 @@ const EntitySprites = {
   getKeaFlightSprite(pose, i) {
     const set = this.keaAnim[pose], s = set && set[i];
     return this.isValid(s) ? s : this.getKeaSprite();
+  },
+  // A butterfly's frame i (0..15); null while loading.
+  getButterflySprite(i) {
+    const s = this.butterfly.fly[i];
+    return this.isValid(s) ? s : null;
   },
   getKakaSprite()   { return this.isValid(this.flyers.kaka)   ? this.flyers.kaka   : null; },
   getKakapoSprite() { return this.isValid(this.flyers.kakapo) ? this.flyers.kakapo : null; },

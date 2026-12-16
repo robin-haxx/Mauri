@@ -313,7 +313,7 @@ const EAGLE_LIFE = {
     n._assignEagleNest(e, x, y);
     n.eagles.push(e);
     n._invalidateCache();
-    if (n.game) n.game.addNotification('A Pouākai flies in over the edge, hunting new ground.', 'info');
+    if (n.game) n.game.addNotification('A Pouākai flies in over the edge.', 'info');
   }
 };
 

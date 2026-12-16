@@ -4,7 +4,7 @@
 // A stand-in is a set of skills, each one thing a player can do with the mode's tools:
 //
 //   cover   a moa of the year's kind is hunted: after `react` seconds, a storm over it (the nearest
-//           one moved, else a new one)
+//           one moved, else a new one: where the sky keeps the storms, the year's call, STORM_SKY)
 //   guide   as the herd sets off for the glade or for home, a storm ahead of it on its way
 //   feed    a hungry moa of the year's kind with nothing grown near it: a patch of the season's
 //           food beside it, sprouted at once
@@ -30,7 +30,7 @@
 // what a player pays and is refused where a player is refused. A stand-in acts at most once every
 // `pace` seconds, and looks round every half second.
 // ============================================================================
-/* global game, QUADRANTS, RAIDS, Plant, LEVEL_MECHANICS, YEAR_CROSSING, random */
+/* global game, QUADRANTS, RAIDS, Plant, LEVEL_MECHANICS, YEAR_CROSSING, STORM_SKY, random */
 'use strict';
 
 const all = { cover: 1, guide: 1, feed: 1, nest: 1, raid: 1, bird: 1 };
@@ -113,14 +113,16 @@ class Player {
     }
     return null;
   }
-  storm(x, y) {   // a storm here: the nearest moved, else a new one
+  storm(x, y) {   // a storm here: the nearest moved, else a new one (the year's call, where the sky keeps them)
     const s = this.patches('Storm').sort((a, b) => Math.hypot(a.pos.x - x, a.pos.y - y) - Math.hypot(b.pos.x - x, b.pos.y - y))[0];
     if (s && game.mauri.canAfford(game._moveCost(s))) {
       return this.pay('move Storm', () => { game.movingPlaceable = s; const ok = game.tryDropMove(x, y); game.movingPlaceable = null; return ok; });
     }
+    if (this.skyStorms()) return STORM_SKY.callsLeft(game) > 0 && game.terrain.canPlace(x, y) && this.pay('call Storm', () => !!STORM_SKY.call(game, x, y));
     if (game.playTime < game._stormCooldownUntil) return false;
     return this.place('Storm', x, y);
   }
+  skyStorms() { return typeof STORM_SKY !== 'undefined' && STORM_SKY.on(); }
   // (Someone who covers keeps enough by for a storm.)
   spare(type) { return game.mauri.mauri - this.cost(type) >= (this.k.cover ? 45 : 0); }
 
@@ -164,7 +166,7 @@ class Player {
   }
 
   guide(S, key, prog) {
-    if (S.guide || !(key === 'autumn' || key === 'summer') || !this.has('Storm') || !this.spare('Storm')) return false;
+    if (S.guide || !(key === 'autumn' || key === 'summer') || !(this.has('Storm') || this.skyStorms()) || !this.spare('Storm')) return false;
     const walkers = this.moaOf([this.focusMoa()]).filter(m => m._boundFor && (m._boundFor.why === 'glade' || m._boundFor.why === 'home'));
     if (walkers.length < 2) return false;
     const c = { x: 0, y: 0, gx: 0, gy: 0 };

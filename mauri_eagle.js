@@ -576,6 +576,11 @@ class HaastsEagle extends Boid {
     // numbers to spare (see _leaveForOtherPrey). So hiding the family sends the eagle to the herd.
     const _away = _M.coverSendsEagleAway;
     const _prev = this.target;
+    // (The moa it was after is under cover and lost to it: a tip can answer that. PREY_HIDDEN)
+    if (_prev && _prev !== target && _prev.alive && _prev.inShelter && !_prev.isFlyer &&
+        simulation.game && simulation.game.tutorial && typeof TUTORIAL_EVENTS !== 'undefined') {
+      simulation.game.tutorial.fireEvent(TUTORIAL_EVENTS.PREY_HIDDEN, { eagle: this, moa: _prev, speciesKey: _prev.speciesKey });
+    }
     if (_away && _prev && _prev !== target && _prev.alive && _prev.inShelter && !_prev.isFlyer) {
       this._coverFoils = (this._coverFoils || 0) + 1;
       if (this._coverFoils >= (_away.after ?? 2) && this._leaveForOtherPrey(simulation, _prev.speciesKey, _away, _M)) {

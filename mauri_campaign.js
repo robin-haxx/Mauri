@@ -66,7 +66,12 @@ const CAMPAIGN = {
     t5:  { label: '5',  title: "The crowded forest", level: 'journey_kaka',           needs: ['t2f'], years: 1 },
     t6:  { label: '6',  title: "The crested one",  level: 'journey_crested',          needs: ['t5'], years: 1 },
     t6f: { label: '6f', title: "Giant moa",        level: 'journey_giants',           needs: ['t6'], years: 8, freePlay: true },
-    t7:  { label: '7',  title: "Paths meet",       level: 'journey_meeting',          needs: ['t4f', 't6f'], years: 1 },
+    // (For now tile 7 is Endless Simulation on its Hard years rules, open to all: `open` skips
+    // `needs` and the release's end, and `rules` is the rule set it puts in force. Start goes to
+    // the level's splash. The lesson written for it, journey_meeting, waits for stage G.)
+    // (`wide`: drawn on the menu as a long button with its title, in place of its label; and on
+    // the map its marker takes in the four places of 7f, the land it plays.)
+    t7:  { label: '7',  title: "Endless Simulation", level: 'endless_simulation', rules: 'hard', open: true, needs: ['t4f', 't6f'], wide: true },
     t7f: { label: '7f', title: "Endless",          level: null,                       needs: ['t7'] },
     qNE: { label: '7f', title: "year 2",           level: null,                       needs: ['t7'] },
     qNW: { label: '7f', title: "year 3",           level: null,                       needs: ['t7'] },
@@ -138,7 +143,7 @@ const CAMPAIGN = {
     { title: "Together",            path: 'together', tiles: ['t1', 't2', 't2f'] },
     { title: "West with Koukou",    path: 'west',     tiles: ['t3', 't4', 't4f'] },
     { title: "North with Pukepuke", path: 'north',    tiles: ['t5', 't6', 't6f'] },
-    { title: "The paths meet",      path: 'together', tiles: ['t7', 't7f', null] }
+    { title: "The paths meet",      path: 'together', tiles: ['t7', null, null] }   // (7f to come: tile 7 is the one option for now)
   ],
   // The lines between groups: 2f opens both 3 and 5; 7 needs both 4f and 6f (the same shapes:
   // 4f drops round to 7 as 2f does to 5, and 6f runs straight across to it as 2f does to 3).
@@ -159,7 +164,7 @@ const CAMPAIGN = {
     t5:  "Pukepuke gets help from kākā.",
     t6:  "A plan to get Kiki back?",
     t6f: "Help Pukepuke get the kea on his side.",
-    t7:  "The counter-raid.",
+    t7:  "Four places that live on as the ice ages. Grow the kōkako to win.",
     t7f: "Endless Mode, "
   },
   // The upper South Island graphic behind the tiles (sprites/journey_map.svg, traced from
@@ -173,7 +178,7 @@ const CAMPAIGN = {
   place(id) {
     const M = this.MAP;
     let col = 1, row = 1, span = 1;
-    if (id === 't7f') { col = 0.5; row = 0.5; span = 2; }
+    if (id === 't7f' || (this.TILES[id] && this.TILES[id].wide)) { col = 0.5; row = 0.5; span = 2; }
     else for (const c of this.CELLS) if (c.tiles.includes(id)) { col = c.col; row = c.row; }
     return { u: (M.x0 + col * M.pitch) / M.w, v: (M.y0 + row * M.pitch) / M.h, s: span * M.pitch / M.w };
   },
@@ -292,6 +297,12 @@ const CAMPAIGN = {
   toggleOpenAll() { this.record.openAll = !this.record.openAll; this.save(); },
 
   // ---- The map ------------------------------------------------------------------------------
+  // A tile's level made ready to start: the tile's rule set put in force, where it names one
+  // (tile 7: Endless Simulation's Hard years). For this visit only, not kept as the level's choice.
+  useTileRules(id) {
+    const t = this.TILES[id], def = t && t.level && typeof LEVEL_REGISTRY !== 'undefined' ? LEVEL_REGISTRY.get(t.level) : null;
+    if (t && t.rules && def && def.ruleSets && def.rules !== t.rules) def.ruleSets.use(t.rules);
+  },
   tile(id) { return this.TILES[id]; },
   tileOf(levelId) { for (const id in this.TILES) if (this.TILES[id].level === levelId) return id; return null; },
   isWon(id) {
@@ -301,7 +312,7 @@ const CAMPAIGN = {
   isOpen(id) {
     const t = this.TILES[id];
     if (!t || !t.level || this.isClosed(id)) return false;
-    return !!this.record.openAll || t.needs.every(n => this.isWon(n));
+    return !!this.record.openAll || !!t.open || t.needs.every(n => this.isWon(n));
   },
 
   // THE RELEASE'S END. The tiles after LAST_PLAYABLE (in GROUPS order) are shown on the menu,
@@ -315,7 +326,7 @@ const CAMPAIGN = {
   },
   // Past the release's end, whoever is playing (a tile in no group counts as past it).
   isPastEnd(id) {
-    if (!this.LAST_PLAYABLE) return false;
+    if (!this.LAST_PLAYABLE || (this.TILES[id] && this.TILES[id].open)) return false;
     const order = this.GROUPS.flatMap(g => g.tiles).filter(Boolean);
     const i = order.indexOf(id);
     return i < 0 || i > order.indexOf(this.LAST_PLAYABLE);

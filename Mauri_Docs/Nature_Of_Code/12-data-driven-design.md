@@ -655,7 +655,7 @@ When the attempt ends, won, lost, or left, `Game._closeAttempt` hands `SAVEGAME.
 
 ### The save as a file
 
-Settings on the level select has **Export save** and **Import save**. `SAVEGAME.snapshot()` gathers `PROGRESS.toJSON()`, the journey's record and two display preferences into one object with a `format` tag and a `version`, and `exportToFile()` hands it to the browser as a download (a `Blob` and an `<a download>` link). Importing reads the file with a `FileReader`, checks the tag (`SAVEGAME.parse`), keeps the save it's about to replace under its own key, and only then writes the new one, so **Undo import** can put the old one back. That order, *check, back up, then overwrite*, is the habit to copy whenever a player's file replaces a player's data.
+Settings on the level select has **Export save** and **Import save**. `SAVEGAME.snapshot()` gathers `PROGRESS.toJSON()`, the journey's record and the player's settings into one object with a `format` tag and a `version`, and `exportToFile()` hands it to the browser as a download (a `Blob` and an `<a download>` link). Importing reads the file with a `FileReader`, checks the tag (`SAVEGAME.parse`), keeps the save it's about to replace under its own key, and only then writes the new one, so **Undo import** can put the old one back. That order, *check, back up, then overwrite*, is the habit to copy whenever a player's file replaces a player's data.
 
 The game saves only progress, not a level in mid-play. Saving a running simulation would mean turning every moa, plant and timer into plain data and back again. It's possible, and it's a real project. If you want to attempt it, the data-driven structure helps: a moa is mostly a species key plus a dozen numbers.
 

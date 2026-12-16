@@ -269,7 +269,9 @@ picking up future tasks. The other docs:
   levels, best scores, per-level stats, high scores (with seeds) and an attempt log.
 - **`mauri_save.js`**; `SAVEGAME`: every attempt runs on a seed (fresh, replayed, or
   `?seed=`); `record()` logs each attempt's result; Export/Import save (Settings) writes
-  PROGRESS + the journey record + display prefs as one JSON file, with Undo import.
+  PROGRESS + the journey record + every saved setting (`PREF_KEYS`) as one JSON file, with
+  Undo import (which also puts the settings back exactly). Its buttons act on release, so the
+  file picker opens on touch screens too.
 - **`levels/level_01_kahurangi.js`** and **`levels/level_02_glacial_kahurangi.js`**; the
   original prototypes. Level 1 is the single-species intro with classic static goals;
   Level 2 is the glacial-maximum level (multi-species balance, a **4-phase** structure,
@@ -279,7 +281,7 @@ picking up future tasks. The other docs:
   Endless Simulation, a second endless mode on Free Play's land, on the story levels' rules: all
   four quadrants live on off-screen (`mechanics.livingQuadrants`), a few moa go on with the view
   each year, and herds winter at glades set into the land. Its start screen offers rule sets
-  (`ENDLESS_SIM_RULES`: First build, Tuned, Tended, Living land, Emergent; see `LIVING_WORLD_PLAN.md`), which
+  (`ENDLESS_SIM_RULES`: First build, Tuned, Tended, Living land, Emergent, Hard years; see `LIVING_WORLD_PLAN.md`), which
   switch on the self-seeding favoured plants (`mechanics.favouredSpread`), the pātōtara patch as the
   berry cache whose grown berries feed any moa well (`mechanics.berryPatch`), kea raids that go by
   the kea's numbers and let enough of them take a nest (`keaRaid.margin`, `keaRaid.takeover`,
@@ -294,7 +296,10 @@ picking up future tasks. The other docs:
   The endless levels' start screen also sets the start zoom (`START_ZOOM` in `mauri_sketch.js`),
   which goes with the seed. A kind gone from the quadrant in view, and one bush moa out-competing
   the other at a year's start, are said large over the land (`QUADRANTS._watchKinds`,
-  `Game._sayOutCompeting`, through `Game.sayBig`).
+  `Game._sayOutCompeting`, through `Game.sayBig`). The storm is not a tool there: the sky keeps one
+  up on high ground and the player calls one more a year (`mechanics.skyStorms`, `STORM_SKY` in
+  `mauri_skies.js`), in a Storms mode beside a Follow mode, two buttons at the bottom left of the
+  land (`Game.stormMode`, `Game.followMode`, `GameUI.renderModeButtons`).
 - **`levels/level_freeplay_kahurangi.js`**; Free Play (*Mutunga-kore*), the endless mode.
   A four-year loop of focus species across a 2×2 world grid, a deepening glacial climate,
   per-year toolbars. See `FREEPLAY_PLAN.md` and `YEARS_PLAN.md`.
@@ -411,7 +416,8 @@ just renders the current objectives.
 chapter's moments ease it with `cameraTo`. A level with `userCamera: true` also hands it to the
 player (`mauri_sketch.js`, "THE PLAYER'S CAMERA"): `zoomStep` (the HUD's zoom pair, + and -),
 `zoomWheel`, a drag to pan (`_updatePan`), a tap on an animal to select and follow it
-(`selectAnimal`; its label comes from the animal's `describe()`), and, with
+(`selectAnimal`; its label comes from the animal's `describe()`; on a level with a Follow mode,
+only in that mode: `Game.canFollow`), and, with
 `mechanics.huntCamera`, a view that eases to a hunt and back (`_onHuntStart`). It never touches
 the simulation and costs a few numbers a frame. A press on the land is decided on release on
 these levels (a pan, a tap on an animal, or a tap on a plant), so a drag never lures the moa.

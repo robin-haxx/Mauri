@@ -370,6 +370,37 @@ const PLANS = {
   final: {
     seeds: '301-310', years: 12, players: ['none', 'learner', 'good', 'good-bird'],
     variants: { now: { players: ['learner', 'good'] }, tuned: { rules: 'tuned' } }
+  },
+
+  // Hard years, round 3 (2026-12-16): the user's runs left to themselves lasted 9 and 13 years. A land
+  // nobody tends should be over by year 8; one well kept should last 16 and more. Round 3 makes up the
+  // year's herd to three, hardens the land from year 5, has the Pouākai hunt as hard out of view and
+  // get hungry faster (0.0165); and it keeps the herd in view from being sent next door (keepHerd),
+  // gives up a walk that gets nowhere (walkGain), and brings moa in only where the land leads somewhere
+  // (entryReach). `hard6none` plays nobody on 24 seeds at three hungers (the last is round 3's);
+  // `hard6r2` plays round 2 as it was, and with the three fixes; `hard6` plays the stand-ins who tend,
+  // and one who stops at year 12, for 24 years. (ENDLESS_BENCH.md section 14.)
+  hard6none: {
+    seeds: '61-84', years: 12, players: ['none'],
+    variants: {
+      'hunger 0.0143': { rules: 'hard', eagleHungerRate: 0.0143 },
+      'hunger 0.0155': { rules: 'hard', eagleHungerRate: 0.0155 },
+      'hunger 0.0165': { rules: 'hard' }
+    }
+  },
+  hard6r2: {
+    seeds: '61-84', years: 12, players: ['none'],
+    variants: {
+      'round 2': { rules: 'hard', keepHerd: false, walkGain: 0, entryReach: 0, 'floors.focus': 4, awayHunt: 0.5, eagleHungerRate: 0.0095, 'hardening.from': 9 },
+      'round 2, fixes in': { rules: 'hard', 'floors.focus': 4, awayHunt: 0.5, eagleHungerRate: 0.0095, 'hardening.from': 9 }
+    }
+  },
+  hard6: {
+    seeds: '61-68', years: 24, players: ['tender+pair', 'learner+tend', 'tender', 'learner', 'tender-idle12'],
+    variants: {
+      'hunger 0.0155': { rules: 'hard', eagleHungerRate: 0.0155 },
+      'hunger 0.0165': { rules: 'hard' }
+    }
   }
 };
 

@@ -59,6 +59,29 @@ function keaNestRested(sim, egg) {
   return false;
 }
 
+// One raid at a time (mechanics.keaRaid.oneAtATime: the seconds after a raid ends before another
+// may open; null, the default, leaves raids free to overlap). While a raid counts down, the kea go
+// only for its nest, to join it, and when it has ended none opens until those seconds are up.
+// Without it each egg had a raid of its own, so two eggs in one nest, or nests side by side,
+// counted down on top of each other. (RAIDS is the quadrant's own: QUADRANTS.inside.)
+function keaRaidOneAtATime() {
+  const M = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS ? LEVEL_MECHANICS : {};
+  return (M.keaRaid && M.keaRaid.oneAtATime != null) ? M.keaRaid.oneAtATime : null;
+}
+// The raid counting down at this egg's nest (or at the egg, where it has none), or null.
+function keaRaidAtNest(egg) {
+  for (const r of RAIDS.list) {
+    if (r.done) continue;
+    if (r.egg === egg || (r.site && r.site.alive !== false && r.site.isInRange && r.site.isInRange(egg.pos))) return r;
+  }
+  return null;
+}
+// True when the rule keeps the kea off this egg: another nest has a raid on, or one has just ended.
+function keaRaidHeld(egg) {
+  if (keaRaidOneAtATime() == null || typeof RAIDS === 'undefined' || !RAIDS.busy()) return false;
+  return !keaRaidAtNest(egg);
+}
+
 function nearestRaidableEgg(sim, x, y, reach) {
   if (!sim || !sim.getNearbyEggs) return null;
   const eggs = sim.getNearbyEggs(x, y, reach);
@@ -67,7 +90,7 @@ function nearestRaidableEgg(sim, x, y, reach) {
     const e = eggs[i];
     if (!e.alive || e.hatched || e._story) continue;   // (a story's egg is the story's: 2f's Pipi)
     if (e.offspringType && e.offspringType !== 'moa') continue;
-    if (keaNestRested(sim, e)) continue;
+    if (keaNestRested(sim, e) || keaRaidHeld(e)) continue;
     const dx = e.pos.x - x, dy = e.pos.y - y, d2 = dx * dx + dy * dy;
     if (d2 <= bestSq) { bestSq = d2; best = e; }
   }
@@ -353,11 +376,14 @@ class Kea extends Kereru {
 
   // What draws a kea from afar: a Berry Cache, or (keaBerryLureRadius, a level flag) a patch of
   // pātōtara the player has grown and sprouted, whose berries kea come for. 0 = not a lure.
+  // (mechanics.berryPatch.placed: a patch draws them from the moment it is set down, sprouted or
+  // not, as a Berry Cache does.)
   _lureRange(p) {
     if (!p || !p.alive) return 0;
     if (p.type === 'keaLure') return (p.def && p.def.keaAttractRadius) || 520;
     const berryR = (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.keaBerryLureRadius) || 0;
-    if (berryR && p.type === 'patotara' && !p.unsprouted) return berryR;
+    const placed = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.berryPatch && LEVEL_MECHANICS.berryPatch.placed;
+    if (berryR && p.type === 'patotara' && (!p.unsprouted || placed)) return berryR;
     return 0;
   }
 
@@ -774,6 +800,7 @@ class Kea extends Kereru {
       if (!e.alive || e.hatched || e._story) continue;
       if (e.offspringType && e.offspringType !== 'moa') continue;   // only moa nests
       if (keaNestRested(sim, e)) continue;                          // (raided a moment ago)
+      if (keaRaidHeld(e)) continue;                                 // (a raid on elsewhere: one at a time)
       const dx = e.pos.x - px, dy = e.pos.y - py, d2 = dx * dx + dy * dy;
       if (d2 < bestSq) { bestSq = d2; best = e; }
     }
@@ -843,13 +870,18 @@ class Kea extends Kereru {
   // for all of them: the first takes the egg, or every one of them is driven off.
   _joinStandoff(sim, egg, site) {
     const g = sim.game, moaR = (LEVEL_MECHANICS.keaRaid && LEVEL_MECHANICS.keaRaid.moaRadius) ?? 90;
-    let raid = RAIDS.find(egg);
+    // (One at a time, keaRaidOneAtATime: the raid at this nest whichever egg it is on, and none
+    // opened while another counts or has only just ended; a kea that came anyway lets it be.)
+    const alone = keaRaidOneAtATime();
+    let raid = alone != null ? keaRaidAtNest(egg) : RAIDS.find(egg);
+    if (!raid && alone != null && RAIDS.busy()) { this._raidCooldown = Math.max(this._raidCooldown, 60); return; }
     if (!raid) {
       const at = site ? { x: site.pos.x, y: site.pos.y } : { x: egg.pos.x, y: egg.pos.y };
       const kea = [];
       const rc = LEVEL_MECHANICS.keaRaid || {};
       raid = RAIDS.open(g, {
-        key: egg, egg, kea, at, radius: moaR, sec: keaRaidRollSec(), attacker: 'kea', defender: egg.parentSpecies || 'upland_moa',
+        key: egg, egg, site, kea, at, radius: moaR, sec: keaRaidRollSec(), attacker: 'kea', defender: egg.parentSpecies || 'upland_moa',
+        after: alone || 0,
         mana: rc.mana, quiet: !!rc.teach,   // (keaRaid.mana: the level's own; teach: it says how itself)
         attackers: () => kea.filter(k => k.alive && k._standoff === raid).length,
         // (Only the nest's own kind defend it, and are shown: another herd by it is no help.)
@@ -868,7 +900,7 @@ class Kea extends Kereru {
             // (Enough of them over the nest's moa: they take the nest, Simulation.keaTakeNest.)
             if (sim.keaTakeNest && sim.keaTakeNest(site, here.length, guard) && g && g.addNotification) {
               const name = g._freeplaySpeciesName ? g._freeplaySpeciesName(egg.parentSpecies) : 'moa';
-              g.addNotification(`${here.length} kea took the ${name} nest from ${guard}. It's theirs through next season.`, 'error');
+              g.addNotification(`${here.length} kea took the ${name} nest from ${guard}.`, 'error');
             }
           } else {
             for (const k of here) k._raidLost(sim, egg);

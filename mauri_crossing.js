@@ -37,7 +37,9 @@ const YEAR_CROSSING = {
     storm: { radius: 64, sec: 45 },
     eagleHunger: 8,
     goalGrowth: { moa: 2, bird: 2 },
-    goalCap: {}
+    goalCap: {},
+    walkGain: 0,         // a walk counts as getting on when it is this much nearer (Moa._keepWalking; 0: as first built)
+    entryReach: 0        // a way in over the edge must lead this far onto the land, by a fine flood (_leadsIn; 0: as first built)
   },
   EDGE_INSET: 16,      // how far in from the edge the first of them stands
   ARRIVE_WITHIN: 50,   // a walker this near the place it was going is home
@@ -210,7 +212,7 @@ const YEAR_CROSSING = {
     m._unreachable = null;
     const a = random(TWO_PI), d = home.ring ? random(home.ring * 0.6, home.ring) : random(0, 22);
     m._boundFor = { x: home.x + Math.cos(a) * d, y: home.y + Math.sin(a) * d, r: home.ring ? 26 : this.ARRIVE_WITHIN,
-                    tries: this.WALK_TRIES, why: home.ring ? 'glade' : 'home' };
+                    tries: this.WALK_TRIES, why: home.ring ? 'glade' : 'home', gain: C.walkGain };
   },
 
   _anywhere(sim) {
@@ -225,18 +227,45 @@ const YEAR_CROSSING = {
     const R = t.landRegions('now');
     const walkable = R.sizes.reduce ? R.sizes.reduce((a, b) => a + b, 0) : 0;
     const vertical = side === 'east' || side === 'west', len = vertical ? H : W;
+    const reach = (this.cfg() || {}).entryReach || 0;
     let best = null, bestD = Infinity;
     for (let inset = this.EDGE_INSET; inset <= 88 && !best; inset += 24) {   // (sea or ice on the edge: a little further in)
+      const ways = [];
       for (let s = 24; s <= len - 24; s += 8) {
         const p = vertical ? { x: side === 'east' ? W - inset : inset, y: s } : { x: s, y: side === 'south' ? H - inset : inset };
         if (!t.isWalkable(p.x, p.y)) continue;
         const id = t.regionAt(p.x, p.y);
         if (id < 0 || R.sizes[id] < walkable * 0.15) continue;
         const d = Math.abs(s / len - along);
-        if (d < bestD) { bestD = d; best = p; }
+        if (reach) ways.push({ p, d });
+        else if (d < bestD) { bestD = d; best = p; }
       }
+      // (With entryReach, the nearest that leads onto the land: the regions are coarse, and take a
+      // pocket behind a thin ridge, or a sliver by a corner, for open ground. Hard years, seed 62: a
+      // made-up pair brought into a walled pocket of the south-east starved there; seed 67, a pair
+      // set down by the north-east corner never moved from it.)
+      if (reach) best = (ways.sort((a, b) => a.d - b.d).find(w => this._leadsIn(sim, w.p, reach)) || {}).p || null;
     }
     return best;
+  },
+
+  // Whether walkable ground leads from p to somewhere `reach` away from it: a flood over the land in
+  // six-unit steps, given up as leading somewhere after 4000 of them.
+  _leadsIn(sim, p, reach) {
+    const t = sim.terrain, step = 6, far = (reach / step) ** 2, seen = new Set([0]), todo = [[0, 0]];
+    for (let k = 0; k < todo.length && seen.size < 4000; k++) {
+      const [i, j] = todo[k];
+      for (const [a, b] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) {
+        const key = a * 4096 + b;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const x = p.x + a * step, y = p.y + b * step;
+        if (!sim.isInBounds(x, y, 4) || !t.isWalkable(x, y)) continue;
+        if (a * a + b * b >= far) return true;
+        todo.push([a, b]);
+      }
+    }
+    return seen.size >= 4000;
   },
 
   // The ground a herd heads for: within the walk's reach of the edge, joined to where it stands

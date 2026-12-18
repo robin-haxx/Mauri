@@ -47,6 +47,10 @@ function _browserFontRenderPath(line, x, y, options) {
 }
 
 let tutorialMantisSprite = null;
+// The loading screen's vine (sprites/Vine/): 25 frames of a branch growing left to right, then
+// fading, played on a loop above the progress bar (Game.renderLoading).
+let loadingVineFrames = [];
+const LOADING_VINE = { frames: 25, fps: 12 };
 let splashScreenMoa = null;
 // The upper South Island, behind the journey's tiles (level select). A vector traced from
 // sprites/journey_map.png by tools/trace_map.js; Game._journeyMapRaster draws it at the size
@@ -160,7 +164,7 @@ const GRAPHICS_LEVELS = [
   { id: 'medium', name: 'Medium', blurb: 'The classic topographic look' },
   { id: 'high', name: 'High', blurb: 'Light, air and weather that turn with the seasons' }
 ];
-const HIGH_STYLES = ['seasons', 'tuhi'];
+const HIGH_STYLES = ['seasons', 'topo'];
 
 function graphicsHighOK() { return typeof GLStyle !== 'undefined' && GLStyle.available(); }
 
@@ -307,6 +311,10 @@ function preload(){
   journeyMapSvg = new Image();   // (not loadImage: that would fix it at the SVG's own pixel size)
   journeyMapSvg.src = 'sprites/journey_map.svg';
   tutorialMantisSprite = loadImage('sprites/mantis_talk.png');
+  for (let i = 0; i < LOADING_VINE.frames; i++) {
+    loadingVineFrames.push(loadImage(`sprites/Vine/vine_${String(i).padStart(2, '0')}.png`, () => {},
+      () => console.warn(`Could not load vine_${i}.png`)));
+  }
 
   loadPlaceableSprites();
   loadEntitySprites();
@@ -318,7 +326,7 @@ function preload(){
 // ============================================
 const CONFIG = {
   // ===== ENGINE CONSTANTS (never change between levels) =====
-  version: 'alpha 2.5 (VERTICAL SLICE WITH EMERGENT GAMEPLAY)',
+  version: 'alpha 3.0 [ENDLESS SIMULATION]',
 
   // The SHORT edge of the canvas is always 1080 (referenceHeight is kept as the name for
   // backwards compatibility). In landscape the short edge is the height; in portrait it is the
@@ -707,7 +715,11 @@ const SPROUT_TAP_MAX_MS = 450;
 // the patch, one moa out-competing another).
 const CATCH_CAPTION_MS = 2800;
 // Their colours, by what they say.
-const BIG_WORDS_COL = { catch: [255, 214, 196], gone: [255, 168, 150], compete: [255, 226, 150], hard: [196, 226, 255] };
+const BIG_WORDS_COL = { catch: [255, 214, 196], gone: [255, 168, 150], compete: [255, 226, 150], hard: [196, 226, 255],
+                        thriving: [150, 245, 150] };
+// A tone said larger, and longer, than the rest (the forest-thriving win's lines: Game._keepPlayingThriving).
+const BIG_WORDS_SIZE = { thriving: 1.35 };
+const BIG_WORDS_MS = { thriving: 4200 };
 
 // Terrain resolution options for the splash-screen slider (left to right).
 // Low resolutions coarsen the terrain cells (pixelScale) rather than
@@ -1373,6 +1385,9 @@ class MauriManager {
 // is added last by renderLevelSelect. A section with no levels isn't drawn.
 // The player's zoom steps (Game.zoomStep): the whole land, then three closer views.
 const USER_ZOOMS = [1, 1.5, 2.25, 3.2];
+// How far from an animal a tap still picks it out, in screen px at the whole land's zoom: any
+// tap, and one in the Follow mode, where nothing else takes a tap (Game._animalAt).
+const ANIMAL_TAP_REACH = 20, FOLLOW_TAP_REACH = 34;
 
 const MENU_SECTIONS = [
   { key: 'journey',  label: "The journey", style: 'journey' },   // the map of tiles (mauri_campaign.js)
@@ -1419,6 +1434,11 @@ class Game {
     this.selectedPlaceable = null;
     this.placePreview = null;
     this._stormCooldownUntil = 0;
+    // The Storms and Follow modes (mechanics.skyStorms, mechanics.followMode: the buttons at the
+    // bottom left of the land), and the storms called this year ({ year, used }: STORM_SKY).
+    this.stormMode = false;
+    this.followMode = false;
+    this._stormCalls = null;
 
     // Touch-and-hold move: press a placed item for ~1s to pick it up, click
     // to set it down elsewhere for half its mauri price.
@@ -1556,6 +1576,7 @@ class Game {
     this._loadingProgress = 0;        // target fill [0..1] (jumps a notch per chunk)
     this._loadingShownProgress = 0;   // eased fill actually drawn (smooths the notches)
     this._loadingLabel = 'Preparing the ecosystem';
+    this._loadingT0 = millis();       // the vine's loop runs on the clock (a chunk may hold a frame up)
   }
 
   // The ordered chunks that stand up a level: terrain (as sub-steps), then the
@@ -1699,6 +1720,7 @@ class Game {
   // land (no world grid, or the next tile's area outside it) just starts, as before.
   _journeyOnward(levelId) {
     const t = this.terrain, wg = CONFIG.worldGrid, C = (typeof CAMPAIGN !== 'undefined') ? CAMPAIGN : null;
+    if (C) C.useTileRules(C.tileOf(levelId));   // (a tile with a rule set: tile 7's Hard years)
     const cell = C && C.landCell(C.tileOf(levelId));
     const col = (cell && wg && wg.land) ? cell[0] - wg.land.col : -1;
     const row = (cell && wg && wg.land) ? cell[1] - wg.land.row : -1;
@@ -1841,6 +1863,8 @@ class Game {
     this._yearsSurvived = 0;
     this._flyerFocusTargets = {};     // reset the flighted-bird goal ramp for a fresh run
     this._runEndedByChoice = false;   // fresh run: not a player-ended run
+    this._thrivingWon = false;        // fresh run: the stretch goal's win not yet had (_winForestThriving)
+    this._thrivingCard = false;
     this._resetRunStats();            // Free Play stats-export accumulator (see exportFreeplayStats)
     this._yearTransition = null;      // clear any in-flight area transition on (re)load
     this._areaMoaBest = {};           // per-area species memory for the year-start reset (fresh run)
@@ -1858,6 +1882,7 @@ class Game {
     this._mastGoalStartEarned = 0;
     this._globalCooldownUntil = {};
     this._stormCooldownUntil = 0;   // reset per level load, else a restart starts mid-cooldown
+    this.stormMode = false; this.followMode = false; this._stormCalls = null;
     // Tools a level keeps locked (greyed out) until it unlocks them (see unlockTool).
     this._lockedTools = new Set();
     this._toolUnlockFrame = {};
@@ -2259,11 +2284,12 @@ class Game {
     return true;
   }
 
-  // The animal drawn nearest a world point, within a finger's width: a moa, a bird or an eagle.
-  _animalAt(tx, ty) {
+  // The animal drawn nearest a world point, within a finger's width (`px`, screen px at the whole
+  // land's zoom): a moa, a bird or an eagle.
+  _animalAt(tx, ty, px = ANIMAL_TAP_REACH) {
     const sim = this.simulation;
     if (!sim) return null;
-    const reach = 20 / Math.sqrt(Math.max(1, this.camera ? this.camera.zoom : 1));
+    const reach = px / Math.sqrt(Math.max(1, this.camera ? this.camera.zoom : 1));
     let best = null, bestD = reach * reach;
     const look = (list) => {
       if (!list) return;
@@ -2296,11 +2322,85 @@ class Game {
   clearSelection() { this._selected = null; this._follow = false; }
 
   // A tap on the land of a userCamera level, decided on release: on an animal, select it (or
-  // let it go if it was the one selected); else on a plant, rustle it as a tap always has.
+  // let it go if it was the one selected); else on a plant, rustle it as a tap always has. In the
+  // Storms mode a tap on open land calls the year's storm instead, and in the Follow mode only an
+  // animal takes a tap, from a little further off. Where the level has a Follow mode, an animal
+  // is picked out (and followed) only in it (canFollow).
   _tapAt(pc) {
-    const e = this._animalAt(pc.tx, pc.ty);
+    if (pc.call) { STORM_SKY.call(this, pc.tx, pc.ty); return; }
+    const e = this.canFollow() ? this._animalAt(pc.tx, pc.ty, pc.follow ? FOLLOW_TAP_REACH : ANIMAL_TAP_REACH) : null;
     if (e) { if (this._selected === e) { touchSound('release'); this.clearSelection(); } else this.selectAnimal(e); return; }
     if (pc.plantTap) this._tapPlant(pc.tx, pc.ty);
+  }
+
+  // ---- The Storms and Follow modes (mechanics.skyStorms, mechanics.followMode) --------------
+  // Two buttons (GameUI.renderModeButtons): STORMS, a circle right of the toolbar, and Follow at the
+  // bottom left of the land. One mode at a time.
+  // Storms: a press on a storm lifts it (drag it, or tap where it should go: its moveCost), and a
+  // tap on open land calls the year's storm (STORM_SKY.call). Esc or the button puts it away, and
+  // so does taking up a tool. Follow: a tap only picks out an animal to follow (_tapAt), so a tap
+  // meant for a bird can't shake, sprout or lift the plant beside it. It stays on until turned off.
+  // Following is the Follow mode's alone: outside it a tap on an animal does nothing, and turning
+  // the mode off (or Storms on) lets go of the animal followed (canFollow, _endFollowMode).
+  stormModeOn() { return !!this.stormMode && typeof STORM_SKY !== 'undefined' && STORM_SKY.on(); }
+  followModeOn() { return !!this.followMode && typeof LEVEL_MECHANICS !== 'undefined' && !!LEVEL_MECHANICS.followMode; }
+  // Whether a tap may pick out an animal to follow: on a level with a Follow mode, only in it; on
+  // another userCamera level (no Follow button), always, as before.
+  canFollow() {
+    const gated = typeof LEVEL_MECHANICS !== 'undefined' && !!LEVEL_MECHANICS.followMode;
+    return !gated || this.followModeOn();
+  }
+  // The Follow mode has just gone off: stop following, and drop the ring and the chip.
+  _endFollowMode() {
+    if (this._selected) this.clearSelection();
+  }
+
+  toggleStormMode(on = !this.stormMode) {
+    if (on && !(typeof STORM_SKY !== 'undefined' && STORM_SKY.on())) return;
+    if (!!this.stormMode === on) return;
+    this.stormMode = on;
+    if (on) {
+      if (this.followMode) { this.followMode = false; this._endFollowMode(); }
+      if (this.selectedPlaceable) this.cancelPlacement();
+      if (this.movingPlaceable && this.movingPlaceable.type !== 'Storm') this.cancelMove();
+      this._holdCandidate = null;
+      const n = STORM_SKY.callsLeft(this);
+      this.addNotification(n ? "Storms: tap the land to call a storm" : "Storms: press a storm to move it", 'info');
+    } else if (this.movingPlaceable && this.movingPlaceable.type === 'Storm') {
+      this.cancelMove();
+    }
+    touchSound(on ? 'press' : 'back');
+  }
+
+  toggleFollowMode(on = !this.followMode) {
+    if (!!this.followMode === on) return;
+    this.followMode = on;
+    if (on) {
+      this.stormMode = false;
+      if (this.selectedPlaceable) this.cancelPlacement();
+      this.cancelMove();
+      this._holdCandidate = null;
+      this._sproutPress = null;
+      this.addNotification("Follow: tap an animal", 'info');
+    } else {
+      this._endFollowMode();
+    }
+    touchSound(on ? 'press' : 'back');
+  }
+
+  // A press on the land in the Storms mode: on a storm (anywhere under it), lift it, to be dragged
+  // or tapped down; on open land, the tap that may call a storm (decided on release, as a pan
+  // when zoomed in may start there too).
+  _stormModePress(mx, my, tx, ty) {
+    if (this._yearTransition) return;   // (the view is moving on to the next place)
+    const s = this.simulation && this.simulation.stormAt(tx, ty, 6, 1);
+    if (s) {
+      this._beginMove(s);
+      if (this.movingPlaceable === s) this._moveDrag = { p: s, x0: mx, y0: my };
+      return;
+    }
+    if (this.userCameraOn()) this._panCand = { x0: mx, y0: my, lx: mx, ly: my, tx, ty, active: false, held: false, plantTap: false, call: true };
+    else STORM_SKY.call(this, tx, ty);
   }
 
   // A press on the land that moves more than a few pixels, with nothing in hand and the view
@@ -2482,23 +2582,26 @@ class Game {
   // The catch's words, over the top of the play area, fading in and out (CATCH_CAPTION_MS).
   _renderCatchCaption() {
     let c = this._catchCaption;
-    if (c && millis() - c.t0 > CATCH_CAPTION_MS) c = this._catchCaption = null;
+    if (c && millis() - c.t0 > (BIG_WORDS_MS[c.tone] || CATCH_CAPTION_MS)) c = this._catchCaption = null;
     if (!c && this._bigQueue && this._bigQueue.length) {
       const n = this._bigQueue.shift();
       c = this._catchCaption = { text: n.text, tone: n.tone, t0: millis() };
     }
     if (!c) return;
-    const t = millis() - c.t0;
-    const a = 255 * Math.min(1, t / 250, (CATCH_CAPTION_MS - t) / 450);
+    const t = millis() - c.t0, ms = BIG_WORDS_MS[c.tone] || CATCH_CAPTION_MS;
+    const a = 255 * Math.min(1, t / 250, (ms - t) / 450);
     const area = this.tutorial && this.tutorial.playArea ? this.tutorial.playArea()
       : { x: 0, y: 0, w: CONFIG.canvasWidth, h: CONFIG.canvasHeight };
-    const size = 34 * (typeof TIP_PANEL_SCALE !== 'undefined' ? TIP_PANEL_SCALE : 1) * (CONFIG.portrait ? 0.8 : 1);
+    const size = 34 * (BIG_WORDS_SIZE[c.tone] || 1) * (typeof TIP_PANEL_SCALE !== 'undefined' ? TIP_PANEL_SCALE : 1) * (CONFIG.portrait ? 0.8 : 1);
     push();
     if (typeof FreckleFace !== 'undefined') textFont(FreckleFace);
     textSize(size);
+    // (A long line is shrunk to fit the play area's width.)
+    const fit = Math.min(1, area.w * 0.92 / Math.max(1, textWidth(c.text)));
+    if (fit < 1) textSize(size * fit);
     textAlign(CENTER, CENTER);
     stroke(12, 22, 16, a * 0.9);
-    strokeWeight(size * 0.14);
+    strokeWeight(size * fit * 0.14);
     strokeJoin(ROUND);
     const col = BIG_WORDS_COL[c.tone] || BIG_WORDS_COL.catch;
     fill(col[0], col[1], col[2], a);
@@ -2767,6 +2870,8 @@ class Game {
     if (typeof RAIDS !== 'undefined') RAIDS.update(this, dt);
     // The quadrants out of view live on too (mauri_quadrants.js; mechanics.livingQuadrants).
     if (typeof QUADRANTS !== 'undefined') QUADRANTS.tick(this, dt);
+    // The sky keeps a storm up over the land in view (mauri_skies.js; mechanics.skyStorms).
+    if (typeof STORM_SKY !== 'undefined') STORM_SKY.tick(this);
     // Module levels: the story moves on after the birds have moved.
     if (this.module) this.module.update(dt);
     // Chapter levels: the chapter reacts to what the birds just did, and checks its goals.
@@ -3589,7 +3694,9 @@ class Game {
         finalMoaPopulation: this._cachedMoaCount || 0,
         totalMauriEarned: Math.round(this.mauri ? this.mauri.totalEarned : 0),
         playTimeSeconds: Math.round((this.playTime || 0) / 60),
-        finalColdIndex: +(this.coldIndex || 0).toFixed(3)
+        finalColdIndex: +(this.coldIndex || 0).toFixed(3),
+        // (The year the kōkako stretch goal was met: the forest-thriving win. Null if not yet.)
+        forestThrivingYear: (this._runStats && this._runStats.forestThrivingYear) || null
       },
       years
     };
@@ -3605,6 +3712,7 @@ class Game {
     if (data.ended === 'extinction') L.push(`Ended: extinction${data.endReason ? '; ' + data.endReason : ''}`);
     L.push('');
     L.push(`Years survived: ${s.yearsSurvived}`);
+    if (s.forestThrivingYear) L.push(`Forest thriving (kokako stretch goal met): year ${s.forestThrivingYear}`);
     L.push(`Final score: ${s.finalScore}`);
     L.push(`Goals completed: ${s.goalsCompleted}/${s.goalsOffered}`);
     L.push(`Moa hatched: ${s.moaHatched}`);
@@ -3658,11 +3766,11 @@ class Game {
         try { if (typeof saveJSON === 'function') saveJSON(data, base); }
         catch (e) { console.error('Stats JSON export failed:', e); }
       }, 220);
-      this.addNotification('Exported run stats (.txt + .json) to your downloads.', 'success');
+      this.addNotification('Exported run stats.', 'success');
     } catch (e) {
       console.error('Stats export failed:', e);
       console.log(lines.join('\n'));   // fallback: at least surface it
-      this.addNotification('Export failed; stats logged to the console.', 'error');
+      this.addNotification('Export failed.', 'error');
     }
   }
 
@@ -3691,7 +3799,7 @@ class Game {
         if (this._curYearRec && this._curYearRec.mastGoalYear) this._curYearRec.mastGoalResult = 'reached';
         const rew = (this.currentLevel.mastGoal && this.currentLevel.mastGoal.reward) || 0;
         if (rew) this.mauri.earn(rew, halfWidth, 80, 'goal');
-        this.addNotification(`Mast goal reached! The rimu will mast early; the kākāpō breed downslope next year.${rew ? ' +' + rew + ' mauri' : ''}`, 'success');
+        this.addNotification(`Mast goal reached! The rimu will mast early.${rew ? ' +' + rew + ' mauri' : ''}`, 'success');
         if (audioManager && audioManager.playMoaMilestone) audioManager.playMoaMilestone();
       }
     }
@@ -3717,7 +3825,7 @@ class Game {
           // (Where the quadrants live on, moa that join a failing herd walk in over the edge.)
           if (typeof YEAR_CROSSING !== 'undefined' && YEAR_CROSSING.cfg() && YEAR_CROSSING.isMoa(k)) {
             const n = YEAR_CROSSING.newcomers(sim, k, short);
-            if (n) this.addNotification(`${n} ${this._freeplaySpeciesName(k)} come in over the edge to join the last of theirs.`, 'info');
+            if (n) this.addNotification(`${n} ${this._freeplaySpeciesName(k)} come in over the edge.`, 'info');
           } else this._spawnFreeplaySpecies(k, short);
         }
       }
@@ -3733,6 +3841,8 @@ class Game {
           }
           if (goal.reward) this.mauri.earn(goal.reward, halfWidth, 80, 'goal');
           this.addNotification(`Recovered: ${goal.name}!${goal.reward ? ' +' + goal.reward + ' mauri' : ''}`, 'success');
+          // (A level with stretchWin: the kōkako stretch goal met is the run's win.)
+          if (goal.stretch && this.currentLevel.stretchWin) this._winForestThriving();
         }
       }
     }
@@ -3908,7 +4018,15 @@ class Game {
     if (!step || step === this._hardSaid) return;
     this._hardSaid = step;
     this.sayBig(step >= H.steps ? 'The ice is old: the Pouākai hunt hard now.' : 'The ice ages: the Pouākai grow bolder.', 'hard');
-    this.addNotification(`Fewer moa come in to make up the year's herd (${QUADRANTS.focusFloor(YEAR_CROSSING.cfg().floors.focus)} at least), and the forest hides them less. Storms still do.`, 'info');
+    // (The herd's floor falls only while it is above the least: Hard years' falls once, at year 5.)
+    const base = YEAR_CROSSING.cfg().floors.focus, floor = QUADRANTS.focusFloor(base, step);
+    this.addNotification(floor < QUADRANTS.focusFloor(base, step - 1)
+      ? `Fewer moa come in each year (${floor} at least).`
+      : `The forest hides the moa less.`, 'info');
+    if (step === H.nextDoor && H.nextKinds) {
+      const names = H.nextKinds.map(k => this._freeplaySpeciesName(k)).join(' and ');
+      this.addNotification(`From now on, lost ${names} come back only from next door.`, 'info');
+    }
   }
 
   _sayOutCompeting() {
@@ -3923,8 +4041,7 @@ class Game {
     const T = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.tendedPair;
     if (T) {
       const lays = { upland_moa: 'summer', little_bush_moa: 'spring' }[b];
-      this.addNotification(`Feed the ${this._freeplaySpeciesName(b)} at pātōtara or wharariki you grow; they lay in ${lays}. ` +
-        `A hen you feed settles a nest, lays even in a year she would rest, and calls a cock from next door if she needs one.`, 'info');
+      this.addNotification(`Feed the ${this._freeplaySpeciesName(b)} at pātōtara or wharariki you grow; they lay in ${lays}.`, 'info');
     }
   }
 
@@ -4173,7 +4290,7 @@ class Game {
     // 10) Mast year onset: announce the boom and seed a few extra fruit-birds to the
     // feast so it reads at once (forest growth + faster breeding do the rest all year).
     if (this._isMastYear()) {
-      this.addNotification('Mast year! The podocarp forest blooms; the fruit-birds will boom.', 'success');
+      this.addNotification('Mast year! The podocarp forest blooms.', 'success');
       // Seed a few extra forest fruit-birds to the feast (kererū is retired from Free Play,
       // so the boom is carried by the kākā and kōkako). Only species active this level.
       if (sim._spawnOtherEntities && !crossing) {
@@ -4229,10 +4346,10 @@ class Game {
     if (this.camera) this.camera.tween = null;
     this._yearTransition = { phase: 'fadeOut', timer: 0, col: q[0], row: q[1] };
 
-    const dir = q[0] < fromCol ? 'downslope to the west (toward the shore)'
-              : q[0] > fromCol ? 'back upslope to the east (the high alps)'
+    const dir = q[0] < fromCol ? 'downslope to the west'
+              : q[0] > fromCol ? 'upslope to the east'
               : 'across the range';
-    this.addNotification(`The kāhui moves ${dir}; a new country for the year.`, 'info');
+    this.addNotification(`The kāhui moves ${dir}.`, 'info');
   }
 
   // Glacial deepening: once per full loop (returning to the tour's start), reshape the
@@ -4469,7 +4586,7 @@ class Game {
     const cfg = this._keaRaidCfg();
     if (!cfg || !site || !site.alive) return;
     if ((site.eggCount || 0) <= 0) {   // nothing to raid; an empty site can't be claimed
-      this._refuse(`No clutch to raid here; the kea need a nest with eggs. Draw the moa onto a site, then thin them.`);
+      this._refuse(`No clutch to raid here.`);
       return;
     }
     if (this.keaStationedCount(site) < (cfg.stationCount ?? 3)) return;   // not enough kea
@@ -4483,10 +4600,10 @@ class Game {
     const success = random() < chance;
     if (success) {
       const eaten = this.simulation.destroyNestingSite(site);
-      this.addNotification(`The kea raid the nest; ${eaten} egg${eaten === 1 ? '' : 's'} taken; the moa flee to another site.`, 'success');
+      this.addNotification(`The kea raid the nest; ${eaten} egg${eaten === 1 ? '' : 's'} taken.`, 'success');
       if (audioManager && audioManager.playEagleCatch) audioManager.playEagleCatch();
     } else {
-      this.addNotification(`The moa drove the kea off; the raid failed. Thin their numbers here first.`, 'error');
+      this.addNotification(`The moa drove the kea off; the raid failed.`, 'error');
       if (audioManager && audioManager.playMoaCall) audioManager.playMoaCall();   // the moa that saw them off
     }
     if (this.tutorial) this.tutorial.fireEvent(TUTORIAL_EVENTS.NEST_RAID, { site, success });
@@ -4764,9 +4881,6 @@ class Game {
     if (migrationMessages.current) {
       setTimeout(() => this.addNotification(migrationMessages.current, 'info'), 500);
     }
-    if (migrationMessages.upcoming) {
-      setTimeout(() => this.addNotification(migrationMessages.upcoming, 'info'), 2000);
-    }
   }
 
   // First-winter kawakawa lock (endless mode, see onSeasonChange). Removes kawakawa from
@@ -4794,7 +4908,7 @@ class Game {
     }
     const repName = this.activePlaceables && this.currentLevel && this.activePlaceables[this.currentLevel.kawakawaReplacement]
       ? this.activePlaceables[this.currentLevel.kawakawaReplacement].name : null;
-    this.addNotification(`The first true winter closes in; the kawakawa cannot hold, and no more will take root.${repName ? ` The ${repName} takes its place.` : ''}`, 'info');
+    this.addNotification(`The kawakawa cannot hold in the cold.${repName ? ` The ${repName} takes its place.` : ''}`, 'info');
   }
 
   // Leave the current level and return to the habitat-select menu (from the pause
@@ -4816,6 +4930,7 @@ class Game {
   // instead (_pauseMenu), leaving the game paused for the tip.
   togglePause() {
     if (this.state !== GAME_STATE.PAUSED && this.state !== GAME_STATE.PLAYING) return;
+    if (this._thrivingCard) { this._keepPlayingThriving(); touchSound('resume'); return; }   // (the forest-thriving card)
     const tipPaused = this.state === GAME_STATE.PAUSED && this.tutorial && this.tutorial._pausedByTutorial;
     if (tipPaused) this._pauseMenu = !this._pauseMenu;
     else if (this.state === GAME_STATE.PAUSED) this.state = GAME_STATE.PLAYING;
@@ -4827,6 +4942,7 @@ class Game {
   // the tip, unless the player opened the card over it).
   _pauseCardUp() {
     if (this.state !== GAME_STATE.PAUSED) return false;
+    if (this._thrivingCard) return true;   // (the forest-thriving card stands in for it)
     return !(this.tutorial && this.tutorial._pausedByTutorial) || !!this._pauseMenu;
   }
 
@@ -4931,6 +5047,57 @@ class Game {
     this.state = GAME_STATE.LOST;
   }
 
+  // ---- The forest-thriving win -------------------------------------------------------------
+  // A level with `stretchWin` (Endless Simulation) is won when its kōkako stretch goal is met:
+  // the game pauses under a "Forest thriving!" card (Keep playing, Export stats, Restart, Quit
+  // to menu), and the level counts as completed (so its Journey tile, 7, reads as won). The run
+  // itself goes on: Keep playing resumes it, and its score and stats are kept to the end.
+  _winForestThriving() {
+    if (this._thrivingWon) return;
+    this._thrivingWon = true;
+    this._thrivingCard = true;
+    this._thrivingYear = (this.cycle || 0) + 1;
+    if (this._runStats) this._runStats.forestThrivingYear = this._thrivingYear;
+    this.selectedPlaceable = null;
+    this.movingPlaceable = null;
+    if (this.encyclopedia) this.encyclopedia.close();
+    PROGRESS.completeLevel(this.currentLevel.id, computeLevelScore(this.currentLevel, this._scoreContext()));
+    // (The fanfare, without stopping the music: the run goes on.)
+    if (audioManager && audioManager.sounds && audioManager.sounds.win) audioManager._playSound(audioManager.sounds.win, audioManager._getVolume() * 0.9);
+    if (this.state === GAME_STATE.PLAYING) this.state = GAME_STATE.PAUSED;
+  }
+
+  // The card's Keep playing (and Esc / Space / P): back to the run, and three lines said large,
+  // in green, one after another.
+  _keepPlayingThriving() {
+    this._thrivingCard = false;
+    if (this.state === GAME_STATE.PAUSED && !(this.tutorial && this.tutorial._pausedByTutorial)) this.state = GAME_STATE.PLAYING;
+    this._bigQueue = [];
+    this._catchCaption = null;
+    this.sayBig("You've completed the hardest goal :)", 'thriving');
+    this.sayBig("Now, keep the Rimu forest lush for as long as you can!", 'thriving');
+    this.sayBig("Export your stats to help future development <3", 'thriving');
+  }
+
+  _renderThrivingCard() {
+    this._renderOverlay(...CONFIG.col_UI.slice(0, 3), 150, {
+      title: "Forest thriving!",
+      titleColor: [180, 255, 180],
+      lines: [
+        { text: `The kōkako stretch goal is met, in year ${this._thrivingYear || 1}.`, color: [200, 240, 200], size: 16 },
+        { text: `Score so far: ${computeLevelScore(this.currentLevel, this._scoreContext())} points`, color: [226, 226, 214], size: 15 }
+      ],
+      boxColor: [30, 60, 40, 250],
+      strokeColor: [100, 180, 120],
+      buttons: [
+        { label: "Keep playing", action: () => this._keepPlayingThriving() },
+        { label: "Export stats", action: () => this.exportFreeplayStats() },
+        ...this._restartButtons(),
+        { label: "Quit to menu", action: () => this._exitToMenu() }
+      ]
+    });
+  }
+
   // ---- Locked tools ----------------------------------------------------------------------
   // A level can keep a tool greyed out until the story needs it (module levels list them in
   // story.lockedTools). unlockTool lights it up; the toolbar glows it for a few seconds.
@@ -4962,6 +5129,7 @@ class Game {
       return;
     }
     if (this.movingPlaceable) this.cancelMove();   // one mode at a time
+    this.stormMode = false;                        // (a tool in hand puts the Storms mode away)
     // Check against level's active placeables, not global PLACEABLES
     const def = this.activePlaceables[type];
     // Dialog interactions (Nest Raid) open a chooser instead of entering placement
@@ -5123,7 +5291,7 @@ class Game {
     }
     this.cancelPlacement();
     this.movingPlaceable = p;
-    this.addNotification(`Moving ${def.name}; click or drag to set it down (${cost} mauri), ESC to cancel`, 'info');
+    this.addNotification(`Moving ${def.name}: click to set it down`, 'info');
     // A storm lifts with a gust of wind; plants rustle.
     if (audioManager) p.type === 'Storm' && audioManager.playWindGust ? audioManager.playWindGust() : audioManager.playPlantRustle();
   }
@@ -5145,6 +5313,13 @@ class Game {
   // The press is over: if it travelled off its start onto open map, drop the dragged tool or
   // lifted item there. (mx, my) in canvas px.
   handleRelease(mx, my) {
+    if (this._savePress) {   // (a Settings save button: it acts on release, over itself)
+      const act = this._savePress;
+      this._savePress = null;
+      const b = (this._saveBtnBounds || []).find(sb => sb.act === act);
+      if (b && mx > b.x && mx < b.x + b.w && my > b.y && my < b.y + b.h) this._saveAction(act);
+      return;
+    }
     if (this._detailSliderDrag) { this._endDetailSliderDrag(mx); return; }
     if (VIEW_ANGLE.release()) return;
     const tool = this._toolDrag, lift = this._moveDrag;
@@ -5176,6 +5351,7 @@ class Game {
   // On a userCamera level a tap selects an animal: one standing nearer the tap than the plant
   // being sprouted takes the tap instead.
   _animalNearerThan(sp) {
+    if (!this.canFollow()) return false;   // (outside the Follow mode no animal takes a tap)
     const e = this._animalAt(sp.tx, sp.ty);
     return !!e && Math.hypot(e.pos.x - sp.tx, e.pos.y - sp.ty) < Math.hypot(sp.p.pos.x - sp.tx, sp.p.pos.y - sp.ty);
   }
@@ -5349,16 +5525,7 @@ class Game {
     if (placed) this.simulation.seedGroveUnderstorey(placed);
     // A lone patch of the focus moa's plant (or the journey's lancewood) can't found a nest
     // yet: say it needs a partner.
-    let placedMsg = `Placed ${def.name}`;
-    const watch = placed && this.simulation._nestWatches().find(w => w.plantType === def.plantType);
-    if (placed && watch) {
-      const r2 = this.simulation._nestFoundRadius() ** 2;
-      const paired = this.simulation._focusPlantPatches(watch)
-        .some(p => p !== placed && (p.pos.x - x) ** 2 + (p.pos.y - y) ** 2 <= r2);
-      const moaName = this._freeplaySpeciesName(watch.speciesKey);
-      if (!paired) placedMsg += `; plant another close by to found ${/^[aeiou]/i.test(moaName) ? 'an' : 'a'} ${moaName} nest`;
-    }
-    this.addNotification(placedMsg, 'info');
+    this.addNotification(`Placed ${def.name}`, 'info');
     // The opening shot's marker has done its job once its item goes in.
     if (this._introShot && this._introShot.type === this.selectedPlaceable) this._introShot.spot = null;
     if (this.tutorial) {
@@ -5470,12 +5637,17 @@ class Game {
 
     // mechanics.scrambleSeeds { perTree, radius }: the fruit that falls seeds young rimu and beech
     // round each tree shaken, the player's sowing (growForestAt's `sown`: it counts toward the mast,
-    // and the kākā's clutches, as Forest Seed's trees do).
+    // and the kākā's clutches, as Forest Seed's trees do). A part of perTree (1.4) is a chance of one
+    // more at that tree.
     const SS = typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.scrambleSeeds;
     let seeded = 0;
-    if (SS) for (const tree of picked) for (let i = 0; i < (SS.perTree ?? 2); i++) if (sim.growForestAt(tree.pos.x, tree.pos.y, SS.radius ?? 55, SS.cap ?? 99, true)) seeded++;
+    if (SS) for (const tree of picked) {
+      const per = SS.perTree ?? 2, whole = Math.floor(per), part = per - whole;
+      const n = whole + (part > 0 && random() < part ? 1 : 0);
+      for (let i = 0; i < n; i++) if (sim.growForestAt(tree.pos.x, tree.pos.y, SS.radius ?? 55, SS.cap ?? 99, true)) seeded++;
+    }
 
-    this.addNotification(`Rimu berry scramble! ${berries} rimu drop berries; the kākāpō gather to breed${fed ? ` (${fed} join)` : ''}.${seeded ? ` ${seeded} young trees take root.` : ''}`, 'success');
+    this.addNotification(`Rimu berry scramble! ${berries} rimu drop berries.`, 'success');
     if (audioManager && audioManager.playPlantRustle) audioManager.playPlantRustle();
     return true;
   }
@@ -5486,7 +5658,7 @@ class Game {
   // hard. The onset is announced in _beginFreeplayYear.
   triggerMastYear() {
     this._mastYearTargetCycle = this.cycle + 1;
-    this.addNotification('Mast year invoked; next year the podocarp forest will bloom.', 'success');
+    this.addNotification('Mast year invoked for next year.', 'success');
   }
 
   // Is the current game year the booked mast year?
@@ -5511,6 +5683,8 @@ class Game {
   // within raid reach of a moa egg, the chance a raid would work right now (Simulation.
   // raidSuccessChance), with the nest's own moa that guard it on one side of the figure and the
   // kea on the other. Drawn in the world pass; reads the simulation, changes nothing.
+  // (Where raids come one at a time, keaRaid.oneAtATime: none while a raid counts down, whose own
+  // figure is then the only one, and never two over each other: the nest with more kea is shown.)
   _renderRaidOdds() {
     const M = (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS) || null;
     const sim = this.simulation;
@@ -5518,6 +5692,9 @@ class Game {
     const kea = sim.otherEntities && sim.otherEntities.kea;
     if (!kea || !kea.length) return;
     const R = M.keaRaidRadius ?? 95, moaR = (M.keaRaid && M.keaRaid.moaRadius) ?? 90;
+    const alone = M.keaRaid && M.keaRaid.oneAtATime != null;
+    if (alone && typeof RAIDS !== 'undefined' && RAIDS.list.some(r => !r.done)) return;
+    const shown = alone ? [] : null;
     const done = new Set();
     for (const egg of sim.eggs) {
       if (!egg.alive || egg.hatched || (egg.offspringType && egg.offspringType !== 'moa')) continue;
@@ -5530,8 +5707,18 @@ class Game {
       let keaN = 0;
       for (const b of kea) if (b.alive && (b.pos.x - at.x) ** 2 + (b.pos.y - at.y) ** 2 <= R * R) keaN++;
       if (!keaN) continue;
+      if (shown) { shown.push({ at, keaN, site, egg }); continue; }
       this._drawRaidOdds(at, moaR, sim.raidSuccessChance(site, egg.pos, egg.parentSpecies, keaN), keaN, sim.moaNear(at, moaR, egg.parentSpecies),
                          egg.parentSpecies || 'upland_moa', 0.75);
+    }
+    if (!shown) return;
+    shown.sort((a, b) => b.keaN - a.keaN);
+    const drawn = [];
+    for (const o of shown) {
+      if (drawn.some(d => (d.x - o.at.x) ** 2 + (d.y - o.at.y) ** 2 < (2 * moaR) ** 2)) continue;   // (their rings would overlap)
+      drawn.push(o.at);
+      this._drawRaidOdds(o.at, moaR, sim.raidSuccessChance(o.site, o.egg.pos, o.egg.parentSpecies, o.keaN), o.keaN,
+                         sim.moaNear(o.at, moaR, o.egg.parentSpecies), o.egg.parentSpecies || 'upland_moa', 0.75);
     }
   }
 
@@ -5885,6 +6072,8 @@ class Game {
     } else if ((this.movingPlaceable || this._holdCandidate) &&
         (this.state === GAME_STATE.PLAYING || this.state === GAME_STATE.PAUSED)) {
       this.renderMovePreview();
+    } else if (this.stormModeOn() && (this.state === GAME_STATE.PLAYING || this.state === GAME_STATE.PAUSED)) {
+      this.renderStormModePreview();
     }
     if (this._sproutTaps && (this.state === GAME_STATE.PLAYING || this.state === GAME_STATE.PAUSED)) this.renderSproutTaps();
 
@@ -6086,6 +6275,7 @@ class Game {
   // The PAUSED card: a pause the player asked for (see _pauseCardUp).
   _renderPauseCard() {
     if (VIEW_ANGLE.open) return;   // (stepped aside for the view's sliders, so the land can be seen)
+    if (this._thrivingCard) { this._renderThrivingCard(); return; }
     // Free Play: an "End Run" button ends the run to the final-stats screen (with export).
     const _endless = !!(this.currentLevel && this.currentLevel.endless);
     // Every action is a button (touch has no keyboard); the keys stay as a small hint.
@@ -6533,14 +6723,32 @@ class Game {
   _renderSplashLaunch(centerX, top, cw, ch) {
     const L = this.currentLevel;
     this._splashScoreBtns = [];
-    const list = L ? SAVEGAME.scores(L.id).slice(0, 5) : [];
     const st = L ? PROGRESS.stats[L.id] : null;
     const endless = SAVEGAME.isEndless(L);
     const over = (bx, by, bw, bh) => mouseX > bx && mouseX < bx + bw && mouseY > by && mouseY < by + bh;
     const gold = [255, 236, 160], muted = [130, 152, 136];
     // A level's rule sets (Endless Simulation: levels/level_endless_simulation.js). Choosing one
-    // builds the level again with it, and it is kept for the next visit.
-    const RS = L && L.ruleSets, sets = RS ? RS.list() : null;
+    // builds the level again with it, and it is kept for the next visit. While the choice is
+    // hidden (RS.picker false) no pills are drawn, and the table holds only runs under the rules
+    // in force.
+    const RS = L && L.ruleSets, sets = RS && RS.picker ? RS.list() : null;
+    const list = L ? SAVEGAME.scores(L.id).filter(e => !RS || RS.picker || e.rules === L.rules).slice(0, 5) : [];
+    // (menu.descInScores: the level's words sit in the left column, and a button there swaps
+    // them for the high scores; back to the words each time the splash opens on another level.)
+    const menu = (L && L.menu) || {};
+    const desc = !!menu.descInScores;
+    if (this._splashScoresFor !== (L && L.id)) { this._splashScoresFor = L && L.id; this._splashScoresOpen = false; }
+    const showDesc = desc && !this._splashScoresOpen;
+    const pill = (label, px, py, pw, ph, action) => {
+      const hv = over(px, py, pw, ph);
+      fill(hv ? [46, 80, 58] : [30, 44, 36]);
+      stroke(hv ? [200, 240, 210] : CACHED_COLORS.btnStroke); strokeWeight(1.5);
+      rect(px, py, pw, ph, ph / 2);
+      noStroke(); fill(hv ? [200, 240, 210] : CACHED_COLORS.menuText);
+      textAlign(CENTER, CENTER); smallTextSize(10);
+      text(label, px + pw / 2, py + ph / 2);
+      this._splashScoreBtns.push({ x: px, y: py, w: pw, h: ph, action });
+    };
     const useRules = (key) => { if (!RS || key === L.rules) return; RS.choose(key); this.loadLevel(L.id); };
     const setName = (key) => { const r = sets && sets.find(x => x.key === key); return r ? r.name : ''; };
 
@@ -6579,17 +6787,22 @@ class Game {
     strokeWeight(1);
     line(divX, y + 18, divX, y + H - 18);
 
-    // ---- High scores -------------------------------------------------------------------
+    // ---- High scores (or the level's words, menu.descInScores) ----------------------------
     let yy = y + pad;
     noStroke();
     textAlign(LEFT, CENTER);
     push(); textFont(FreckleFace); textSize(24);
     fill(CACHED_COLORS.menuTitle);
-    text("High scores", lx, yy + headH / 2);
+    text(showDesc ? (menu.areaSubtitle || menu.areaLabel || menu.title || '') : "High scores", lx, yy + headH / 2);
     pop();
     textAlign(RIGHT, CENTER);
     fill(muted); smallTextSize(11);
-    text(endless ? "every run counts" : "wins only", lx + lw, yy + headH / 2 + 2);
+    if (desc && !showDesc) {
+      const bw = 92, bh = 22;
+      pill("◂ ABOUT", lx + lw - bw, yy + (headH - bh) / 2 + 1, bw, bh, () => { touchSound('page'); this._splashScoresOpen = false; });
+      textAlign(RIGHT, CENTER); fill(muted); smallTextSize(11);
+      text(endless ? "every run counts" : "wins only", lx + lw - bw - 12, yy + headH / 2 + 2);
+    } else if (!showDesc) text(endless ? "every run counts" : "wins only", lx + lw, yy + headH / 2 + 2);
     yy += headH;
     stroke(CACHED_COLORS.btnStroke[0], CACHED_COLORS.btnStroke[1], CACHED_COLORS.btnStroke[2], 60);
     strokeWeight(1);
@@ -6597,16 +6810,28 @@ class Game {
     noStroke();
     yy += 8;
 
+    // The level's words: its flavour lines, a blank one a small gap.
+    if (showDesc) {
+      let ty = yy + 4;
+      textAlign(LEFT, TOP);
+      fill(CACHED_COLORS.menuText); textSize(16);
+      for (const lineText of (menu.flavorText || [])) {
+        if (!lineText) { ty += 10; continue; }
+        text(lineText, lx, ty);
+        ty += 24;
+      }
+    }
     // Columns: rank, score, years (endless), seed, and the replay chip at the right.
     const cRank = lx + 4, cScore = lx + 34, cYears = lx + 150, cSeed = lx + (endless ? 210 : 160);
-    if (!list.length) {
+    if (showDesc) { /* (the words stand where the table would) */ }
+    else if (!list.length) {
       textAlign(CENTER, CENTER);
       fill(CACHED_COLORS.menuText); smallTextSize(13);
       text("No runs yet.", lx + lw / 2, yy + rows * rowH / 2 - 12);
       fill(muted); smallTextSize(11);
      
     }
-    list.forEach((e, i) => {
+    if (!showDesc) list.forEach((e, i) => {
       const ry = yy + i * rowH, cy = ry + rowH / 2;
       // The whole row plays its seed again; it lights under the pointer.
       const hv = over(lx - 8, ry, lw + 16, rowH);
@@ -6639,6 +6864,14 @@ class Game {
     const mins = Math.round(((st && st.seconds) || 0) / 60);
     text(st ? `${st.attempts} attempt${st.attempts === 1 ? '' : 's'} · ${st.won || 0} won · ${st.lost || 0} lost${st.ended ? ` · ${st.ended} ended` : ''} · ${mins} min played`
             : "Not played yet.", lx, yy + tallyH / 2 + 2);
+    // The words' way to the high scores, at the tally's right.
+    if (showDesc) {
+      const best = list[0], label = best ? `HIGH SCORES ▸` : "HIGH SCORES ▸";
+      smallTextSize(10);
+      const bw = Math.max(120, textWidth(label) + 28), bh = 24;
+      pill(label, lx + lw - bw, yy + (tallyH - bh) / 2 + 2, bw, bh,
+        () => { touchSound('page'); this._splashScoresOpen = true; });
+    }
 
     // ---- Launch ------------------------------------------------------------------------
     const rcx = divX + rightW / 2;
@@ -6793,8 +7026,8 @@ class Game {
     this._startLoading();
   }
 
-  // Render settings on the gamemode-select screen: the terrain-resolution slider, the 3D view's
-  // two (VIEW_ANGLE), performance mode and the save's buttons. Sets
+  // Render settings on the gamemode-select screen: the terrain-resolution slider, the graphics
+  // level (and its look) and the save's buttons. Sets
   // _detailSliderBounds (handled in handleClick's LEVEL_SELECT branch). Returns bottom Y.
   _renderRenderSettings(cx, topY, w) {
     const opts = TERRAIN_DETAIL_OPTIONS;
@@ -6832,8 +7065,9 @@ class Game {
     const hd = dragT != null ? 20 : 16;
     fill(CACHED_COLORS.btnNormal); stroke(200, 240, 210); strokeWeight(2); ellipse(hx, trackY, hd, hd); noStroke();
 
-    // How the 3D view leans (mauri_landview.js): its two sliders.
-    const anglesEnd = VIEW_ANGLE.drawSliders(cx, trackY + 40, w);
+    // (The 3D view's angle and hill height sliders, VIEW_ANGLE, are no longer here: the pause
+    // card's View Angle keeps them.)
+    const anglesEnd = trackY + 40;
 
     // The Classic-2D / Enhanced-3D graphics toggle was removed: GL is the sole path, renders
     // at native 1080p, and the 2D renderer survives only as an automatic fallback when WebGL
@@ -6931,20 +7165,17 @@ class Game {
     touchSound('tick');
     const l = GRAPHICS_LEVELS.find(g => g.id === now);
     // (Performance mode's lighter terrain mesh is built with the land: the next level.)
-    const later = (was === 'low') !== (now === 'low') ? ' The terrain detail changes from the next level.' : '';
-    const flat = now === 'high' && !CONFIG.view3D ? ' (Shows in the 3D view: V.)' : '';
-    this.addNotification(`Graphics: ${l.name}. ${l.blurb}.${flat}${later}`, 'info');
+    this.addNotification(`Graphics: ${l.name}`, 'info');
   }
 
   // G in play: High's look, Seasons or Tuhi, turned to the other one.
   _toggleHighStyle() {
     if (!graphicsHighOK()) { this.addNotification('Graphics: High needs WebGL2.', 'info'); return; }
-    if (CONFIG.graphics !== 'high') { this.addNotification('The looks are at Graphics: High (Settings, or the pause menu).', 'info'); return; }
-    const next = GLStyle.current.id === 'tuhi' ? 'seasons' : 'tuhi';
+    if (CONFIG.graphics !== 'high') { this.addNotification('Looks need Graphics: High.', 'info'); return; }
+    const next = GLStyle.current.id === 'topo' ? 'seasons' : 'topo';
     const st = GLStyle.set(next, true);
     touchSound('tick');
-    const flat = !CONFIG.view3D ? ' (shows in the 3D view: V)' : '';
-    this.addNotification(`Look: ${st.name}, ${st.blurb}${flat}`, 'info');
+    this.addNotification(`Look: ${st.name}`, 'info');
   }
 
   // Settings' save buttons (mauri_save.js). An import opens the browser's file picker, so this
@@ -7134,7 +7365,7 @@ class Game {
           draw: (top) => this._renderModuleCards(entries, boxMid, top + 25, innerW, withSketches) });
       }
     }
-    sections.push({ key: 'settings', label: "Settings", bodyH: 352 + (this._styleRowShown() ? 50 : 0),
+    sections.push({ key: 'settings', label: "Settings", bodyH: 242 + (this._styleRowShown() ? 50 : 0),
       draw: (top) => this._renderRenderSettings(boxMid, top + 28, 300) });
     // Per-section springs: `open` (0 shut … 1 open, with a little overshoot as the tray lands)
     // and `lift` (the slab's height off the ground: up under the pointer, flat while pressed,
@@ -7321,76 +7552,46 @@ class Game {
     const sel = this._journeyTile();
     const pos = {};
     push();
-    // The groups: a tinted frame each, named at its top right.
+    // The groups: a tinted frame each. (No names on them and no arrows between the tiles.)
     C.GROUPS.forEach((g, gi) => {
       const gx = x0 + (gi % 2) * (colW + colGap), gy = y0 + Math.floor(gi / 2) * (rowH + rowGap);
       const col = C.pathColor(g.path);
       fill(col[0], col[1], col[2], 16); stroke(col[0], col[1], col[2], 70); strokeWeight(1.5);
       rect(gx, gy, colW, rowH, 10);
-      noStroke(); fill(col[0], col[1], col[2], 210);
-      textAlign(RIGHT, CENTER); smallTextSize(10);
-      text(g.title, gx + colW - 10, gy + 14);
-      g.tiles.forEach((id, i) => { if (id) pos[id] = { x: gx + pad + i * pitch, y: gy + labelH, path: g.path }; });
+      noStroke();
+      // (A `wide` tile, 7, is a long button across its group's row: CAMPAIGN.TILES.)
+      g.tiles.forEach((id, i) => { if (id) pos[id] = { x: gx + pad + i * pitch, y: gy + labelH, path: g.path, w: C.tile(id).wide ? colW - 2 * pad : card }; });
     });
-    // The lines: lit where they lead to an open tile.
-    const arrow = (pts, col, lit) => {
-      const a = lit ? 235 : 80;
-      noFill(); stroke(col[0], col[1], col[2], a); strokeWeight(3); strokeJoin(ROUND);
-      beginShape(); for (const p of pts) vertex(p[0], p[1]); endShape();
-      const [ex, ey] = pts[pts.length - 1], [px, py] = pts[pts.length - 2];
-      const ang = Math.atan2(ey - py, ex - px);
-      noStroke(); fill(col[0], col[1], col[2], a);
-      push(); translate(ex, ey); rotate(ang); triangle(1, 0, -8, -5.5, -8, 5.5); pop();
-    };
-    const litTo = (id) => { const t = C.tile(id); return !!(t.level && LEVEL_REGISTRY.get(t.level)) && C.isOpen(id); };
-    for (const g of C.GROUPS) {
-      const ids = g.tiles.filter(Boolean), col = C.pathColor(g.path);
-      for (let i = 1; i < ids.length; i++) {
-        const a = pos[ids[i - 1]], b = pos[ids[i]];
-        arrow([[a.x + card + 3, a.y + card / 2], [b.x - 3, b.y + card / 2]], col, litTo(ids[i]));
-      }
-    }
-    for (const l of C.LINKS) {
-      const a = pos[l.from], b = pos[l.to], col = C.pathColor(l.path);
-      if (!a || !b) continue;
-      const ax = a.x + card / 2, bx = b.x + card / 2;
-      let pts;
-      if (l.route === 'across') pts = [[a.x + card + 3, a.y + card / 2], [b.x - 3, b.y + card / 2]];
-      else if (l.route === 'down') pts = [[ax, a.y + card + 3], [bx, b.y - 3]];
-      else if (l.route === 'under') {   // out of the bottom, along the gap between the rows, in at the top
-        const ly = a.y + card + (rowH - labelH - card) + rowGap / 2;
-        pts = [[ax, a.y + card + 3], [ax, ly], [bx, ly], [bx, b.y - 3]];
-      } else {                          // 'below': under the bottom row and up into the tile
-        const ly = a.y + card + (rowH - labelH - card) + 8;
-        pts = [[ax, a.y + card + 3], [ax, ly], [bx, ly], [bx, b.y + card + 3]];
-      }
-      arrow(pts, col, litTo(l.to));
-    }
     // The tiles.
     textAlign(CENTER, CENTER);
     for (const id in pos) {
       const p = pos[id], t = C.tile(id), def = t.level ? LEVEL_REGISTRY.get(t.level) : null;
       const open = !!def && C.isOpen(id), done = C.isWon(id), chosen = id === sel;
       const closed = C.isClosed(id);   // past this release's end (CAMPAIGN.LAST_PLAYABLE): red
-      const hover = mx > p.x && mx < p.x + card && my > p.y && my < p.y + card;
+      const tw = p.w;
+      const hover = mx > p.x && mx < p.x + tw && my > p.y && my < p.y + card;
       if (hover) this._journeyHover = id;
-      this._cardFrame(p.x, p.y, card, card, open, hover || chosen, done, true);
+      this._cardFrame(p.x, p.y, tw, card, open, hover || chosen, done, true);
       if (closed) {
         fill(118, 30, 34, hover || chosen ? 215 : 190); stroke(196, 74, 74, 220); strokeWeight(2);
-        rect(p.x, p.y, card, card, 12);
+        rect(p.x, p.y, tw, card, 12);
         noStroke();
       }
       if (chosen) {
         noFill(); stroke(250, 244, 222, 230); strokeWeight(2.5);
-        rect(p.x - 4, p.y - 4, card + 8, card + 8, 15);
+        rect(p.x - 4, p.y - 4, tw + 8, card + 8, 15);
         noStroke();
       }
       fill(closed ? [236, 170, 166] : open ? [226, 246, 228] : [104, 106, 112]);
-      push(); textFont(FreckleFace); textSize(28); text(t.label, p.x + card / 2, p.y + 29); pop();
+      // (A wide tile shows its title, as big as fits, where a tile shows its label.)
+      push(); textFont(FreckleFace);
+      if (t.wide) { textSize(28); if (textWidth(t.title) > tw - 24) textSize(28 * (tw - 24) / textWidth(t.title)); text(t.title, p.x + tw / 2, p.y + card / 2); }
+      else { textSize(28); text(t.label, p.x + card / 2, p.y + 29); }
+      pop();
       smallTextSize(9);
-      if (closed) { fill(236, 170, 166); text('coming soon', p.x + card / 2, p.y + 56); }
-      else if (!def) { fill(96, 98, 104); text('to come', p.x + card / 2, p.y + 56); }
-      this._journeyBtnBounds.push({ x: p.x, y: p.y, w: card, h: card, action: () => { this._journeySel = id; } });
+      if (closed) { fill(236, 170, 166); text('coming soon', p.x + tw / 2, p.y + 56); }
+      else if (!def) { fill(96, 98, 104); text('to come', p.x + tw / 2, p.y + 56); }
+      this._journeyBtnBounds.push({ x: p.x, y: p.y, w: tw, h: card, action: () => { this._journeySel = id; } });
     }
     pop();
   }
@@ -7448,9 +7649,10 @@ class Game {
     stroke(18, 24, 18, 230); strokeWeight(6); rect(px, py, ps, ps, 6);
     stroke(255, 246, 200); strokeWeight(3); rect(px, py, ps, ps, 6);
     // Its label, on a pill above it.
-    const tl = C.tile(sel).label;
+    const selT = C.tile(sel), tl = selT.wide ? selT.title : selT.label;
+    push(); textFont(FreckleFace); textSize(17); const tlW = Math.max(40, textWidth(tl) + 22); pop();
     noStroke(); fill(18, 26, 20, 225);
-    rect(px, py - ps / 2 - 20, 40, 26, 13);
+    rect(px, py - ps / 2 - 20, tlW, 26, 13);
     triangle(px - 6, py - ps / 2 - 8, px + 6, py - ps / 2 - 8, px, py - ps / 2 - 1);
     fill(255, 246, 200); textAlign(CENTER, CENTER);
     push(); textFont(FreckleFace); textSize(17); text(tl, px, py - ps / 2 - 20); pop();
@@ -7461,17 +7663,10 @@ class Game {
     // Under the map: the shown tile, and the family as the record stands.
     const t = C.tile(shown), def = t.level ? LEVEL_REGISTRY.get(t.level) : null;
     const open = !!def && C.isOpen(shown);
-    const group = C.GROUPS.find(g => g.tiles.includes(shown));
     const iy = y + mh + 14;
     textAlign(LEFT, TOP);
     fill(240, 234, 210);
-    push(); textFont(FreckleFace); textSize(25); text(`${t.label} · ${t.title}`, x + 4, iy); pop();
-    if (group) {
-      const col = C.pathColor(group.path);
-      fill(col[0], col[1], col[2], 220); textAlign(RIGHT, TOP); smallTextSize(11);
-      text(group.title, x + w - 4, iy + 8);
-      textAlign(LEFT, TOP);
-    }
+    push(); textFont(FreckleFace); textSize(25); text(t.wide ? t.title : `${t.label} · ${t.title}`, x + 4, iy); pop();
     let words = C.BLURBS[shown] || '';
     if (C.isClosed(shown)) words += ' Coming in a later update.';
     else if (!def) words += ' Still to come.';
@@ -7507,6 +7702,8 @@ class Game {
     let sx = x + 4;
     if (dbg) { small(C.record.openAll ? "Every tile is open" : "Open every tile", sx, sw, () => C.toggleOpenAll()); sx += sw + 10; }
     if (sBest) small("Best seed", sx, sw, () => {
+      C.useTileRules(sel);
+      if (sBest.rules && sdef.ruleSets && typeof ENDLESS_SIM_RULES !== 'undefined' && ENDLESS_SIM_RULES[sBest.rules]) sdef.ruleSets.use(sBest.rules);   // (its best run's own rules)
       this.loadLevel(sdef.id);
       this._journeySel = null;
       this._replaySeed = sBest.seed;
@@ -7521,9 +7718,12 @@ class Game {
     stroke(255, 255, 255, sOpen ? 50 : 14); strokeWeight(2); line(bx + 14, by + 5, bx + bw - 14, by + 5);
     noStroke(); fill(sOpen ? [250, 246, 226] : sClosed ? [226, 160, 156] : [110, 112, 118]); textAlign(CENTER, CENTER);
     push(); textFont(FreckleFace); textSize(23);
-    text(sClosed ? "Coming soon" : !sdef ? "To come" : !sOpen ? `${st.label} is locked` : C.isWon(sel) ? `Replay ${st.label}` : `Start ${st.label}`, bx + bw / 2, by + bh / 2 + 1);
+    const stName = st.wide ? '' : ` ${st.label}`;
+    text(sClosed ? "Coming soon" : !sdef ? "To come" : !sOpen ? `${st.wide ? 'It' : st.label} is locked` : C.isWon(sel) ? `Replay${stName}` : `Start${stName}`, bx + bw / 2, by + bh / 2 + 1);
     pop();
-    if (sdef) this._levelCardBounds.push({ x: bx, y: by, w: bw, h: bh, levelId: sdef.id, unlocked: sOpen, module: true, chapters: true });
+    // (A tile with a rule set, 7's Endless Simulation, puts it in force and goes to the level's splash.)
+    if (sdef) this._levelCardBounds.push({ x: bx, y: by, w: bw, h: bh, levelId: sdef.id, unlocked: sOpen, module: !st.rules, chapters: !st.rules,
+                                           before: st.rules ? () => C.useTileRules(sel) : null });
     ctx.restore();
     pop();
   }
@@ -7677,15 +7877,30 @@ class Game {
 
     textAlign(CENTER, CENTER);
 
+    const barW = Math.min(420, cw * 0.6);
+    const barH = 12;
+    const barX = centerX - barW / 2;
+    const barY = centerY + 14;
+    const r = barH / 2;
+
+    // The vine: a branch as wide as the bar, growing along just above it, on a loop. The title
+    // and subtitle stand above it.
+    const vf = loadingVineFrames[0];
+    const vineH = (vf && vf.width > 0) ? barW * vf.height / vf.width : barW * 0.26;
+    const vineY = barY - 6 - vineH;
+    const vi = Math.floor((millis() - (this._loadingT0 || 0)) / 1000 * LOADING_VINE.fps) % LOADING_VINE.frames;
+    const vine = loadingVineFrames[vi];
+    if (vine && vine.width > 0) { imageMode(CORNER); image(vine, barX, vineY, barW, vineH); }
+
     fill(CACHED_COLORS.menuTitle);
     textSize(42);
     push(); textFont(FreckleFace);
-    text(this.currentLevel?.name || "Loading", centerX, centerY - 64);
+    text(this.currentLevel?.name || "Loading", centerX, vineY - 64);
     pop();
 
     fill(CACHED_COLORS.menuSubtitle);
     textSize(18);
-    text("Preparing the ecosystem", centerX, centerY - 18);
+    text("Preparing the ecosystem", centerX, vineY - 18);
 
     // Progress bar. The eased "shown" fill chases the target so the per-chunk
     // notches read as one smooth sweep rather than stepping. (Guarded so a stray
@@ -7694,12 +7909,6 @@ class Game {
     if (this._loadingShownProgress == null) this._loadingShownProgress = 0;
     this._loadingShownProgress += (target - this._loadingShownProgress) * 0.35;
     const shown = this._loadingShownProgress;
-
-    const barW = Math.min(420, cw * 0.6);
-    const barH = 12;
-    const barX = centerX - barW / 2;
-    const barY = centerY + 14;
-    const r = barH / 2;
 
     // Track
     noStroke();
@@ -7720,6 +7929,13 @@ class Game {
     fill(CACHED_COLORS.menuSubtitle);
     textSize(13);
     text((this._loadingLabel || '') + '…', centerX, barY + barH + 22);
+
+    // A standing note under it, on the endless levels (where a run's stats can be exported).
+    if (this.currentLevel && this.currentLevel.endless) {
+      fill(BIG_WORDS_COL.thriving);
+      textSize(15);
+      text("Export your stats to help future development <3", centerX, barY + barH + 54);
+    }
   }
 
     renderMenu() {
@@ -7731,6 +7947,8 @@ class Game {
 
     // Render illustration layers (or plain background if no art).
     this.menuArt.render(cw, ch);
+    // ...and the main menu's live stones over it, at half strength.
+    MenuStyle.drawStones(cw, ch, 0.5);
 
     textAlign(CENTER, CENTER);
 
@@ -7772,35 +7990,16 @@ class Game {
     placeColumn(leftPlants, leftColX);
     placeColumn(rightPlants, rightColX);
 
-    // Featured species (from level def). Either ONE object (classic levels), or an ARRAY to
-    // promote several side by side (Free Play features the kea, kākā and kākāpō).
+    // Featured species (from level def). Either ONE object (classic levels), an ARRAY to
+    // promote several side by side (Free Play features the kea, kākā and kākāpō), or ROWS of
+    // them (menu.featuredRows: Endless Simulation's moa and Pouākai over the forest birds).
     const featured = menu.featuredSpecies;
-    if (Array.isArray(featured)) {
-      const n = featured.length;
-      const spacing = Math.min(180, (cw * 0.42) / n);  // horizontal gap between sprites
-      const firstX = centerX - spacing * (n - 1) / 2;
-      const targetH = 120;                             // draw each bird at a common height
-      for (let i = 0; i < n; i++) {
-        const f = featured[i];
-        const fx = firstX + i * spacing;
-        const sprite = this._getMenuSprite(f.spriteKey);
-        if (sprite) {
-          const s = f.spriteScale != null ? f.spriteScale : targetH / sprite.height;
-          push();
-          imageMode(CENTER);
-          if (f.tint) tint(f.tint[0], f.tint[1], f.tint[2]);
-          image(sprite, fx, plantY, sprite.width * s, sprite.height * s);
-          pop();
-        }
-        fill(CACHED_COLORS.menuSubtitle);
-        textSize(16);
-        textStyle(BOLD);
-        text(f.displayName, fx, plantY + 80);
-        textStyle(NORMAL);
-        fill(CACHED_COLORS.menuText);
-        textSize(12);
-        text(f.localName || '', fx, plantY + 98);
-      }
+    const featuredRows = menu.featuredRows;
+    const rowPitch = 168, rowsTop = centerY - 150;
+    if (featuredRows) {
+      featuredRows.forEach((row, r) => this._renderFeaturedRow(row, centerX, rowsTop + r * rowPitch, cw, 96));
+    } else if (Array.isArray(featured)) {
+      this._renderFeaturedRow(featured, centerX, plantY, cw, 120);
     } else if (featured) {
       push();
       imageMode(CENTER);
@@ -7821,10 +8020,10 @@ class Game {
       text(featured.localName || '', centerX, plantY + 98);
     }
 
-    // Flavor text (from level def)
+    // Flavor text (from level def), unless the launch panel shows it (menu.descInScores).
     fill(CACHED_COLORS.menuText);
     textSize(16);
-    const flavorLines = [
+    const flavorLines = menu.descInScores ? [] : [
       menu.areaLabel || '',
       menu.areaSubtitle || '',
       ' ',
@@ -7836,9 +8035,12 @@ class Game {
       text(flavorLines[i], centerX, instructionsY + i * 22);
     }
 
-    // The launch panel under the flavour text: high scores, Start, seeds and Back.
+    // The launch panel under the flavour text (or the portraits): high scores, Start, seeds and Back.
     const flavourEnd = instructionsY + (flavorLines.length - 1) * 22 + 11;
-    this._renderSplashLaunch(centerX, Math.max(flavourEnd + 26, centerY + 210), cw, ch);
+    const launchTop = menu.descInScores
+      ? (featuredRows ? rowsTop + (featuredRows.length - 1) * rowPitch + 122 : centerY + 130)
+      : Math.max(flavourEnd + 26, centerY + 210);
+    this._renderSplashLaunch(centerX, launchTop, cw, ch);
 
     // Debug-only: benchmark runs (start the level tutorial-free and log populations +
     // placements to a CSV every 10s and on win/loss), in the top-right corner.
@@ -7884,6 +8086,37 @@ class Game {
     text(`Version: ${CONFIG.version}`, centerX, ch - 40);
   }
   
+  // A row of featured species on a level's splash, centred on (centerX, y): each bird drawn at
+  // `targetH` tall (or its own spriteScale), with its name and Latin name under it.
+  _renderFeaturedRow(list, centerX, y, cw, targetH) {
+    const n = list.length;
+    const spacing = Math.min(180, (cw * 0.42) / n);  // horizontal gap between sprites
+    const firstX = centerX - spacing * (n - 1) / 2;
+    const nameY = y + targetH / 2 + 20;
+    textAlign(CENTER, CENTER);
+    for (let i = 0; i < n; i++) {
+      const f = list[i];
+      const fx = firstX + i * spacing;
+      const sprite = this._getMenuSprite(f.spriteKey);
+      if (sprite && sprite.width) {
+        const s = f.spriteScale != null ? f.spriteScale : targetH / sprite.height;
+        push();
+        imageMode(CENTER);
+        if (f.tint) tint(f.tint[0], f.tint[1], f.tint[2]);
+        image(sprite, fx, y, sprite.width * s, sprite.height * s);
+        pop();
+      }
+      fill(CACHED_COLORS.menuSubtitle);
+      textSize(16);
+      textStyle(BOLD);
+      text(f.displayName, fx, nameY);
+      textStyle(NORMAL);
+      fill(CACHED_COLORS.menuText);
+      textSize(12);
+      text(f.localName || '', fx, nameY + 18);
+    }
+  }
+
   _getMenuSprite(spriteKey) {
     // Flighted-bird sprites (kea/kākā/kākāpō/kōkako) resolve to their own art, or null while
     // still loading; return that as-is so the caller draws nothing rather than a stand-in moa.
@@ -7894,6 +8127,8 @@ class Game {
       'kokako': EntitySprites.getKokakoSprite?.()
     };
     if (spriteKey in birds) return birds[spriteKey];
+    // The Pouākai: its head, as it speaks in the story's banners (null while loading).
+    if (spriteKey === 'pouakai') return this._eagleHeadSprite();
     const map = {
       'moa_idle': splashScreenMoa,
       'LB_moa_walk_01': EntitySprites.moaVariants?.bush?.walk?.[0],
@@ -8110,6 +8345,48 @@ class Game {
     }
     this._drawPlaceGhost(tx, ty, def, ok, false);
     this._drawPlaceBlocker(tx, ty, spacing);
+  }
+
+  // The Storms mode, with no storm in hand: every storm ringed, the one under the pointer
+  // brighter (a press lifts it); else, while one can still be called this year, the call's ring
+  // and the cover it would give.
+  renderStormModePreview() {
+    const sim = this.simulation;
+    if (!sim || !this.terrain) return;
+    const over = this.isInGameArea(mouseX, mouseY) && !this._pointerOverChrome(mouseX, mouseY);
+    const at = over ? this._pointerWorld(mouseX, mouseY) : null;
+    const hot = at ? sim.stormAt(at.x, at.y, 6, 1) : null;
+    push();
+    noFill();
+    drawingContext.setLineDash([7, 6]);
+    for (const p of sim.placeables) {
+      if (!p.alive || p.type !== 'Storm') continue;
+      stroke(255, 255, 255, p === hot ? 230 : 120 + sin(frameCount * 0.08) * 40);
+      strokeWeight(p === hot ? 2.5 : 1.5);
+      ellipse(p.pos.x, this._groundPaintY(p.pos.x, p.pos.y), p.radius * 2, p.radius * 2);
+    }
+    drawingContext.setLineDash([]);
+    pop();
+    if (!at || hot || STORM_SKY.callsLeft(this) <= 0) return;
+    const def = this._stormDef(), R = (def && def.radius) || 64;
+    const ok = this.terrain.isInBounds(at.x, at.y) && this.terrain.canPlace(at.x, at.y);
+    push();
+    translate(at.x, this._groundPaintY(at.x, at.y));
+    noFill();
+    stroke(ok ? CACHED_COLORS.placementValid : CACHED_COLORS.placementInvalidStrong);
+    strokeWeight(2);
+    ellipse(0, 0, R * 2, R * 2);
+    pop();
+    if (ok) this._renderStormCoverPreview(at.x, at.y, R, null, ok);
+  }
+
+  // The Storm's def: the year's tool; else, where the sky keeps the storms and it is not on the
+  // toolbar, the level's (STORM_SKY); else the base one.
+  _stormDef() {
+    const a = this.activePlaceables && this.activePlaceables.Storm;
+    if (a) return a;
+    const lvl = typeof STORM_SKY !== 'undefined' && STORM_SKY.on() && this.currentLevel && this.currentLevel._resolvedPlaceables;
+    return (lvl && lvl.Storm) || PLACEABLES.Storm;
   }
 
   renderPlacementPreview() {
@@ -8449,7 +8726,7 @@ class Game {
   //     amber in the open.
   // The walks are shown for the family (the cast) and the focus species wherever they are.
   _renderStormCoverPreview(tx, ty, R, held, ok = true) {
-    const def = (this.activePlaceables && this.activePlaceables.Storm) || PLACEABLES.Storm;
+    const def = this._stormDef();
     const sim = this.simulation;
     if (!def || !def.blocksEagleVision || !sim) return;
     const runner = this.chapters || null;
@@ -8577,8 +8854,11 @@ class Game {
     for (const b of (this._styleBounds || [])) {
       if (mx > b.x && mx < b.x + b.w && my > b.y && my < b.y + b.h) { GLStyle.set(b.id, true); touchSound('tick'); return true; }
     }
+    // A save button takes the press and acts on its release (handleRelease): the file picker and
+    // the download need a user gesture, and on a touch screen the press is a touchstart, which
+    // browsers don't count as one (the touchend is).
     for (const b of (this._saveBtnBounds || [])) {
-      if (mx > b.x && mx < b.x + b.w && my > b.y && my < b.y + b.h) { this._saveAction(b.act); return true; }
+      if (mx > b.x && mx < b.x + b.w && my > b.y && my < b.y + b.h) { this._savePress = b.act; return true; }
     }
     if (this._detailSliderBounds) {
       const s = this._detailSliderBounds;
@@ -8626,6 +8906,7 @@ class Game {
               mx > card.x && mx < card.x + card.w &&
               my > card.y && my < card.y + card.h) {
             touchSound('confirm');
+            if (card.before) card.before();
             this.loadLevel(card.levelId);
             this._journeySel = null;   // (back on the menu, the journey offers its next tile)
             // A module level starts straight away (its story opens it); a card goes to the
@@ -8724,7 +9005,7 @@ class Game {
       // A raid counting down: a tap on a side's picture gives it mana (mauri_raid.js).
       if (this.state === GAME_STATE.PLAYING && typeof RAIDS !== 'undefined' && RAIDS.click(this, mx, my)) return;
       // Tap a moa egg (when not placing) to send a hungry kea to eat it.
-      if (!this.selectedPlaceable && !this.movingPlaceable &&
+      if (!this.selectedPlaceable && !this.movingPlaceable && !this.stormModeOn() && !this.followModeOn() &&
           this.isInGameArea(mx, my) && this._tryDirectKeaToEgg(mx, my)) return;
     }
 
@@ -8737,6 +9018,14 @@ class Game {
 
       if (this.movingPlaceable) { this.tryDropMove(tx, ty); return; }
       const sim = this.simulation;
+      // The Storms mode: a press on a storm lifts it, and a tap on open land calls the year's storm.
+      // The Follow mode: a tap picks out an animal, and nothing else does (no plant is shaken,
+      // sprouted or lifted). A tool in hand goes first in either. (_stormModePress, _tapAt)
+      if (!this.selectedPlaceable && this.stormModeOn()) { this._stormModePress(mx, my, tx, ty); return; }
+      if (!this.selectedPlaceable && this.followModeOn()) {
+        if (this.userCameraOn()) this._panCand = { x0: mx, y0: my, lx: mx, ly: my, tx, ty, active: false, held: false, plantTap: false, follow: true };
+        return;
+      }
       // An unsprouted pātōtara or wharariki under the press (a patch, else a wild plant): a
       // quick tap on it counts toward sprouting it (see _sproutTap).
       const sproutAt = this._sproutTargetAt(tx, ty);
@@ -8774,8 +9063,11 @@ class Game {
       // An unsprouted patch arms both: held, it moves; tapped quickly three times, it sprouts
       // (a wild unsprouted plant can only be sprouted). See _sproutTap.
       const wild = sproutAt && !sproutPatch ? sproutAt : null;
+      // (Where the sky keeps the storms, they are moved in the Storms mode only: STORM_SKY.)
+      const skyStorms = typeof STORM_SKY !== 'undefined' && STORM_SKY.on();
       const held = sproutPatch || (!wild && sim &&
-        (sim.getClosestPlaceable(tx, ty, 26, (pl) => pl.alive && !pl.scenery) || sim.stormAt(tx, ty, 0, 0.5)));
+        (sim.getClosestPlaceable(tx, ty, 26, (pl) => pl.alive && !pl.scenery && !(skyStorms && pl.type === 'Storm')) ||
+         (!skyStorms && sim.stormAt(tx, ty, 0, 0.5))));
       if (sproutAt) this._armSproutTap(sproutAt, mx, my, tx, ty);
       if (held) this._holdCandidate = { p: held, heldFrames: 0, startMX: mx, startMY: my };
       // A tap on a plant rustles it (as well as arming a move above), unless it's one being
@@ -8921,7 +9213,7 @@ class Game {
       if (typeof Lens !== 'undefined') {
         const on = Lens.toggleMaster();
         touchSound('tick');
-        this.addNotification(on ? 'Lens overlay ON (click the legend to pick lenses)' : 'Lens overlay OFF', 'info');
+        this.addNotification(on ? 'Lens overlay ON' : 'Lens overlay OFF', 'info');
       }
       return;
     }
@@ -8962,6 +9254,8 @@ class Game {
             if (this.selectedPlaceable) touchSound('back');   // the tool put away
             this.cancelMove();
             this.cancelPlacement();
+          } else if (this.stormMode) {
+            this.toggleStormMode(false);   // (then the Storms mode)
           } else {
             this.togglePause();
           }
@@ -9466,7 +9760,7 @@ function _handlePress() {
   const s = spriteSS();
   const mx = mouseX / s, my = mouseY / s;
   // A new press: forget any drag whose release never arrived (let go outside the window).
-  if (game) { game._toolDrag = null; game._moveDrag = null; }
+  if (game) { game._toolDrag = null; game._moveDrag = null; game._savePress = null; }
   // The field guide is docked in the right bar now, not a modal; its clicks route through
   // GameUI (handleSidebarClick / handleFullscreenClick), so it no longer intercepts clicks
   // here. Non-modal Nest Raid panel: consume only clicks that land ON the panel; anything

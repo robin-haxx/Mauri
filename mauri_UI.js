@@ -282,7 +282,9 @@ class GameUI {
     const _rowWidth = (s) => s.length ? s[s.length - 1] + this.layout.toolbarBtnSize : 0;
     // Room for the row: the game area, less margins and the Mauri dial beside it.
     const _rowMinX = 20 + _ringSpan;
-    const _rowMax = gameAreaWidth - 20 - _rowMinX;
+    // (The STORMS circle, on levels that have one, sits just right of the row: _stormsCircle.)
+    const _stormSpan = () => this._hasStormsButton() ? this.layout.toolbarBtnSize + 24 : 0;
+    const _rowMax = gameAreaWidth - 20 - _rowMinX - _stormSpan();
     if (_rowWidth(_slots) > _rowMax) {
       const k = _rowMax / _rowWidth(_slots);
       this.layout.toolbarBtnSize = Math.floor(this.layout.toolbarBtnSize * k);
@@ -293,18 +295,18 @@ class GameUI {
 
     // Toolbar start: the dial + row group centred in the game area.
     const toolbarTotalWidth = _rowWidth(_slots);
-    this.layout.toolbarStartX = Math.max(_rowMinX, (gameAreaWidth - _ringSpan - toolbarTotalWidth) / 2 + _ringSpan);
+    this.layout.toolbarStartX = Math.max(_rowMinX, (gameAreaWidth - _ringSpan - toolbarTotalWidth - _stormSpan()) / 2 + _ringSpan);
 
     // Selected tool info panel, right of the docked row. When the centred row leaves no
     // room for it, slide the row left (as far as the margin allows) so the two don't overlap.
     this.layout.selectedToolW = 300;
     const _infoGap = 32;
-    const _overflow = this.layout.toolbarStartX + toolbarTotalWidth + _infoGap +
+    const _overflow = this.layout.toolbarStartX + toolbarTotalWidth + _stormSpan() + _infoGap +
                       this.layout.selectedToolW - (gameAreaWidth - 20);
     if (_overflow > 0) {
       this.layout.toolbarStartX = Math.max(_rowMinX, this.layout.toolbarStartX - _overflow);
     }
-    this.layout.selectedToolX = this.layout.toolbarStartX + toolbarTotalWidth + _infoGap;
+    this.layout.selectedToolX = this.layout.toolbarStartX + toolbarTotalWidth + _stormSpan() + _infoGap;
     // The Mauri dial, level with the buttons just left of the row.
     this.layout.mauriRingCX = this.layout.toolbarStartX - 24 - this.layout.mauriRingR;
     this.layout.mauriRingCY = this.toolbarY + this.layout.toolbarBtnSize / 2;
@@ -373,7 +375,7 @@ class GameUI {
 
     // Fullscreen: the Mauri dial just left of the toolbar row, the pair centred together;
     // the season / avg-pop dials lined up just left of the goals panel.
-    fs.toolbarStartX = Math.max(20 + _ringSpan, (this.config.canvasWidth - _ringSpan - toolbarTotalWidth) / 2 + _ringSpan);
+    fs.toolbarStartX = Math.max(20 + _ringSpan, (this.config.canvasWidth - _ringSpan - toolbarTotalWidth - _stormSpan()) / 2 + _ringSpan);
     fs.mauriRingCX = fs.toolbarStartX - 24 - fs.mauriRingR;
     fs.mauriRingCY = fs.toolbarY + this.layout.toolbarBtnSize / 2;
     const _fsDialRight = fs.goalsX - 12 - 16;   // the goals panel's backing reaches 12px left of goalsX
@@ -462,6 +464,8 @@ class GameUI {
   handleClick(mx, my) {
     // The zoom pair and the following chip sit in the same spot docked or fullscreen.
     if (this.handleZoomClick(mx, my)) return true;
+    // ...as do the Storms and Follow buttons, at the bottom left of the land.
+    if (this.handleModeClick(mx, my)) return true;
     // So do the panels over the land: the mast bar and who goes on next summer.
     if (this._overHudExtra(mx, my)) return true;
 
@@ -535,7 +539,8 @@ class GameUI {
     const rowH = 18 + bump * 2, headH = 28 + bump * 2;
     const fit = (s, room) => { if (textWidth(s) <= room) return s; while (s.length > 8 && textWidth(s + '…') > room) s = s.slice(0, -1); return s.trimEnd() + '…'; };
     const rows = M.list.length ? M.list : [null];
-    const foot = M.want < M.max ? `${M.perGoal === 1 ? 'One more' : M.perGoal + ' more'} for each goal you meet` : '';
+    // (followers.breedersStay: who stays, and, while the muster waits on this spring's eggs, when the rest go.)
+    const foot = M.waiting ? 'The rest set off as the eggs hatch' : (M.stay && !M.list.some(o => o.set) ? 'Pairs that mate in spring stay' : '');
     const h = headH + rows.length * rowH + (foot ? rowH : 0) + 8;
     push();
     fill(35, 55, 40, 225); stroke(120, 150, 110); strokeWeight(1);
@@ -554,9 +559,9 @@ class GameUI {
       else {
         const m = o.m, d = [].concat(m.describe ? m.describe(this.game) : [])[0] || 'Moa';
         const y0 = m._calYears ? m._calYears() : null;
-        line = `${String(d).split(' · ')[0]}${String(d).includes(' · ') ? ' (' + String(d).split(' · ')[1] + ')' : ''}, ${m.isFemale ? 'hen' : 'cock'}` +
+        line = `${String(d).split('  ')[0]}${String(d).includes('  ') ? ' (' + String(d).split('  ')[1] + ')' : ''}, ${m.isFemale ? 'female' : 'male'}` +
                (y0 != null ? `, ${Math.floor(y0)} yr` : '') + (o.kids ? ` + ${o.kids} chick${o.kids === 1 ? '' : 's'}` : '') +
-               (o.set ? ' · at the edge' : '');
+               (o.set ? '  ' : '');
         c = o.set ? [235, 245, 225] : [175, 195, 175];
         // A dot for one at the edge already, a ring for one who would go.
         if (o.set) { fill(255, 240, 170); circle(x + 17, ry + rowH / 2, 8); }
@@ -582,6 +587,7 @@ class GameUI {
     const enc = this.game.encyclopedia;
     if (enc && enc.open && enc.pointerOverPanel(mx, my)) return true;
     if (this._overZoomControls(mx, my)) return true;
+    if (this._overModeButtons(mx, my)) return true;
     if (this._overHudExtra(mx, my)) return true;
     if (!this.config.fullscreen) return false;
 
@@ -845,6 +851,8 @@ class GameUI {
 
     // The player's camera controls, over the corner of the land
     this.renderZoomControls();
+    // The Storms and Follow buttons, over the bottom-left corner of the land
+    this.renderModeButtons();
   }
 
   // ==========================================
@@ -914,6 +922,117 @@ class GameUI {
   }
 
   // ==========================================
+  // THE STORMS AND FOLLOW MODES (levels with mechanics.skyStorms / mechanics.followMode;
+  // Game.toggleStormMode, Game.toggleFollowMode). STORMS is a circle just right of the toolbar,
+  // docked or fullscreen, as big as a tool button, with a pip for the storms left to call this
+  // year. Follow is a square over the bottom-left corner of the land.
+  // ==========================================
+  _hasStormsButton() {
+    const M = typeof LEVEL_MECHANICS !== 'undefined' ? LEVEL_MECHANICS : null;
+    return !!(M && M.skyStorms && this.game && !this.game.module);
+  }
+
+  // Where the STORMS circle sits: right of the row of tools, level with it (it slides with the
+  // row's morph, as the Mauri dial does on the left).
+  _stormsCircle() {
+    const L = this.layout, full = this.config.fullscreen, fs = L.fs;
+    const rowX = this._morphValue(full ? 'rowX:fs' : 'rowX:dock', full ? fs.toolbarStartX : L.toolbarStartX);
+    const rowY = full ? fs.toolbarY : this.toolbarY, size = L.toolbarBtnSize, r = size / 2;
+    return { cx: rowX + L.toolbarTotalWidth + 24 + r, cy: rowY + size / 2, r };
+  }
+
+  _modeButtons() {
+    const g = this.game, M = typeof LEVEL_MECHANICS !== 'undefined' ? LEVEL_MECHANICS : null;
+    if (!g || !M || g.module || !(g.state === GAME_STATE.PLAYING || g.state === GAME_STATE.PAUSED)) return [];
+    const out = [];
+    if (M.followMode) {
+      const s = this.layout.pauseBtnSize * 2, pad = 14;   // twice a pause button
+      let x0, y;
+      if (this.config.fullscreen) {
+        // Level with the foot of the toolbar; above the Mauri dial if it reaches this far left.
+        const fs = this.layout.fs, mr = fs.mauriRingR;
+        x0 = pad;
+        y = fs.toolbarY + this.layout.toolbarBtnSize - s;
+        if (x0 + s + 12 > fs.mauriRingCX - mr) y = fs.mauriRingCY - mr - 16 - s;
+      } else {
+        x0 = this.config.gameAreaX + pad;
+        y = this.config.gameAreaY + this.config.gameAreaHeight - s - pad;
+      }
+      out.push({ key: 'follow', x: x0, y, w: s, h: s });
+    }
+    if (M.skyStorms) {
+      const c = this._stormsCircle();
+      out.push({ key: 'storms', x: c.cx - c.r, y: c.cy - c.r, w: c.r * 2, h: c.r * 2, cx: c.cx, cy: c.cy, r: c.r, circle: true });
+    }
+    return out;
+  }
+
+  _onModeButton(mx, my, b) {
+    if (b.circle) return (mx - b.cx) ** 2 + (my - b.cy) ** 2 <= b.r * b.r;
+    return this._inRect(mx, my, b.x, b.y, b.w, b.h);
+  }
+
+  _overModeButtons(mx, my) {
+    return this._modeButtons().some(b => this._onModeButton(mx, my, b));
+  }
+
+  handleModeClick(mx, my) {
+    const b = this._modeButtons().find(b => this._onModeButton(mx, my, b));
+    if (!b) return false;
+    if (b.key === 'storms') this.game.toggleStormMode();
+    else this.game.toggleFollowMode();
+    return true;
+  }
+
+  renderModeButtons() {
+    const btns = this._modeButtons();
+    if (!btns.length) return;
+    const g = this.game;
+    push();
+    for (const b of btns) {
+      const on = b.key === 'storms' ? g.stormModeOn() : g.followModeOn();
+      const hov = this._onModeButton(mouseX, mouseY, b);
+      if (on) { fill(46, 78, 56); stroke(120, 180, 140); strokeWeight(2); }
+      else if (hov) { fill(50, 85, 60); stroke(100, 160, 120); strokeWeight(2); }
+      else { fill(35, 55, 40, 200); stroke(70, 110, 80); strokeWeight(1); }
+      if (b.key === 'storms') {
+        if (on) { strokeWeight(3); stroke(200, 240, 210); }
+        else if (!hov) { fill(35, 55, 40, 235); stroke(100, 150, 115); strokeWeight(2); }
+        circle(b.cx, b.cy, b.r * 2);
+        const cy = b.cy - b.r * 0.16;
+        if (!this._drawToolIcon('storm', b.cx, cy, b.r * 1.45, on ? 255 : 230)) {
+          noStroke(); fill(190, 210, 195); ellipse(b.cx, cy, b.r, b.r * 0.6);
+        }
+        noStroke();
+        fill(on ? [200, 240, 210] : [150, 180, 160]);
+        textAlign(CENTER, CENTER); smallTextSize(10);
+        text('STORMS', b.cx, b.cy + b.r * 0.6);
+        // The pip: storms left to call this year.
+        const left = typeof STORM_SKY !== 'undefined' ? STORM_SKY.callsLeft(g) : 0;
+        const px = b.cx + b.r * 0.72, py = b.cy - b.r * 0.72;
+        stroke(30, 45, 35); strokeWeight(1.5);
+        fill(left ? color(255, 225, 120) : color(90, 105, 95));
+        circle(px, py, 19);
+        noStroke(); fill(left ? 40 : 170); textAlign(CENTER, CENTER); smallTextSize(10);
+        text(left, px, py + 1);
+      } else {
+        const k = b.w / this.layout.pauseBtnSize;   // the drawing scales with the button
+        rect(b.x, b.y, b.w, b.h, 10 * k);
+        const cx = b.x + b.w / 2, cy = b.y + b.h / 2 - 6 * k;
+        // A sight on an animal: a ring, its four ticks, and a dot.
+        noFill(); stroke(on ? 200 : 190, on ? 235 : 210, on ? 205 : 195); strokeWeight(2 * k);
+        circle(cx, cy, 24 * k);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) line(cx + dx * 8 * k, cy + dy * 8 * k, cx + dx * 16 * k, cy + dy * 16 * k);
+        noStroke(); fill(on ? 255 : 220, on ? 240 : 225, on ? 170 : 200); circle(cx, cy, 6 * k);
+        fill(on ? [180, 220, 190] : [150, 180, 160]);
+        textAlign(CENTER, TOP); smallTextSize(9 * k);
+        text('Follow', cx, b.y + b.h - 13 * k);
+      }
+    }
+    pop();
+  }
+
+  // ==========================================
   // TOP BAR (180px height) - Centered layout
   // ==========================================
 
@@ -959,6 +1078,7 @@ class GameUI {
     this.renderPauseButton(fs.pauseBtnX, fs.pauseBtnY);
     this.renderFastForwardButton(fs.ffBtnX, fs.ffBtnY);
     this.renderZoomControls();
+    this.renderModeButtons();
 
     // Extend the goals panel's own green backing 12px past the content on
     // every side (same colour as the panel body, so it reads as one panel).
@@ -1000,7 +1120,7 @@ class GameUI {
     }
 
     this.renderToolbar(fs.toolbarStartX, fs.toolbarY);
-    const infoX = this._morphValue('toolInfoX:fs', fs.toolbarStartX + this.layout.toolbarTotalWidth + 32);   // (eased whether shown or not)
+    const infoX = this._morphValue('toolInfoX:fs', fs.toolbarStartX + this.layout.toolbarTotalWidth + (this._hasStormsButton() ? this.layout.toolbarBtnSize + 24 : 0) + 32);   // (eased whether shown or not)
     if (this.game.selectedPlaceable) this.renderSelectedToolInfo(infoX, fs.toolbarY);
   }
 
@@ -2349,24 +2469,13 @@ class GameUI {
     return true;
   }
 
-  // Hover card above a toolbar button, centred on x with its bottom edge at y. Sized to
-  // its text: as wide as the longest line (so the backing always covers the caption),
-  // with descriptions past maxW word-wrapped onto extra lines.
+  // Hover card above a toolbar button, centred on x with its bottom edge at y. Kept short: the
+  // tool's name and the lead of its description (toolTooltipLead). The cost is on the button and
+  // how long it lasts in the selected-tool panel, so neither is repeated. Sized to its text: as
+  // wide as the longest line, with a lead past maxW word-wrapped onto extra lines.
   renderToolTooltip(x, y, def) {
     const padX = 14, padY = 12, lineGap = 5, maxW = 360;
-    const nameSize = 15, descSize = 12, statSize = 11;   // smallTextSize bases
-
-    // Global interactions (Mast Year, Nest Raid, ...) have no footprint or lifetime, so
-    // only list the stats a tool actually has. A module's story levels show just the name and
-    // description (their Free Play keeps the stats). The cost is on the button itself, so the
-    // tooltip doesn't repeat it.
-    const stats = [];
-    const lv = this.game.currentLevel;
-    if (!(lv && lv.module && !lv.freePlay)) {
-      if (def.duration) stats.push(`Lasts: ${(def.duration / 60).toFixed(0)}s`);
-      if (def.matureAfterYears) stats.push(`Matures: after ${def.matureAfterYears} year${def.matureAfterYears === 1 ? '' : 's'}`);
-      if (def.radius) stats.push(`Radius: ${def.radius}px`);
-    }
+    const nameSize = 15, descSize = 12;   // smallTextSize bases
 
     // Measure every line at the size it's drawn at.
     textAlign(LEFT, TOP);
@@ -2378,7 +2487,7 @@ class GameUI {
     const descH = textAscent() + textDescent();
     const descLines = [];
     let line = '';
-    for (const word of String(def.description || '').split(' ')) {
+    for (const word of toolTooltipLead(def.description).split(' ')) {
       const test = line ? line + ' ' + word : word;
       if (line && textWidth(test) > maxW - padX * 2) { descLines.push(line); line = word; }
       else line = test;
@@ -2386,14 +2495,9 @@ class GameUI {
     if (line) descLines.push(line);
     for (const l of descLines) contentW = Math.max(contentW, textWidth(l));
 
-    smallTextSize(statSize);
-    const statH = textAscent() + textDescent();
-    for (const s of stats) contentW = Math.max(contentW, textWidth(s));
-
     const tw = Math.ceil(Math.min(maxW, contentW + padX * 2));
     const th = Math.ceil(padY * 2 + nameH +
-      (descLines.length ? lineGap + descLines.length * descH : 0) +
-      (stats.length ? lineGap + 2 + stats.length * statH : 0));
+      (descLines.length ? lineGap + descLines.length * descH : 0));
 
     const _maxW = CONFIG.fullscreen ? CONFIG.canvasWidth : CONFIG.gameAreaWidth;
     x = constrain(x - tw / 2, 10, _maxW - tw - 10);
@@ -2420,14 +2524,6 @@ class GameUI {
       fill(165, 195, 175);
       smallTextSize(descSize);
       for (const l of descLines) { text(l, x + padX, ty); ty += descH; }
-    }
-
-    // Stats
-    if (stats.length) {
-      ty += lineGap + 2;
-      fill(130, 160, 140);
-      smallTextSize(statSize);
-      for (const s of stats) { text(s, x + padX, ty); ty += statH; }
     }
   }
 

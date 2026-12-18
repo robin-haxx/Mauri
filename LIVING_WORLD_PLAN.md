@@ -267,7 +267,7 @@ user's notes (section 9) it was rebuilt so that places live on and only a few mo
 - [ ] **Still not simulated:** the ground between two quadrants. An animal that leaves one edge is
       set down on the next (Phase 1 and Phase 5).
 
-**Rule sets (2026-12-12, `ENDLESS_BENCH.md`).** The level's start screen has two rows of rule sets to
+**Rule sets (2026-12-12, `ENDLESS_BENCH.md`).** *(Since 2026-12-16 the choice is hidden: `ENDLESS_SIM.picker` is false, the mode plays on Hard years only, its name isn't shown, and the splash's high scores hold only Hard years runs. `?rules=` still picks one, and `picker: true` brings the choice back.)* The level's start screen has two rows of rule sets to
 choose between (kept for the next visit; `?rules=first|tuned|tended|living|emergent|hard` for one visit). Each is a
 set of changes to the dial, built on the one before it:
 - **First build**: the mode as it was first built (the default).
@@ -334,7 +334,8 @@ set of changes to the dial, built on the one before it:
   - *The land hardens as the ice ages* (`livingQuadrants.hardening`, `QUADRANTS.hardStep`): from year
     9, a step every four years (9, 13, 17, 21). Each step the year's own kinds open with one fewer
     made up (4, then 3, then a pair), and Pouākai grow 15% hungrier and see 0.1 further into the
-    forest's cover (half their reach at first, nine tenths from year 21). Storms hide moa as before,
+    forest's cover (half their reach at first, nine tenths from year 21). (Round 3 moved the steps
+    to years 5, 9, 13 and 17, from a floor of three: below.) Storms hide moa as before,
     so turning hunts away is the storms' work. The year a step comes says so, large ("The ice ages:
     the Pouākai grow bolder."), and the log says what it means.
   - *Round 2* (2026-12-14, from the user's 17-year Hard years run): a year that opened with two of a
@@ -363,6 +364,72 @@ set of changes to the dial, built on the one before it:
     `mauri1` (ENDLESS_BENCH.md section 12): from year 13 a tender runs its bank dry and lasts three to
     four years less; cutting rewards too changes nothing measurable; ×0.7 on both loses tenders by 17.
     A player who saves isn't touched by any cut to income.
+  - *Round 3* (2026-12-16, from the user's Hard years runs: one played 16 years, and two left to
+    themselves that lasted 9 and 13). A land nobody tends should quite consistently be over by year
+    8, and one tended well should last 16 years and more. Left alone, each quadrant's herd held at
+    four to six: made up to four as each year opened, and spared out of view, where the Pouākai
+    hunted at half pace. A year that opened with five or six of its moa was lost 1% of the time.
+    - *The numbers* (Hard years' dial): the year's own kinds made up to three (`floors.focus` 3);
+      the steps from year 5 (5, 9, 13, 17; the floor falls to two at year 5, and stays there);
+      Pouākai hunting as hard out of view as in it (`awayHunt` 1), and getting hungry three quarters
+      faster again (`eagleHungerRate` 0.0165, from 0.0095). Storms still turn the hunts in view away.
+    - *The herd in view stays* (`livingQuadrants.keepHerd`, `QUADRANTS._keptInView`): the year's own
+      kinds in the quadrant in view are never sent next door, as a lonely moa's mate (`_matchLonely`)
+      or as a pair late in the hardening (`_pairFromNextDoor`). In 41 of 176 losses benched with
+      nobody playing, the herd ended with fewer deaths than moa: the last of it had walked off the
+      land (seed 77: a little bush hen and her chick, in autumn).
+    - *A walk that gets nowhere is given up* (`yearCrossing.walkGain` 10, `Moa._keepWalking`): a walk
+      in from the edge, or to and from the glades, gets on when it is ten units nearer (it was 400 off
+      the distance squared: half a unit, 480 units off). Twelve seconds four times running without
+      that, and the walk is given up, and the moa makes its home where it stands; else the pull of
+      the old home holds it. A made-up upland pair pushed all year for a glade beyond a ridge, and
+      starved against it (seed 62).
+    - *Moa come in only where the land leads somewhere* (`yearCrossing.entryReach` 120,
+      `YEAR_CROSSING._leadsIn`): the way in over an edge must lead 120 units onto the land, by a
+      flood in six-unit steps. The land's regions are coarse, and took a pocket behind a thin ridge
+      (seed 62, the south-east) or a sliver by a corner (seed 67, the north-east, where a pair stood
+      and starved) for open ground. With a floor of two, the year's herd is often just that pair:
+      before the check, five of the six runs the stand-ins who tend lost before year 16 ended with a
+      pair or three starving in view, hunted by nothing.
+    - The three fixes are in Hard years only. In First build the first alone kept a land left to
+      itself 6.0 years against 4.8, and the good stand-in met 80% of its goals against 71%, so the
+      other sets keep the faults as built; with the switches off, First build and Living land replay
+      the `storms` bench exactly.
+    - The year a step comes says what it changes: the herd's floor only when it falls (year 5), the
+      Pouākai at every step, and at year 9 that the zone moa come back only from next door
+      (`Game._sayHardening`).
+    - Benched as `hard6none`, `hard6r2` and `hard6` (ENDLESS_BENCH.md section 14): left alone, 18
+      of 24 runs are over by year 8 and 22 by year 10 (round 2: 5 and 7, and ten reached year 12).
+      The stand-ins who tend all reach year 24, keeping a pair or three a year from year 9; the
+      tenders meet 40-51% of goals from then (56-63% in years 1-8). A tender who stops at year 12 is
+      over within one to six years.
+  - *Round 4* (2026-12-16, the user's own list; not benched yet). In Hard years only:
+    - *Less forest left behind*: each Forest Seed widens its quadrant's forest band half as much
+      (`forestSeed` step 0.006, cap 0.025, from 0.012 and 0.05), and the Rimu Scramble seeds 30%
+      fewer young trees round each rimu shaken (`scrambleSeeds.perTree` 1.4, a part being a chance of
+      one more: 1.38 a tree over 400 shakes, against 2).
+    - *One Pouākai in the first quadrant* (`ENDLESS_SIM_RULES.hard.eagles` [1], a rule set's
+      change to the cast's eagles). The opening founder egg still hatches by autumn, so year 1 runs
+      with one and then two there, where it had two and then three.
+    - *The newest nest the player founded* (`livingQuadrants.nests.newest` 300,
+      `QUADRANTS._newestNest`): a hen moves to the last nest the player founded for her kind (two
+      patches of its plant) within 300 of her own, on the same land, if it has room (two hens) and
+      the kea don't hold it, once she has no egg waiting to hatch; a hen with no nest, or one the
+      player feeds, takes it first; and cocks and the grown young with no nest go home to it in
+      spring. A newer nest further off is not taken.
+    - *Spring: mating first, then the muster* (`livingQuadrants.followers.breedersStay` { latest
+      0.7 }). In the quadrant in view, the kinds the followers come from (this year's zone moa and
+      next year's) may court from spring's first day (`QUADRANTS.mateEarly`; little bush moa: from
+      0.1). A moa that mated this spring (`Moa._matedTurn`), or is mating, never goes on with the view,
+      and one courting goes last. At the middle of spring (`setOff` 0.45) the hens of those kinds who
+      mated this spring and have an egg still to hatch are noted, and the muster waits until the last
+      of those eggs hatches (or is lost), at 0.7 of spring at the latest: "The moa that mated this
+      spring stay with their nests. The others set off as the eggs hatch." The migration panel says
+      "Pairs that mate in spring stay", and while it waits, "The rest set off as the eggs hatch"; a
+      moa that bred says "bred this spring: staying". Upland moa lay in summer (the user kept it), so
+      in their years the muster runs as before. Watched on seeds 3, 7, 11 and 21 over three years:
+      pairs mating from 0.04 of spring, the muster held to 0.59-0.65 where an egg was still to hatch,
+      and no moa that had mated that spring among those who set off.
 
 **For every rule set (2026-12-13).** The "none caught" goal is no longer served (it was missed in
 nearly every year of a real 22-year run, and Storm's cover is rewarded through the herd goal anyway).
@@ -597,3 +664,16 @@ simple script, so its results say whether a run is stable, not whether it is fun
 | 2026-12-14 | The user asked for: no kea raiding the same nest several times running; the water's one fixed noise pattern as two slowly drifting; Pouākai that no longer jerk and rubber-band while hunting; a camera that orbits sideways on a right-drag, and a lower lowest angle; a shorter land remake every 4 years at Graphics Low; spring migration before spring mating; mauri per second ×0.8 every 4 years; and a benchmark of ways to cut mauri or rewards so the late game bites |
 | 2026-12-14 | Chosen for that, for every rule set: a nest raided (or a raid called off) is let be for a season (`keaRaid.nestRest`), except where the player points a kea at it; the Pouākai's separation skips birds that are down, and shrinks to a third while it is on a kill, since a hunter was being held on a ring 100 px round its mate at the eyrie; a mate in a chase isn't called home to breed; moa chosen to go on with the view don't court, and a courting moa may be chosen and leaves its mate. In Hard years only: `mauriDecay` { every 4, passive 0.8 } (years 5, 9, 13, …). The orbit is left as its own piece of work (`TERRAIN_STYLES.md` section 8) |
 | 2026-12-14 | `mauri1` benched (112 runs, seeds 61-68, 26 years; `ENDLESS_BENCH.md` section 12). Mauri is about 90% the steady income. With ×0.8 a loop, from year 13 the tenders end most years under 60 banked, their herd goal falls from 60-66% to 40-44%, and they last 19.8-20.4 years against 22.9-24.5. Rewards ×0.8 too: no measurable change (they are a tenth). ×0.7 on both: tenders last 16-17. The learner who tends banks 1000+ and isn't touched | Kept: `mauriDecay` { every 4, passive 0.8 } in Hard years, rewards left whole. Next lever, if a saver should feel it too: a fade on the bank, or prices that rise each loop (not built) |
+| 2026-12-15 | The user: kea raids in Endless Simulation often stack on top of each other; only one should be active at a time, with a couple of seconds between them |
+| 2026-12-15 | Chosen for that, for every rule set: `keaRaid.oneAtATime` (2 seconds). In each quadrant one raid counts down at a time. Kea round a nest under raid join it, whichever of its eggs they came for (raids were per egg, so two eggs in one nest counted down over each other), and no kea goes for another nest until 2 seconds after it ends (`RAIDS.quiet`, each quadrant's own). While a raid counts, the "odds if they raided now" figure is not drawn, and two of those never overlap. A raid counting down out of view goes on once the view arrives. Other levels are unchanged (same-seed replays). Forced-crowd test, three nests side by side with six kea, 8 minutes: from up to 5 raids at once and 64-116 s of overlap to 1 and none |
+| 2026-12-15 | The user: take the storm off Endless Simulation's toolbar for a "Storms" button that opens a mode for calling and moving storms; at least one storm in the quadrant in view, gathering by itself, on high ground at least 10% in from the edges; one more storm the player can call each year; and a "Follow" button at the bottom left, where a tap only follows animals and plants take no taps (taps landing on the wrong, overlapping thing had been a problem) |
+| 2026-12-15 | Chosen for that, for every rule set: `mechanics.skyStorms` (`STORM_SKY`, `mauri_skies.js`). The sky keeps one storm (45-75 s) over the quadrant in view, the next gathering 4 s before the last clears, on the highest of 16 spots tried in the land's inner 80% that a storm may be set on (alpine and glacier take none, so in the high quadrant it is the subalpine tops); the walk-in storm counts as the sky's. The player calls one a year (free, 60 s, not kept for the next year). Storms and Follow are two buttons at the bottom left (docked and fullscreen). In Storms a press anywhere under a storm lifts it (drag, or tap where; 10 mauri and +50% time as before) and a tap on open land calls the year's; Esc or taking up a tool puts it away, and outside it storms can't be lifted. Follow stays on until turned off: a tap picks out an animal from a little further off (34 px for 20), and nothing shakes, sprouts or lifts a plant. Ten other levels replay hash-identical to HEAD over 20,000 frames |
+| 2026-12-15 | Benched as `storms` (60 runs, seeds 1-6, 8 years, First build and Living land; ENDLESS_BENCH.md section 13): goals and herds within a few points of before, which six seeds can't separate from chance; nobody meets a third of goals against a quarter; stand-ins move storms half as often again, hardly ever call theirs, and bank 50-300 more by year 8 |
+| 2026-12-16 | The user, from three Hard years runs (one played 16 years; two left alone, lasting 9 and 13): left to itself, a run should quite consistently not last through year 8, and a player who engages and chooses well should be able to last to year 16 and more |
+| 2026-12-16 | Chosen for that, in Hard years itself (round 3): the year's herd made up to three, the hardening from year 5, Pouākai hunting out of view as in it and getting hungry faster (0.0165); and three faults fixed there only (the herd in view sent next door, a walk never given up, moa brought in where the land leads nowhere: `keepHerd`, `walkGain`, `entryReach`), since in First build the first alone made a land left to itself last a year longer. The year a step comes now says only what it changes |
+| 2026-12-16 | Benched as `hard6none`, `hard6r2`, `hard6` (200 runs, seeds 61-84 left alone, 61-68 tended to 24 years; ENDLESS_BENCH.md section 14): left alone, 18 of 24 over by year 8, none past year 11 (round 2: 5 of 24, ten to year 12); every tending stand-in to year 24. First build and Living land replay the `storms` bench exactly, and the other levels replay the last commit's frames exactly |
+| 2026-12-16 | The user: hide the choice of rule set, so the mode is Hard years only with that name never shown; the splash becomes Free Play's (no NZGDC line) with the upland and little bush moa and the Pouākai in a row over the forest birds, its words in the high-scores box with a button to swap them for the scores; Endless Simulation off the Classic list, tile 7 a long button with its name, and its map marker over 7f's four quadrants. Built as asked (`ENDLESS_SIM.picker`, `menu.featuredRows`, `menu.descInScores`, `TILES.t7.wide`); checked in the browser, no errors |
+| 2026-12-16 | The user: in Endless Simulation, halve how much Forest Seed widens the forest over time, and cut the Rimu Scramble's young trees by 30%; start the first year with one Pouākai fewer in its quadrant; moa should prefer the nest the player founded most recently for their kind, if near enough; and focus moa should mate first as spring opens, migrating once their eggs hatch, so it is clear which stay (the ones the player gave a reason to breed) and which go on. Asked, the user chose: the pairs that mate stay with their young and the rest set off as the eggs hatch; upland moa keep laying in summer |
+| 2026-12-16 | Chosen for that, in Hard years only (round 4, not yet benched): `forestSeed` 0.006/0.025, `scrambleSeeds.perTree` 1.4, `hard.eagles` [1], `nests.newest` 300, `followers.breedersStay` { latest 0.7 } (the muster held from 0.45 for the eggs of pairs that had mated by then). The other rule sets and levels replay the code before it frame for frame |
+| 2026-12-16 | The user: following a creature only in the Follow mode; the toolbar's hover text cut back; moa called male and female, not cock and hen |
+| 2026-12-16 | Chosen for that: where a level has a Follow mode (Endless Simulation) a tap picks out an animal only in it (`Game.canFollow`), and turning it off, or Storms on, lets go of the one followed; other `userCamera` levels have no Follow button and keep tap-to-follow. The tool hover card shows the name and the lead of the description (`toolTooltipLead`: its first sentence, two where the first is a few words), with no Lasts/Matures/Radius lines. Player-facing moa text says male/female (the migration panel, a young moa's family line, Chapters Endless); code names (`nests.hens`) and comments are unchanged, as is the kākāpō line in Journey tile 4 |

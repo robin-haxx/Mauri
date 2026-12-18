@@ -30,6 +30,16 @@ function toolColorKey(def) {
   return def ? (def.colorway || def.fauna) : null;
 }
 
+// What a toolbar tool's hover card says of it (GameUI.renderToolTooltip): the first sentence of
+// its description, with the next one too where the first is only a name or a few words
+// ("Taramea.", "Sows a grove."). The rest of a long description is left out.
+function toolTooltipLead(description) {
+  const sentences = String(description || '').trim().split(/(?<=[.!?])\s+/).filter(Boolean);
+  let lead = sentences.shift() || '';
+  if (lead.length < 24 && sentences.length) lead += ' ' + sentences.shift();
+  return lead;
+}
+
 // ============================================
 // SPECIES DATA DEFINITIONS
 // All moa species and their characteristics

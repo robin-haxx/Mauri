@@ -19,8 +19,11 @@
 //             chance() (0..1 that the raiders win, before mana), forced (true / false / null),
 //             onRoll(success, chance), alive() (false cancels the raid), onCancel(),
 //             mana: { cost, swing, max } (RAID_MANA by default), quiet (no first-raid notice:
-//             a level that teaches the raid itself), hold() (true: the count waits) }
+//             a level that teaches the raid itself), hold() (true: the count waits),
+//             after (seconds in which no other raid should open, once this one has ended) }
 //   RAIDS.find(key)                  the raid open under `key` (the kea use the egg), or null
+//   RAIDS.busy()                     a raid is open, or one ended less than its `after` ago
+//                                    (the kea's one-at-a-time rule: keaRaidHeld, mauri_kea.js)
 //   RAIDS.update(game, dt)           counts down and rolls (Game.update, while in play)
 //   RAIDS.render(game)               the odds, the countdown and the mana taps (world pass)
 //   RAIDS.click(game, mx, my)        a tap on a side's picture (Game.handleClick)
@@ -33,12 +36,18 @@ const RAIDS = {
   list: [],
   _hits: [],
   _told: false,   // (the first raid of a session says how to give mana)
+  quiet: 0,       // frames left of the last raid's `after` (busy). Each quadrant has its own: QUADRANTS.inside
 
   // lessonDone: a level that teaches raids (keaRaid.teach) has given its lesson; until then
   // its first raid's count is held (Kea._joinStandoff). Per level.
-  reset() { this.list = []; this._hits = []; this.lessonDone = false; },
+  reset() { this.list = []; this._hits = []; this.lessonDone = false; this.quiet = 0; },
 
   find(key) { return this.list.find(r => r.key === key && !r.done) || null; },
+
+  busy() { return this.quiet > 0 || this.list.some(r => !r.done); },
+
+  // A raid has ended, rolled or called off: no other for its `after`.
+  _ended(r) { if (r.after > 0) this.quiet = Math.max(this.quiet, r.after * 60); },
 
   open(game, spec) {
     const r = Object.assign({ t: 0, sec: 4, done: false, radius: 90, attacker: 'kea', defender: 'upland_moa', forced: null }, spec);
@@ -47,7 +56,7 @@ const RAIDS = {
     this.list.push(r);
     if (!this._told && !r.quiet && game && game.addNotification) {
       this._told = true;
-      game.addNotification(`A raid! Before the count runs out, tap the moa or the ${this._kindName(game, r.attacker)} to give that side mana (${r.manaCfg.cost} mauri).`, 'info');
+      game.addNotification(`A raid! Tap a side to give it mana (${r.manaCfg.cost} mauri).`, 'info');
     }
     return r;
   },
@@ -62,14 +71,16 @@ const RAIDS = {
   secLeft(r) { return Math.max(0, Math.ceil(r.sec - r.t / 60)); },
 
   update(game, dt = 1) {
+    if (this.quiet > 0) this.quiet = Math.max(0, this.quiet - dt);
     if (!this.list.length) return;
     for (const r of this.list) {
       if (r.done) continue;
-      if (r.alive && !r.alive()) { r.done = true; if (r.onCancel) r.onCancel(); continue; }
+      if (r.alive && !r.alive()) { r.done = true; this._ended(r); if (r.onCancel) r.onCancel(); continue; }
       if (r.hold && r.hold()) continue;   // (a lesson holds the count while it teaches)
       r.t += dt;
       if (r.t < r.sec * 60) continue;
       r.done = true;
+      this._ended(r);
       const p = this.chance(r);
       // (A story's raid is decided by the story: no roll, so nothing else's dice move.)
       r.result = r.forced != null ? !!r.forced : random() < p;

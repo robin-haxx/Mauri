@@ -291,15 +291,70 @@ const MenuStyle = {
 
   // ---- the ground ------------------------------------------------------------------------
 
-  // Paint the menu's ground over the whole canvas (w × h).
+  // Paint the menu's ground over the whole canvas (w × h), with its live stones on top.
   drawBackground(w, h) {
+    this._ensureBg(w, h);
+    image(this._bg, 0, 0, w, h);
+    this.drawStones(w, h, 1);
+  },
+
+  _ensureBg(w, h) {
     const key = `${w}x${h}@${this._ss()}`;
     if (this._bgKey !== key) {
       if (this._bg && typeof freeGraphics === 'function') freeGraphics(this._bg);
+      this._stones = [];
       this._bg = this._bakeBackground(w, h, this._ss());
       this._bgKey = key;
     }
-    image(this._bg, 0, 0, w, h);
+  },
+
+  // The live stones: some of the bigger pebbles and rosettes, left out of the bake and drawn
+  // each frame, each shifting a little on its own slow beat (a drift of a pixel or so, a
+  // slight turn, and its lit edge brightening and fading), as if the soil over them settles.
+  // `alpha` scales them all: 1 on the menu, 0.5 over a level's splash (Game.renderMenu).
+  drawStones(w, h, alpha = 1) {
+    this._ensureBg(w, h);
+    const S = this._stones;
+    if (!S || !S.length || alpha <= 0) return;
+    const c = drawingContext, t = millis() / 1000;
+    const path = (pts) => {
+      const P = pts.length;
+      c.beginPath();
+      c.moveTo((pts[P - 1][0] + pts[0][0]) / 2, (pts[P - 1][1] + pts[0][1]) / 2);
+      for (let k = 0; k < P; k++) {
+        const a = pts[k], b = pts[(k + 1) % P];
+        c.quadraticCurveTo(a[0], a[1], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+      }
+      c.closePath();
+    };
+    c.save();
+    for (const s of S) {
+      const k = s.vis * alpha;
+      const dx = s.amp * Math.sin(t * s.w1 + s.ph1), dy = s.amp * Math.sin(t * s.w2 + s.ph2);
+      c.save();
+      c.translate(s.x + dx, s.y + dy);
+      const turn = s.turn * Math.sin(t * s.w3 + s.ph3);
+      c.rotate(turn);
+      c.globalAlpha = k;
+      path(s.pts);
+      c.fillStyle = s.fill; c.fill();
+      c.lineWidth = s.lw; c.strokeStyle = s.stroke; c.stroke();
+      if (s.inner) {
+        path(s.inner);
+        c.fillStyle = s.innerFill; c.fill();
+        c.lineWidth = 0.7; c.strokeStyle = s.innerStroke; c.stroke();
+      }
+      if (s.lit) {
+        const glow = 0.55 + 0.45 * Math.sin(t * s.w4 + s.ph4);
+        c.globalAlpha = k * (0.6 + 0.9 * glow);
+        c.rotate(-turn);   // the light stays on the upper left as the stone turns under it
+        c.beginPath();
+        c.ellipse(-s.r * 0.08, -s.r * 0.1, s.r * 0.8, s.r * 0.8 * s.squash, s.rot, Math.PI * 1.05, Math.PI * 1.55);
+        c.lineWidth = 0.9; c.strokeStyle = s.lit; c.stroke();
+      }
+      c.restore();
+    }
+    c.restore();
   },
 
   // A dark moss-green field, mottled, and covered in small organic cells: soft-edged pebbles
@@ -351,6 +406,13 @@ const MenuStyle = {
       }
       c.closePath();
     };
+    // Some of the bigger cells are kept out of the bake and drawn live (drawStones), chosen by
+    // their own generator so the baked ground comes out as it always has. The vignette still
+    // dims them: `vis` is how much of a cell shows through it where it lies.
+    const lrnd = this._rng(0x570e5);
+    const vcx = w / 2, vcy = h * 0.45, vr0 = Math.min(w, h) * 0.25, vr1 = Math.hypot(w, h) * 0.62;
+    const stones = this._stones = [];
+    const rel = (P, x, y) => { const out = []; for (let k = 0; k < P; k++) out.push([px[k] - x, py[k] - y]); return out; };
     for (let i = 0; i < count; i++) {
       const x = rnd() * w, y = rnd() * h;
       const n = field(x * 0.006, y * 0.006);              // colony strength here
@@ -362,26 +424,41 @@ const MenuStyle = {
       const squash = rosette ? 0.85 + rnd() * 0.15 : 0.62 + rnd() * 0.34;
       const P = rosette ? 16 : (r > 5 ? 9 : 6);
       blob(x, y, r, P, rosette ? 5 + Math.floor(rnd() * 3) : 0, rosette ? 0.2 : 0, rnd() * 6.3, rot, squash);
-      c.fillStyle = rnd() < 0.8
+      const live = r > 6.5 && lrnd() < 0.3 && stones.length < 320;
+      const fill = rnd() < 0.8
         ? `rgba(196, 232, 204, ${0.03 + 0.035 * n})`
         : `rgba(6, 14, 10, ${0.12 + 0.08 * n})`;
-      c.fill();
-      c.lineWidth = 0.45 + 1.2 * m;
-      c.strokeStyle = `rgba(9, 15, 13, ${0.32 + 0.35 * n})`;
-      c.stroke();
+      const lw = 0.45 + 1.2 * m, stroke = `rgba(9, 15, 13, ${0.32 + 0.35 * n})`;
+      const s = live ? {
+        x, y, r, rot, squash, fill, lw, stroke, pts: rel(P, x, y),
+        vis: 1 - 0.58 * Math.min(1, Math.max(0, (Math.hypot(x - vcx, y - vcy) - vr0) / (vr1 - vr0))),
+        amp: 0.5 + lrnd() * 0.9,
+        w1: 0.12 + lrnd() * 0.2, w2: 0.1 + lrnd() * 0.2, w3: 0.08 + lrnd() * 0.15, w4: 0.25 + lrnd() * 0.4,
+        ph1: lrnd() * 6.3, ph2: lrnd() * 6.3, ph3: lrnd() * 6.3, ph4: lrnd() * 6.3,
+        // How far it turns either way: most barely, about one in four swings by 15-30°.
+        turn: lrnd() < 0.25 ? 0.26 + lrnd() * 0.26 : 0.05
+      } : null;
+      if (s) stones.push(s);
+      else { c.fillStyle = fill; c.fill(); c.lineWidth = lw; c.strokeStyle = stroke; c.stroke(); }
       if (rosette) {   // the rosette's inner ring (its fruiting centre)
         blob(x, y, r * 0.42, 8, 0, 0, 0, rot, squash);
-        c.fillStyle = `rgba(214, 238, 196, ${0.035 + 0.04 * n})`;
-        c.fill();
-        c.lineWidth = 0.7;
-        c.strokeStyle = `rgba(9, 15, 13, ${0.28 + 0.3 * n})`;
-        c.stroke();
+        const innerFill = `rgba(214, 238, 196, ${0.035 + 0.04 * n})`, innerStroke = `rgba(9, 15, 13, ${0.28 + 0.3 * n})`;
+        if (s) Object.assign(s, { inner: rel(8, x, y), innerFill, innerStroke });
+        else {
+          c.fillStyle = innerFill;
+          c.fill();
+          c.lineWidth = 0.7;
+          c.strokeStyle = innerStroke;
+          c.stroke();
+        }
       }
       if (r > 5) {   // a lit upper-left edge, so the bigger cells stand up off the ground
+        const lit = `rgba(225, 255, 232, ${0.05 + 0.06 * n})`;
+        if (s) { s.lit = lit; continue; }
         c.beginPath();
         c.ellipse(x - r * 0.08, y - r * 0.1, r * 0.8, r * 0.8 * squash, rot, Math.PI * 1.05, Math.PI * 1.55);
         c.lineWidth = 0.9;
-        c.strokeStyle = `rgba(225, 255, 232, ${0.05 + 0.06 * n})`;
+        c.strokeStyle = lit;
         c.stroke();
       }
     }

@@ -43,7 +43,8 @@ const TUTORIAL_EVENTS = {
   SPECIES_LEFT: 'species_left',       // a grown young bird has set off over the pass (mechanics.dispersal), data: { moa, speciesKey }
   MOA_CROWDED: 'moa_crowded',         // a moa's forest meal was cut short by other moa feeding beside it (mechanics.forestCompetition + crowdingSign), data: { moa, speciesKey, others }
   FOREST_STRIPPED: 'forest_stripped', // a moa's forest meal was cut short by a flock feeding overhead (mechanics.flockStripsFloor), data: { moa, speciesKey, birds }
-  EAGLE_GAVE_UP: 'eagle_gave_up'      // its prey kept getting under cover, so it went for other prey (mechanics.coverSendsEagleAway), data: { eagle, speciesKey (what it went for), from }
+  EAGLE_GAVE_UP: 'eagle_gave_up',     // its prey kept getting under cover, so it went for other prey (mechanics.coverSendsEagleAway), data: { eagle, speciesKey (what it went for), from }
+  PREY_HIDDEN: 'prey_hidden'          // a hunted moa got under cover (a storm, ferns) and the Pouākai lost it, data: { eagle, moa, speciesKey }
 };
 
 // Named toolbar-button highlight targets → the placeable key each one shows.
@@ -110,6 +111,11 @@ class TutorialUIMapper {
       const keys = Object.keys((ui.game && ui.game.activePlaceables) || {});
       const idx = keys.indexOf(TOOL_BUTTON_KEYS[target]);
       return this._getToolButtonBounds(idx >= 0 ? idx : classicToolIndex[target]);
+    }
+    // The STORMS circle right of the toolbar and the Follow button (GameUI._modeButtons).
+    if (target === 'stormsButton' || target === 'followButton') {
+      const b = ui._modeButtons ? ui._modeButtons().find(b => b.key === (target === 'stormsButton' ? 'storms' : 'follow')) : null;
+      return b ? { x: b.x, y: b.y, w: b.w, h: b.h } : null;
     }
     
     // Fullscreen goals panel bounds (also stands in for the sidebar panels
@@ -321,7 +327,7 @@ class TutorialManager {
     this.enabled = !this.enabled;
     if (!this.enabled) this.dismissCurrentTip();
     this.game.addNotification(
-      this.enabled ? "Tutorial enabled" : "Tutorial disabled (press T to re-enable)", 
+      this.enabled ? "Tutorial enabled" : "Tutorial disabled", 
       'info'
     );
   }
@@ -333,7 +339,7 @@ class TutorialManager {
     this.skipGuide = true;
     this.pendingTips = this.pendingTips.filter(q => this._isStory(q.tip) || this._nextStory(q.tip));
     this.dismissCurrentTip();
-    this.game.addNotification("Te Whē's tips skipped. Press T to bring them back.", 'info');
+    this.game.addNotification("Te Whē's tips skipped.", 'info');
   }
 
   _isStory(tip) { return !!(tip && tip.story); }

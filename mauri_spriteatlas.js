@@ -216,6 +216,7 @@ const SpriteAtlas = {
       eachIn(E.eagle);
       eachIn(E.flyers);
       eachIn(E.keaAnim);
+      eachIn(E.butterfly);
     }
 
     // Flora; PLANT_SPRITES[type] = { state:img } and PORTRAIT_PLANT_SPRITES[type] = [img, img].

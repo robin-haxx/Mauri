@@ -335,7 +335,10 @@ class Moa extends Boid {
     const sm = this._sim && this._sim.seasonManager;
     if (!sm || sm.currentKey !== cal.lay) return false;
     const prog = sm.progress ?? 0;
-    if (prog < (cal.layFrom ?? 0) || prog > (cal.layTo ?? 1)) return false;
+    if (prog > (cal.layTo ?? 1)) return false;
+    // (Where a pair that breeds in spring stays behind, the herd in view may court from the season's
+    // first day: QUADRANTS.mateEarly.)
+    if (prog < (cal.layFrom ?? 0) && !(typeof QUADRANTS !== 'undefined' && QUADRANTS.mateEarly(this))) return false;
     if ((this._nextClutchYear ?? -1) <= this._yearNow()) return true;
     // (A hen the player feeds lays this year though she rests from the last, once: mechanics.tendedPair.)
     const T = this.isFemale && this._tended();
@@ -870,7 +873,11 @@ class Moa extends Boid {
       female.pregnancyTimer = female.pregnancyDuration;
       female._lastMate = (female === this) ? partner : this;   // (the egg's father: see layEgg)
     }
-    
+    // (The season they mated in, by the turn of the seasons: a pair that bred this spring stays
+    // behind when the others go on with the view, QUADRANTS._bred.)
+    this._matedTurn = simulation.seasonTurns || 0;
+    if (partner) partner._matedTurn = this._matedTurn;
+
     // Reset both
     this._resetAfterMating(this);
     if (partner?.alive) this._resetAfterMating(partner);
@@ -1652,12 +1659,20 @@ class Moa extends Boid {
     // (Anything a bird walks at is checked for progress, and dropped when there is none: twelve
     // seconds of walking and no nearer, and it gives the walk up. Time spent feeding or hiding
     // on the way is not counted. The place is still its home, and draws it.)
-    if (b.best == null || dSq < b.best - 400) { b.best = dSq; b.stuck = 0; }
+    // (b.gain, a living land's walks under yearCrossing.walkGain: progress is that many units
+    // nearer, not 400 off the distance squared. 480 units off, 400 was half a unit, so a moa
+    // shuffling in a pocket of the hills, its way round behind it, never gave its walk up. One given
+    // up makes its home where it stands, or the pull of the old home holds it there. Hard years,
+    // seed 62: an upland pair, made up as the year opened, walked for a glade beyond a ridge and
+    // starved against it all year.)
+    const nearer = b.best == null || (b.gain ? Math.sqrt(dSq) < Math.sqrt(b.best) - b.gain : dSq < b.best - 400);
+    if (nearer) { b.best = dSq; b.stuck = 0; }
     else if (this.currentState === MOA_STATE.MIGRATING && ++b.stuck > 720) {
       // (b.tries: a walk begun again from where a chase or a meal has taken the bird, this many
       // times, since the way back to where it left off reads as no progress: mauri_crossing.js.)
       if (b.tries > 0) { b.tries--; b.best = dSq; b.stuck = 0; return; }
       this._boundFor = null; this.isMigrating = false; this.migrationTarget = null;
+      if (b.gain) this.homeRange.set(this.pos.x, this.pos.y);
       return;
     }
     if (!this.isMigrating || !this.migrationTarget) {
@@ -1717,9 +1732,11 @@ class Moa extends Boid {
       : this._leaving ? 'leaving for the pass'
       : ({ fleeing: 'fleeing', mating: 'courting', seeking_mate: 'courting', foraging: 'looking for food',
            feeding: 'feeding', migrating: 'on the move', idle: 'resting' }[this.currentState] || '');
-    const state = [fed, doing, this.inShelter ? 'under cover' : '', this.isPregnant ? 'about to lay' : ''].filter(Boolean).join(' · ');
+    const stays = !this._follow && typeof QUADRANTS !== 'undefined' && QUADRANTS.staysToBreed(this);
+    const state = [fed, doing, this.inShelter ? 'under cover' : '', this.isPregnant ? 'about to lay' : '',
+                   stays ? 'bred this spring: staying' : ''].filter(Boolean).join(' · ');
     let family = '';
-    if (this.mother && this.mother.alive && y != null && y < 3) family = `young of ${title(this.mother) || 'a ' + kind.toLowerCase() + ' hen'}`;
+    if (this.mother && this.mother.alive && y != null && y < 3) family = `young of ${title(this.mother) || 'a female ' + kind.toLowerCase()}`;
     else if (this.offspring) family = `has raised ${this.offspring} chick${this.offspring === 1 ? '' : 's'}`;
     return [name ? `${name.charAt(0).toUpperCase() + name.slice(1)} · ${kind}` : kind, age, state, family];
   }

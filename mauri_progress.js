@@ -40,8 +40,10 @@ const PROGRESS = {
     const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v)) ? Object.assign({}, v) : {};
     this.levelsCompleted = arr(p.levelsCompleted).filter(id => typeof id === 'string');
     this.levelsUnlocked = arr(p.levelsUnlocked).filter(id => typeof id === 'string');
-    this.bestScores = obj(p.bestScores);
-    this.stats = obj(p.stats);
+    this.bestScores = {};
+    for (const [id, v] of Object.entries(obj(p.bestScores))) if (Number.isFinite(v)) this.bestScores[id] = v;
+    this.stats = {};
+    for (const [id, s] of Object.entries(obj(p.stats))) if (s && typeof s === 'object' && !Array.isArray(s)) this.stats[id] = s;
     this.highScores = {};
     for (const [id, list] of Object.entries(obj(p.highScores))) {
       if (Array.isArray(list)) this.highScores[id] = list.filter(e => e && typeof e.score === 'number');

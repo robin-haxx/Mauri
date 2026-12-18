@@ -50,7 +50,7 @@ const TERRAIN_STYLES = [
     blurb: 'Mārama in summer, Ahiahi in autumn, Atarau (moonlight) in winter, showers in spring',
     seasonal: { summer: 'marama', autumn: 'ahiahi', winter: 'atarau', spring: 'koanga' } },
 
-  { id: 'tuhi', name: 'Tuhi', blurb: 'ink on paper: a printed map', program: 'PRINT',
+  { id: 'topo', name: 'Topo', blurb: 'ink on paper: a printed map', program: 'PRINT',
     colour: 'clean',
     sky: [240, 232, 214],
     light: { sun: [-0.48, -0.62, 0.54], sunCol: [1, 1, 1], skyCol: [1, 1, 1], ambient: 0.5 },

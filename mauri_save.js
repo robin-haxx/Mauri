@@ -26,8 +26,10 @@
 // EXPORT / IMPORT (the level select's Settings): the whole save as one JSON file, which is
 // PROGRESS (levels won and unlocked, best scores, the above), the journey's record
 // (CAMPAIGN.record: who is alive, the herds, the bounty) and the preferences (PREF_KEYS). An
-// import replaces all of it; the save it replaced is kept (under _backupKey) so "Undo import"
-// can put it back.
+// import replaces the progress and the journey; a preference the file doesn't hold (one never
+// changed where it was exported, or one newer than the file) is left as this browser has it.
+// The save it replaced is kept (under _backupKey) so "Undo import" can put it back, exactly:
+// preferences and all.
 // ============================================================================
 
 const SAVEGAME = {
@@ -36,9 +38,12 @@ const SAVEGAME = {
   MAX_SCORES: 10,
   MAX_LOG: 200,
   _backupKey: 'avianage_save_backup',
-  // The preferences carried in a save (mauri_sketch.js: PERF_PREF_KEY, GL_PREF_KEY,
-  // RESTART_SEED_PREF_KEY; mauri_landview.js: VIEW_ANGLE).
-  PREF_KEYS: ['mauri_perfMode', 'mauri_graphics', 'mauri_terrainStyle', 'mauri_useGL', 'mauri_randomSeedOnRestart', 'mauri_viewAngle'],
+  // The preferences carried in a save (mauri_sketch.js: PERF_PREF_KEY, GRAPHICS_PREF_KEY,
+  // GL_PREF_KEY, RESTART_SEED_PREF_KEY, START_ZOOM; mauri_glstyles.js: the look;
+  // mauri_landview.js: VIEW_ANGLE; level_endless_simulation.js: ENDLESS_SIM's rule set).
+  // Every key the game keeps in localStorage, other than the save itself, belongs here.
+  PREF_KEYS: ['mauri_perfMode', 'mauri_graphics', 'mauri_terrainStyle', 'mauri_useGL', 'mauri_randomSeedOnRestart',
+              'mauri_viewAngle', 'mauri_startZoom', 'mauri_endlessSimRules'],
 
   // A fresh seed: a positive 31-bit whole number (Math.random, as p5's generator is about to be
   // seeded with it).
@@ -124,12 +129,13 @@ const SAVEGAME = {
     }));
   },
 
-  // A one-line summary of a snapshot, for the Settings status line.
+  // A one-line summary of a snapshot, for the Settings status line. (Tolerant of a hand-edited
+  // file: it is also asked about a save before PROGRESS has tidied it.)
   describe(snap) {
     const p = (snap && snap.progress) || {};
-    const won = (p.levelsCompleted || []).length;
-    const runs = Object.values(p.stats || {}).reduce((a, s) => a + (s.attempts || 0), 0);
-    const scores = Object.values(p.highScores || {}).reduce((a, l) => a + l.length, 0);
+    const won = Array.isArray(p.levelsCompleted) ? p.levelsCompleted.length : 0;
+    const runs = Object.values(p.stats || {}).reduce((a, s) => a + ((s && +s.attempts) || 0), 0);
+    const scores = Object.values(p.highScores || {}).reduce((a, l) => a + (Array.isArray(l) ? l.length : 0), 0);
     return `${won} level${won === 1 ? '' : 's'} won, ${runs} attempt${runs === 1 ? '' : 's'}, ${scores} high score${scores === 1 ? '' : 's'}`;
   },
 
@@ -161,7 +167,9 @@ const SAVEGAME = {
   },
 
   // Make a snapshot the save. The one it replaces is kept for undo() unless `keepBackup` is false.
-  apply(snap, keepBackup = true) {
+  // `exactPrefs`: a preference the snapshot doesn't hold is cleared (back to the game's default),
+  // not left as it is; undo() puts a backup back this way, so it undoes what an import added.
+  apply(snap, keepBackup = true, exactPrefs = false) {
     if (keepBackup) {
       try { localStorage.setItem(this._backupKey, JSON.stringify(this.snapshot())); }
       catch (e) { console.warn('[save] could not keep a backup:', e); }
@@ -177,17 +185,24 @@ const SAVEGAME = {
       CAMPAIGN.record = (snap.campaign && CAMPAIGN._normalize(snap.campaign)) || CAMPAIGN.defaultRecord();
       CAMPAIGN.save();
     }
-    const prefs = snap.prefs || {};
+    const prefs = (snap.prefs && typeof snap.prefs === 'object') ? snap.prefs : {};
     for (const k of this.PREF_KEYS) {
-      if (typeof prefs[k] !== 'string') continue;
-      try { localStorage.setItem(k, prefs[k]); } catch (e) { /* no storage */ }
-      if (k === 'mauri_perfMode' && typeof setPerfMode === 'function') setPerfMode(prefs[k] === '1', false);
-      if (k === 'mauri_randomSeedOnRestart' && typeof setRandomSeedOnRestart === 'function') setRandomSeedOnRestart(prefs[k] !== '0', false);
-      if (k === 'mauri_viewAngle' && typeof VIEW_ANGLE !== 'undefined') VIEW_ANGLE.load();
+      try {
+        if (typeof prefs[k] === 'string') localStorage.setItem(k, prefs[k]);
+        else if (exactPrefs) localStorage.removeItem(k);
+      } catch (e) { /* no storage */ }
     }
+    this._reloadPrefs();
+    return this.describe(typeof PROGRESS !== 'undefined' ? { progress: PROGRESS.toJSON() } : snap);
+  },
+
+  // Put the preferences now in storage in force (each one's owner reads its own key).
+  _reloadPrefs() {
+    if (typeof setRandomSeedOnRestart === 'function') setRandomSeedOnRestart(resolveRestartSeedPreference(), false);
+    if (typeof VIEW_ANGLE !== 'undefined') VIEW_ANGLE.load();
+    if (typeof START_ZOOM !== 'undefined') START_ZOOM._i = null;   // (read again when next asked)
     // (Graphics last: it sets performance mode and the look together.)
     if (typeof setGraphics === 'function') setGraphics(resolveGraphicsPreference(), false);
-    return this.describe(snap);
   },
 
   hasBackup() {
@@ -199,18 +214,20 @@ const SAVEGAME = {
     let snap = null;
     try { snap = JSON.parse(localStorage.getItem(this._backupKey)); } catch (e) { snap = null; }
     if (!snap || !snap.progress) throw new Error("There's no earlier save to put back.");
-    const line = this.apply(snap, false);
+    const line = this.apply(snap, false, true);
     try { localStorage.removeItem(this._backupKey); } catch (e) { /* no storage */ }
     return line;
   },
 
   // Ask the browser for a save file, and import it. done(error | null, summaryLine). Must run
-  // inside the click (a browser opens a file picker only for one).
+  // inside a user gesture: a mousedown, a mouseup or a touchEND (a browser opens a file picker
+  // only for one, and a touchstart isn't one; Settings' save buttons act on release).
   pickAndImport(done) {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.json,application/json';
     input.style.display = 'none';
+    input.addEventListener('cancel', () => input.remove());   // (the picker closed with no file)
     input.addEventListener('change', () => {
       const file = input.files && input.files[0];
       input.remove();

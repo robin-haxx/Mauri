@@ -22,7 +22,8 @@
 //      waterhole is no longer a tool.
 //   5. Storms are cloud cover. A storm hides a moa from the Pouākai, and a walking moa leans
 //      toward it, so a line of them guides a walk: to the glade, home, or in over the edge
-//      (mechanics.stormAttract). A storm can be picked up and moved.
+//      (mechanics.stormAttract). The sky keeps a storm up, and the player calls one more a year and
+//      moves them, in the Storms mode (mechanics.skyStorms).
 //   6. The story levels' plants. Pātōtara in the warm months and wharariki for the cold (both
 //      grown by tapping), in place of kawakawa and the fern shelter. Lancewood in the forest
 //      brings up ferns.
@@ -50,10 +51,14 @@ const ENDLESS_SIM_DIAL = {
   eagleRatioPerLoop: 0.07,   // ...and how much that climbs every four years (as the first level)
   graceSec: 6,               // a hunt's wind-up, in seconds
   followers: { base: 1, perGoal: 1, max: 4 },   // how many moa go on with you: base, and perGoal for each goal met
+  breedersStay: null,        // a pair of the herd's kinds that mates in spring stays; the rest set off as its eggs hatch, by
+                             //   { latest } of the way through spring (QUADRANTS._hatchWait). null: as first built
   herdFull: 12,              // above this many of the focus moa, grown young leave in spring
   crowded: 7,                // ...and above this many of any other kind
   settleYears: 2,            // how long a grown hen waits for a nest before she makes her own
-  stormSec: 20,              // how long a storm the player calls lasts
+  newestNest: 0,             // a moa makes for the nest the player founded last for its kind, if it is this near and has
+                             //   room (QUADRANTS._newestNest). 0: the nearest, as first built
+  stormSec: 60,              // how long a storm the player calls lasts (one a year, in the Storms mode: STORM_SKY)
   floors: { focus: 4, other: 2, bird: 2 },
   goalGrowth: { moa: 1, bird: 2 },  // the year's goals: this many more than it opens with (a hen lays one egg a year at best)
   goals: 'counts',           // 'counts': the first level's two (a bigger count, a nest settled). 'ways': one for each way of helping (YEAR_CROSSING.yearGoals)
@@ -88,7 +93,12 @@ const ENDLESS_SIM_DIAL = {
   tendedPair: null,          // a moa fed on the pātōtara or wharariki you grew breeds more easily: a mate found further off,
                              //   a hen's rest year waived, a nest at once, a cock called from next door:
                              //   { seasons, reach, rest, settle, call, cooldown } (Moa._tended)
-  mauriDecay: null           // each loop of the land, mauri is worth less: { every, passive, rewards } (Game.mauriDecay)
+  mauriDecay: null,          // each loop of the land, mauri is worth less: { every, passive, rewards } (Game.mauriDecay)
+  keepHerd: false,           // the year's own kinds in view are never sent next door, as a mate or a pair (QUADRANTS._keptInView)
+  walkGain: 0,               // a walk over the land that gets no nearer by this much, four times twelve seconds, is given
+                             //   up, and the moa makes its home where it stands (Moa._keepWalking). 0: as first built
+  entryReach: 0              // moa come in over the edge only where the land leads this far in (YEAR_CROSSING._leadsIn).
+                             //   0: as first built (the land's coarse regions only)
 };
 
 // Who lives in each quadrant as the run begins, in the order of the tour. The two zone moa (upland
@@ -129,10 +139,14 @@ const ENDLESS_SIM_CAST = [
 //           Scramble's fallen fruit seeds young trees.
 //   hard    the emergent rules, where what you plant lives some years and then wants planting
 //           again (and the land holds only so much of it), and the land hardens as the ice ages:
-//           from year 9, a step every four years, four in all, each making up the year's herd by
-//           one moa fewer (down to a pair) and making the Pouākai hungrier and keener-eyed under
-//           the forest. Built from the user's 82-year Emergent run, which played itself for its
-//           last 39 years (ENDLESS_BENCH.md, section 10).
+//           from year 5, a step every four years, four in all: the first makes the year's herd up
+//           to a pair, not three, and each makes the Pouākai hungrier and keener-eyed under the
+//           forest. The Pouākai hunt as hard out of view as in it. Built from
+//           the user's 82-year Emergent run, which played itself for its last 39 years, and their
+//           9- and 13-year Hard years runs left to themselves (ENDLESS_BENCH.md, sections 10-14).
+//           Since 2026-12-16 also: Forest Seed and the Scramble leave half and 70% of the forest
+//           they did; one Pouākai in the first quadrant; moa nest at the newest nest the player
+//           founded; and in spring the pairs that mate stay, the rest setting off as their eggs hatch.
 const ENDLESS_SIM_RULES = {
   first: { name: 'First build', tag: 'First', short: 'As the mode was first built' },
   tuned: { name: 'Tuned', short: 'Fewer kinds, a goal for each tool' },
@@ -223,13 +237,37 @@ ENDLESS_SIM_RULES.hard.dial = {
   // about five; a lancewood stand falls ten years after it grew up. A seedling needs room among the
   // grown ones too, and a quadrant holds no more than 50 of a type that seeded itself.
   plantLife: { wild: { lancewood: 8, speargrass: 5 }, stand: 10, crowdAll: true, cap: 50 },
-  // From year 9, a step every four years (9, 13, 17, 21): the year's own kinds open with one fewer
-  // made up each step (4, 3, 2, then a pair), and Pouākai grow 15% hungrier and see 0.1 further
-  // into the forest's cover (half their reach at first, nine tenths by year 21). From the second
-  // step (year 13) no upland or little bush moa comes from nowhere: one gone from a quadrant, or a
-  // lonely one's mate, comes only from a neighbour with some to spare. (The other kinds still come
-  // back from beyond: with them gone too, the Pouākai starved, and the land got easier. Section 11.)
-  hardening: { from: 9, every: 4, steps: 4, floor: { less: 1, min: 2 }, hunger: 0.15, spot: 0.1,
+  // Round 3 (2026-12-16, from the user's runs left to themselves, which lasted 9 and 13 years): a
+  // land nobody tends should be over by year 8, and one well kept should last 16 years and more.
+  // Left alone, each quadrant's herd held at four to six: made up to four each year, and spared out
+  // of view, where the Pouākai hunted at half pace (Tuned's). Now the year's own kinds are made up
+  // to three, the Pouākai hunt as hard out of view as in it, and they get hungry three quarters
+  // faster again (0.0165, from Tuned's 0.0095). Storms still turn the hunts in view away. Left
+  // alone, three runs in four now end by year 8, the longest in year 11; stand-ins who tend reach
+  // year 24 (benches hard6none, hard6: ENDLESS_BENCH.md section 14).
+  floors: { focus: 3, other: 2, bird: 2 },
+  awayHunt: 1,
+  eagleHungerRate: 0.0165,
+  // Three faults that ended runs, played or not: the herd in view could be sent next door, a hen or
+  // a cock to be a lonely moa's mate, and the run ended as the last of it walked off the land (seed
+  // 77); a pair made up as the year opened walked for a glade beyond a ridge, never gave the walk
+  // up, and starved against the ridge all year (seed 62); and that pair could be brought in where
+  // the land leads nowhere, a pocket walled off by a thin ridge (seed 62) or a sliver by a corner
+  // (seed 67). With a floor of two, the year's herd is often just that pair. Here the herd in view
+  // stays, a walk ten units no nearer in twelve seconds, four times running, is given up, and moa
+  // come in only where the land leads 120 units in. (The other rule sets keep the faults, as built:
+  // in First build the first one alone, fixed, kept a land left to itself a year longer.)
+  keepHerd: true,
+  walkGain: 10,
+  entryReach: 120,
+  // From year 5, a step every four years (5, 9, 13, 17): the year's own kinds open with one fewer
+  // made up each step, down to a pair (so three, then two from year 5), and Pouākai grow 15%
+  // hungrier and see 0.1 further into the forest's cover (half their reach at first, nine tenths by
+  // year 17). From the second step (year 9) no upland or little bush moa comes from nowhere: one
+  // gone from a quadrant, or a lonely one's mate, comes only from a neighbour with some to spare.
+  // (The other kinds still come back from beyond: with them gone too, the Pouākai starved, and the
+  // land got easier. Section 11. Rounds 1 and 2 began at year 9.)
+  hardening: { from: 5, every: 4, steps: 4, floor: { less: 1, min: 2 }, hunger: 0.15, spot: 0.1,
                nextDoor: 2, nextKinds: ['upland_moa', 'little_bush_moa'] },
   // A moa fed on the pātōtara or wharariki you grew, this season or last, looks for a mate half as
   // far again; a hen lays this year even in a year she would rest, settles a nest at once if she has
@@ -243,25 +281,51 @@ ENDLESS_SIM_RULES.hard.dial = {
 // A quadrant with five moa and no Pouākai is found by one (Emergent: eight). A land left to thin
 // lost its Pouākai, never had eight again, and its last pairs then lived on with nothing to hunt them.
 ENDLESS_SIM_RULES.hard.dial.eagleLife = Object.assign({}, ENDLESS_SIM_RULES.emergent.dial.eagleLife, { colonise: { moa: 5 } });
+// A pātōtara patch draws kea from the moment it is set down, as the Berry Cache did, not only once
+// sprouted (Kea._lureRange), so the kea's tips read as the first level's (2026-12-16; not benched).
+ENDLESS_SIM_RULES.hard.dial.berryPatch = Object.assign({}, ENDLESS_SIM_RULES.living.dial.berryPatch, { placed: true });
+// What the player's forest leaves for later, cut back (2026-12-16, the user): each Forest Seed widens
+// its quadrant's forest band half as much (0.006 a seed, 0.025 at most, against 0.012 and 0.05), and
+// the Rimu Scramble seeds 30% fewer young trees round each rimu shaken (1.4 a tree, on average).
+ENDLESS_SIM_RULES.hard.dial.forestSeed = Object.assign({}, ENDLESS_SIM_RULES.living.dial.forestSeed, { step: 0.006, cap: 0.025 });
+ENDLESS_SIM_RULES.hard.dial.scrambleSeeds = Object.assign({}, ENDLESS_SIM_RULES.emergent.dial.scrambleSeeds, { perTree: 1.4 });
+// The first quadrant opens with one Pouākai, not two (2026-12-16, the user). (By quadrant, in the
+// order of the tour; a gap keeps the cast's own.)
+ENDLESS_SIM_RULES.hard.eagles = [1];
+// A moa's nest is the newest the player founded for its kind, if it is within 300 and has room:
+// a hen moves there from the one she has (once her egg has hatched), and cocks and the nestless go
+// home to it in spring (2026-12-16, the user).
+ENDLESS_SIM_RULES.hard.dial.newestNest = 300;
+// Spring: mating first, then the muster. The herd in view (this year's moa and next year's) may court
+// from spring's first day; a pair that mates this spring stays behind with its young; and the moa
+// who go on with you set off as the eggs of the pairs that had mated by the middle of spring hatch,
+// at 0.7 of the way through spring at the latest. So the moa the player gave a reason to breed are
+// the ones that stay (2026-12-16, the user). Upland moa lay in summer and are not held back by it.
+ENDLESS_SIM_RULES.hard.dial.breedersStay = { latest: 0.7 };
 
 // Which rule set is in force, and putting one in force: the dial and the cast as written above,
 // then each set it builds on, then its own; then the level is built again from them. (The level's
 // splash shows the sets and calls choose. tools/ecobench.js passes its own changes as `tweak`.)
 const ENDLESS_SIM = {
   KEY: 'mauri_endlessSimRules',
-  rules: 'first',
+  // (For now the player has no choice of rule set: the splash shows no pills, the mode plays on
+  // Hard years, and its name is never shown. ?rules= in the address still picks one, for testing.
+  // `picker: true` brings the splash's choice, and the kept choice, back.)
+  picker: false,
+  DEFAULT: 'hard',
+  rules: 'hard',
   _as: null,   // the dial and cast as written
   list() { return Object.keys(ENDLESS_SIM_RULES).map(key => Object.assign({ key }, ENDLESS_SIM_RULES[key])); },
   chosen() {
     let k = null;
     try { k = new URLSearchParams(window.location.search).get('rules'); } catch (e) { /* no address */ }
-    if (!ENDLESS_SIM_RULES[k]) { try { k = localStorage.getItem(this.KEY); } catch (e) { /* no storage */ } }
-    return ENDLESS_SIM_RULES[k] ? k : 'first';
+    if (!ENDLESS_SIM_RULES[k] && this.picker) { try { k = localStorage.getItem(this.KEY); } catch (e) { /* no storage */ } }
+    return ENDLESS_SIM_RULES[k] ? k : this.DEFAULT;
   },
   use(key, tweak = null) {
     const copy = (o) => JSON.parse(JSON.stringify(o));
     if (!this._as) this._as = { dial: copy(ENDLESS_SIM_DIAL), cast: copy(ENDLESS_SIM_CAST) };
-    if (!ENDLESS_SIM_RULES[key]) key = 'first';
+    if (!ENDLESS_SIM_RULES[key]) key = this.DEFAULT;
     for (const k of Object.keys(ENDLESS_SIM_DIAL)) delete ENDLESS_SIM_DIAL[k];
     Object.assign(ENDLESS_SIM_DIAL, copy(this._as.dial));
     ENDLESS_SIM_CAST.length = 0;
@@ -271,6 +335,7 @@ const ENDLESS_SIM = {
     for (const R of chain) {
       if (R.dial) Object.assign(ENDLESS_SIM_DIAL, copy(R.dial));
       if (R.moa) R.moa.forEach((moa, i) => { ENDLESS_SIM_CAST[i].moa = copy(moa); });
+      if (R.eagles) R.eagles.forEach((n, i) => { if (n != null && ENDLESS_SIM_CAST[i]) ENDLESS_SIM_CAST[i].eagles = n; });
     }
     if (tweak) tweak(ENDLESS_SIM_DIAL, ENDLESS_SIM_CAST);
     for (const k of Object.keys(LEVEL_ENDLESS_SIMULATION)) delete LEVEL_ENDLESS_SIMULATION[k];
@@ -293,8 +358,9 @@ function buildEndlessSim() {
     name: 'Endless Simulation',
     unlockCondition: null,
     endless: true,
-    section: 'classic',                 // (on the menu beside the level it is compared with)
-    userCamera: true,                   // zoom, drag to pan, tap an animal to see who it is and follow it
+    stretchWin: true,                   // the kōkako stretch goal met wins the run: "Forest thriving!" (Game._winForestThriving)
+    section: 'journey',                 // (on the menu only as the journey's tile 7, not under Classic)
+    userCamera: true,                   // zoom, drag to pan; in the Follow mode, tap an animal to see who it is and follow it
     startSeason: OLD.startSeason,
 
     // The first level's land, tour, biomes and cast.
@@ -325,14 +391,15 @@ function buildEndlessSim() {
       rimuScramble: Object.assign({ cost: 40, colorway: 'mauri' }, D.scrambleSeeds ? {
                     description: "Shakes the rimu for fruit, and the fallen seed grows young trees round them." } : {}),
       ...(D.berryPatch ? {} : { keaLure: { cost: 30, description: "Berries draw kea to the nearest nest: set a cache by a rival herd's, away from your own." } }),
+      // (Not on the toolbar: the sky keeps one up, and the player calls one more a year and moves
+      // them in the Storms mode: mechanics.skyStorms. Defined here so a storm finds its def.)
       Storm: Object.assign({}, CHAPTERS_KIT.STORM, { duration: D.stormSec * 60,
                description: "Cloud cover. The Pouākai can't see a moa under it, and walking moa lean toward it." })
     },
     paletteOrder: [
       ['speargrass', 'lancewood'],
       ['patotara', 'wharariki'],
-      D.berryPatch ? ['forestBoost', 'rimuScramble'] : ['keaLure', 'forestBoost', 'rimuScramble'],
-      ['Storm']
+      D.berryPatch ? ['forestBoost', 'rimuScramble'] : ['keaLure', 'forestBoost', 'rimuScramble']
     ],
     // What each season adds to the year's own tools (Game._withSeasonTools).
     seasonPlaceables: {
@@ -353,29 +420,29 @@ function buildEndlessSim() {
         { // pos 0: the high north-east. Upland moa and kea.
           focus: ['kea'], nestingGoal: true,
           note: D.berryPatch && D.keaOdds
-            ? "Year of the Kea. Pātōtara berries draw kea, and they nest by them in winter. Set them where no moa nest to grow the flock. Two more kea than moa at a nest can take it, so keep your moa round theirs."
+            ? "Year of the Kea. Pātōtara berries draw kea to nest."
             : D.berryPatch
-            ? "Year of the Kea. Kea raid moa eggs, and pātōtara berries draw them. Keep your moa round their nest, and set pātōtara well away from it."
-            : "Year of the Kea. Kea raid moa eggs, and berries draw them. Keep your moa round their nest, and set a Berry Cache well away from it.",
-          availablePlaceables: D.berryPatch ? { patotara: {}, Storm: {} } : { keaLure: {}, Storm: {} }
+            ? "Year of the Kea. Kea raid moa eggs; pātōtara draws them."
+            : "Year of the Kea. Kea raid moa eggs; berries draw them.",
+          availablePlaceables: D.berryPatch ? { patotara: {} } : { keaLure: {} }
         },
         { // pos 1: the north-west, by the sea. Bush moa and kākā; the mast goal.
           focus: ['kaka'], nestingGoal: true, mastGoalYear: true,
-          note: "Year of the Kākā. Spread the forest with Forest Seed to feed them. Gain enough mauri this year and the rimu mast comes early."
+          note: "Year of the Kākā. Spread the forest to feed them."
             + (D.mastTreeWorth ? " Every tree you sow counts toward it." : ""),
-          availablePlaceables: { forestBoost: {}, Storm: {} }
+          availablePlaceables: { forestBoost: {} }
         },
         { // pos 2: the south-west.
           branch: {
             reached: {
               focus: ['kakapo'], mast: true, nestingGoal: true,
-              note: "The mast came early. Kākāpō breed only in a year like this: keep them fed and safe this summer.",
-              availablePlaceables: { rimuScramble: {}, Storm: {} }
+              note: "The mast came early: the kākāpō breed.",
+              availablePlaceables: { rimuScramble: {} }
             },
             missed: {
               focus: [], nestingGoal: true,
-              note: "No mast this year. Build up the bush moa before the cold upslope year.",
-              availablePlaceables: { forestBoost: {}, Storm: {} }
+              note: "No mast this year.",
+              availablePlaceables: { forestBoost: {} }
             }
           }
         },
@@ -383,13 +450,13 @@ function buildEndlessSim() {
           branch: {
             reached: {
               focus: ['kokako'], nestingGoal: true, kokakoStretch: true,
-              note: "Back to the high country. Grow the kōkako in what forest there is, and see how the upland moa have fared here.",
-              availablePlaceables: { forestBoost: {}, Storm: {} }
+              note: "Back to the high country.",
+              availablePlaceables: { forestBoost: {} }
             },
             missed: {
               focus: ['kakapo'], mast: true, nestingGoal: true,
-              note: "The mast falls late, here in the cold. Kākāpō breed only in a year like this: keep them fed and safe this summer.",
-              availablePlaceables: { rimuScramble: {}, Storm: {} }
+              note: "The mast falls late: the kākāpō breed.",
+              availablePlaceables: { rimuScramble: {} }
             }
           }
         }
@@ -400,15 +467,15 @@ function buildEndlessSim() {
       // ---- Four quadrants that live on (mauri_quadrants.js) ---------------------------------
       livingQuadrants: {
         cast: ENDLESS_SIM_CAST,
-        followers: Object.assign({}, QUADRANTS.DEFAULTS.followers, D.followers),
+        followers: Object.assign({}, QUADRANTS.DEFAULTS.followers, D.followers, { breedersStay: D.breedersStay }),
         spill: Object.assign({}, QUADRANTS.DEFAULTS.spill, { above: D.crowded, focusAbove: D.herdFull, toFood: D.spillToFood }),
-        nests: Object.assign({}, QUADRANTS.DEFAULTS.nests, { settleYears: D.settleYears }),
+        nests: Object.assign({}, QUADRANTS.DEFAULTS.nests, { settleYears: D.settleYears, newest: D.newestNest }),
         onTop: D.onTop, huntPace: D.awayHunt, recolonise: D.recolonise, awayFood: D.awayFood, mates: D.mates,
-        returns: D.returns, keaDownhill: D.keaDownhill, hardening: D.hardening
+        returns: D.returns, keaDownhill: D.keaDownhill, hardening: D.hardening, keepHerd: D.keepHerd
       },
       // ---- The walk in over the edge, and the year's goals (mauri_crossing.js) ----------------
       yearCrossing: {
-        floors: D.floors, goalGrowth: D.goalGrowth, goals: D.goals,
+        floors: D.floors, goalGrowth: D.goalGrowth, goals: D.goals, walkGain: D.walkGain, entryReach: D.entryReach,
         walk: [120, 220], arriveHunger: 40, storm: { radius: 64, sec: 45 }, eagleHunger: 8,
         // (What a flock or herd can reach: no goal asks for more.)
         goalCap: { upland_moa: D.herdFull, little_bush_moa: D.herdFull, kea: 7, kaka: 9, kakapo: 10, kokako: 8 }   // (birdMaxPopulation, below)
@@ -417,6 +484,12 @@ function buildEndlessSim() {
       // ---- Storms as cloud cover, for every moa ---------------------------------------------
       stormAttract: { species: MOA, strength: 2.0, reach: 110 },
       stormMoveExtend: 0.5,                // moving a storm gives it half again the time it had left
+      // The storm is not a tool: the sky keeps one up over the quadrant in view, on high ground in
+      // from the edges, and the player calls one more a year (mauri_skies.js). Storms are called
+      // and moved in the Storms mode, and animals are picked out and followed only in the Follow mode: two
+      // buttons at the bottom left of the land (Game.stormMode, Game.followMode).
+      skyStorms: { natural: [45, 75], radius: 64, margin: 0.1, perYear: 1 },
+      followMode: true,
       coverBreaksLock: true, coverCalmsMoa: true, lureUnderStorm: true, placeableQueryRadius: 100,
       coverSendsEagleAway: { after: 2, sec: 45 },
       stormFlushMult: 1.0, flyerEdgeMargin: 14,
@@ -445,7 +518,9 @@ function buildEndlessSim() {
       // ---- Kea raid by themselves; the player leans on the odds ----------------------------
       keaTapEgg: false,
       keaBerryLureRadius: (D.berryPatch && D.berryPatch.draw) || 400, keaRaidsEggs: 'odds', keaRaidRadius: 95, keaRaidNutrition: 40, keaRaidCooldownSec: 10,
-      keaRaid: Object.assign({ baseSuccess: 0.9, moaPenalty: 0.2, minSuccess: 0.05, moaRadius: 95 }, D.keaOdds || {}),
+      // (oneAtATime: one raid counting down in a quadrant at a time, and 2 seconds after it ends
+      // before the next: kea round a nest under raid join it, the rest wait. keaRaidOneAtATime.)
+      keaRaid: Object.assign({ baseSuccess: 0.9, moaPenalty: 0.2, minSuccess: 0.05, moaRadius: 95, oneAtATime: 2 }, D.keaOdds || {}),
 
       // ---- The Pouākai: counted as on the first level, readable as in the stories -----------
       eagleTargetRatio: D.eagleRatio, eagleTargetRatioPerLoop: D.eagleRatioPerLoop, eagleHungerRate: D.eagleHungerRate,
@@ -476,18 +551,21 @@ function buildEndlessSim() {
       ? Math.round((ctx.cyclesSurvived || 0) * 100 + QUADRANTS.landMoa() * D.landScore)
       : OLD.scoreFormula(ctx)) + D.goalScore * (ctx.goalsCompleted || 0),
 
+    // The splash is Free Play's (its plants, forest birds and words), without its NZGDC line,
+    // and with a row of the moa and the Pouākai above the forest birds. Its words sit in the
+    // launch panel's left column, where a button swaps them for the high scores (descInScores).
     menu: Object.assign({}, OLD.menu, {
       title: "Endless Simulation",
-      subtitle: "PLAYTEST: four places that live on without you",
-      areaLabel: "Kahurangi, Te Waipounamu",
-      featuredSpecies: [
-        { key: 'upland_moa',      displayName: 'Upland Moa',      localName: 'Moa Pukepuke', spriteKey: 'upland_walk_01', spriteScale: 0.4 }
+      areaLabel: '',
+      featuredRows: [
+        [
+          { key: 'upland_moa',      displayName: 'Upland Moa',      localName: 'Megalapteryx didinus', spriteKey: 'upland_walk_01' },
+          { key: 'little_bush_moa', displayName: 'Little Bush Moa', localName: 'Anomalopteryx didiformis', spriteKey: 'LB_moa_walk_01' },
+          { key: 'haasts_eagle',    displayName: 'Pouākai',         localName: 'Hieraaetus moorei', spriteKey: 'pouakai' }
+        ],
+        OLD.menu.featuredSpecies
       ],
-      flavorText: [
-        "Four places, all alive.", "",
-        "A few moa go on with you.", "The rest live on until you return."
-      ],
-      displayPlants: ['speargrass', 'lancewood', 'patotara', 'tussock', 'beech']
+      descInScores: true
     }),
 
     tutorial: { guideSprite: 'mantis_talk', tips: null }   // levels/tutorial_endless_simulation.js

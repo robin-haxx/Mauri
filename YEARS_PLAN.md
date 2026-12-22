@@ -4,6 +4,10 @@ The living build plan for Free Play's year structure. Sits beside `FREEPLAY_PLAN
 mode's design and ecology) and `OVERVIEW.md` (the codebase map). Code-issue post-mortems go
 in `MISTAKES.md` (newest first).
 
+> **Since 2026-12-22 new work goes to Endless Simulation** (`LIVING_WORLD_PLAN.md`). It uses the year
+> loop described here, so this stays the reference for it. The follow-ups at the end were for the old
+> Endless; most are already in Endless Simulation, and the rest aren't planned for the old mode.
+
 > **Governing principle.** Prefer emergent couplings over scripted outcomes, then expose a
 > *lever* to focus the gameplay. Every new behaviour is gated behind a
 > `LEVEL_MECHANICS.<flag>` read through a `typeof` guard, so the other levels are untouched.

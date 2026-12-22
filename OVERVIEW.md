@@ -13,12 +13,15 @@ This document is a map of the codebase and its core systems, written for people
 picking up future tasks. The other docs:
 
 - `DEVBLOG_systems.md`: the ecology and behaviour, as a narrative "how it works".
-- `FREEPLAY_PLAN.md`: Free Play's design and its ecology grounding.
+- `LIVING_WORLD_PLAN.md`: Endless Simulation, **the game's main mode since 2026-12-22**: four
+  quadrants that all stay alive, what is built, and what is planned (the living plan).
+- `FREEPLAY_PLAN.md`: Free Play's design and its ecology grounding (the earlier endless mode, which
+  Endless Simulation is built on).
 - `YEARS_PLAN.md`: Free Play's year structure, kea cascade and world grid (the living plan).
-- `LIVING_WORLD_PLAN.md`: the plan for an Endless mode whose four quadrants all stay alive, with
-  animals that migrate between them. Its first step, the Endless Simulation level, is built.
 - `ENDLESS_BENCH.md`: the benchmark of Endless Simulation (`tools/ecobench.js`: the real game in Node,
   played by stand-ins): what its goals, populations and tools are worth, and the tuned preset.
+- `tools/descent.md`: which of three rules brings the moa downhill in winter, measured by switching
+  each off (`tools/descent.js`). The exegesis rests on it.
 - `MODULE_ENGINE_PLAN.md`: the module engine ("chapters"): its format, vocabulary and build
   plan (the living plan).
 - `MODULE_SCRIPTING.md`: how to script a module with it (the reference: every key, condition,
@@ -74,7 +77,8 @@ picking up future tasks. The other docs:
 - **Headless tools** (`tools/`, through Playwright): `validate.js` checks every level without
   playing (`--smoke` also runs each for 15 s); `batch.js` plays a level across seeds with a
   stand-in player and saves the benchmark CSV and the story log per run. `MODULE_SCRIPTING.md`
-  §16 has the options.
+  §16 has the options. Without Playwright, in plain Node (`node_game.js`): `ecobench.js` (Endless
+  Simulation, hundreds of runs) and `descent.js` (the winter descent, a rule at a time).
 - **Delta-time.** Almost everything takes a `dt` and scales by it, so the sim is
   frame-rate independent (fast-forward runs the sim twice per frame, but not while the view is
   moving to the next year's quadrant).
@@ -278,10 +282,11 @@ picking up future tasks. The other docs:
   favoured plants). Most of the opt-in mechanics were first built for Level 2.
   (`level_03_alpine_lakes.js` is commented out and not registered.)
 - **`levels/level_endless_simulation.js`** (with `mauri_quadrants.js` and `mauri_crossing.js`);
-  Endless Simulation, a second endless mode on Free Play's land, on the story levels' rules: all
+  Endless Simulation, the main mode, on Free Play's land and the story levels' rules: all
   four quadrants live on off-screen (`mechanics.livingQuadrants`), a few moa go on with the view
-  each year, and herds winter at glades set into the land. Its start screen offers rule sets
-  (`ENDLESS_SIM_RULES`: First build, Tuned, Tended, Living land, Emergent, Hard years; see `LIVING_WORLD_PLAN.md`), which
+  each year, and herds winter at glades set into the land. It plays on the last of its rule sets
+  (`ENDLESS_SIM_RULES`: First build, Tuned, Tended, Living land, Emergent, Hard years; the choice is
+  hidden, `?rules=` picks another; see `LIVING_WORLD_PLAN.md`), which
   switch on the self-seeding favoured plants (`mechanics.favouredSpread`), the pātōtara patch as the
   berry cache whose grown berries feed any moa well (`mechanics.berryPatch`), kea raids that go by
   the kea's numbers and let enough of them take a nest (`keaRaid.margin`, `keaRaid.takeover`,

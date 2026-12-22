@@ -5,6 +5,11 @@ continuous land whose four quadrants all stay alive, with only the one in view d
 `YEARS_PLAN.md` (the year structure it replaces parts of) and `FREEPLAY_PLAN.md` (the mode's
 ecology). Code-issue post-mortems go in `MISTAKES.md`.
 
+**Endless Simulation is the game now** (the user, 2026-12-22). New work, the Field Guide's words and
+the exegesis are about this mode. The older Endless (*Mutunga kore*, `FREEPLAY_PLAN.md`) is kept as
+the prototype people have tested (taken to be the user's "prototype 3"), and gets fixes only. What
+players said of it is evidence about it, not about this mode, which only the user has played.
+
 **Status:** a first playable step, Phase 0.5 "Endless Simulation", is built: a second Endless
 level with the story levels' rules, whose four quadrants all live on while you are in one of them.
 They are still four separate windows that animals step between, not one piece of land; that, and
@@ -212,10 +217,10 @@ gate has been checked and recorded in section 8.
 
 ### Phase 0. Baseline and tools (small)
 
-- [ ] Turn the probe into a repeatable tool: many seeds, no drawing, one line a year with the
-      census by quadrant, births, deaths by cause, crossings, forest share and tick cost.
-      `tools/batch.js` is the base; it needs Playwright, which is not installed on this PC.
-- [ ] A stand-in player for Endless (feeds and shelters the focus species), as "The Tops" has.
+- [x] Turn the probe into a repeatable tool: many seeds, no drawing, one line a year with the
+      census by quadrant, births and deaths by cause (`tools/ecobench.js`, 2026-12-12: plain Node, so
+      no Playwright). The forest under the ice is `tools/descent.js ice`. Tick cost isn't in either.
+- [x] A stand-in player for Endless: sixteen of them (`tools/ecobench_players.js`).
 - [ ] Baseline of today's Endless: 20 seeds, 12 years, so "as hard as before" has numbers.
 - [ ] Tick cost of the whole land on the weakest tablet we support.
 
@@ -556,7 +561,32 @@ a refuge was cut off.
 
 ### Phase 9. Switch over (small)
 
-- [ ] 20-seed comparison with the baseline, then playtests. Replace the old level only after that.
+**Decided early** (2026-12-22): Endless Simulation is the game, on the four living quadrants of Phase
+0.5, before Phases 1 to 8 are built. The old level stays beside it. Still to do:
+
+- [ ] Playtests of Endless Simulation by people other than the user. None yet.
+- [ ] The Field Guide speaks of this mode. Its kea and mauri entries say "In Free Play…", and the kea
+      entry describes the Berry Cache tool, which this mode doesn't have.
+- [ ] 20-seed comparison with the baseline, if the old level is ever to be removed.
+
+### Phase 10. What the exegesis needs (small; proposed 2026-12-22, not agreed)
+
+The essay (`D:/ac.coding/Docs/exegesis/exegesis-plan.md`) uses this mode as its case, and its refugia
+chapter rests on `tools/descent.js`. In order of how much the argument needs each:
+
+- [ ] **Mark each Field Guide entry known, inferred or imagined.** Moa coming downhill in winter is
+      inferred (Wood et al. 2012 call it likely). Kea raiding moa nests is imagined, and is now
+      written as fact.
+- [ ] **Birds stop sowing beech.** `Simulation.disperseSeed` picks any forest tree of the biome; beech
+      is carried by wind and water. Give beech a slow spread of its own, or leave it out of the pick.
+- [ ] **Keep the player's hand on record**: which tool, where, and what it was answering, year by year,
+      in the stats export, so that a session with people leaves evidence.
+- [ ] **Show the three rules at work** (debug only): why this moa is walking (hungry, off its height,
+      or sent to the glade), as a mark over it. It would be the chapter's best picture.
+
+Two things listed for the old Endless don't apply here: a storm hides moa in this mode, and the
+Pouākai live by their prey, so "no one sets the eagle numbers by hand" is close to true (what is set
+is a flock cap of six and when a newcomer arrives).
 
 **Order.** 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7, with 8 able to start after 5. The test of the mesh in
 Phase 6 can run at any time after 1 and is worth doing early.
@@ -635,6 +665,7 @@ teaching how one species becomes two.
 | 2026-12-13 | In the browser: the tools' slide and fade at a season's turn, the frost outline, the eyrie drawn in 2D and 3D, the Scramble's young trees (3 rimu shaken, 6 trees), the five rule sets on the start screen | As intended. Only the old missing sound and sprite files in the console |
 | 2026-12-14 | Thirty years, Living land against Emergent (`long30`, 48 runs, seeds 51-58), beside the user's two 22-year Living land runs (`ENDLESS_BENCH.md` section 9) | The user meets goals as the tender does (1.45 a year, the tender 1.54), and like it misses the herd goal after year 8; both their runs lost Little Bush Moa in year 23's full glacial winter. Every played Emergent run lasted 30 years, its herd goal held after year 8 (76-78% against 35%) and its Pouākai stayed near 7, but its upland moa outnumber the little bush moa two to one from year 12 |
 | 2026-12-14 | In the browser: the big messages (out-competing, a kind gone), their queue and place under the full-screen raid panel; the one green-to-pink bar over moa and kea with only ♀/♂ over it; Graphics Low/Medium/High in Settings and the pause card; the Scramble greyed while it recharges; the rule set in the stats export | No errors |
+| 2026-12-22 | The winter descent with each of its three rules on or off (`tools/descent.js run`, seeds 21-44, 2 years, nobody playing; 192 runs, all played twice and the same both times) | Upland moa: food −0.026, preferred height −0.018, the walk to the glade −0.014 (errors 0.003-0.004), adding up to −0.057. Every moa: preferred height most (−0.029). `tools/descent.md` |
 
 **Not checked:** drawing the whole land and tablets. Real players: only the user's own runs, read from their stats exports. The stand-in is a
 simple script, so its results say whether a run is stable, not whether it is fun.
@@ -677,3 +708,4 @@ simple script, so its results say whether a run is stable, not whether it is fun
 | 2026-12-16 | Chosen for that, in Hard years only (round 4, not yet benched): `forestSeed` 0.006/0.025, `scrambleSeeds.perTree` 1.4, `hard.eagles` [1], `nests.newest` 300, `followers.breedersStay` { latest 0.7 } (the muster held from 0.45 for the eggs of pairs that had mated by then). The other rule sets and levels replay the code before it frame for frame |
 | 2026-12-16 | The user: following a creature only in the Follow mode; the toolbar's hover text cut back; moa called male and female, not cock and hen |
 | 2026-12-16 | Chosen for that: where a level has a Follow mode (Endless Simulation) a tap picks out an animal only in it (`Game.canFollow`), and turning it off, or Storms on, lets go of the one followed; other `userCamera` levels have no Follow button and keep tap-to-follow. The tool hover card shows the name and the lead of the description (`toolTooltipLead`: its first sentence, two where the first is a few words), with no Lasts/Matures/Radius lines. Player-facing moa text says male/female (the migration panel, a young moa's family line, Chapters Endless); code names (`nests.hens`) and comments are unchanged, as is the kākāpō line in Journey tile 4 |
+| 2026-12-22 | The user: Endless Simulation is what the game is about now, though prototype 3 was the one tested. The migration test goes into `tools`, and the build plans follow |

@@ -5,6 +5,10 @@ forest birds through turning seasons while the climate slowly deepens; each glac
 a little colder than the last. There is no "win": you play to see how long you can keep the
 year's vulnerable species alive, and how well you keep them all in balance.*
 
+> **Since 2026-12-22 this is the earlier prototype, not the game.** The game is Endless Simulation
+> (`LIVING_WORLD_PLAN.md`), which takes this mode's land, tour, year and climate and changes the rules
+> on top. This one stays playable as the version people tested, and gets fixes only.
+
 > **Governing principle.** Free Play is a *pressure ramp*, not a new simulation. Almost
 > everything it needs is a lerped seasonal modifier the engine already had. The mode slides
 > those numbers a little further into the cold each cycle, and makes winter take *food

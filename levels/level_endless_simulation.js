@@ -97,8 +97,12 @@ const ENDLESS_SIM_DIAL = {
   keepHerd: false,           // the year's own kinds in view are never sent next door, as a mate or a pair (QUADRANTS._keptInView)
   walkGain: 0,               // a walk over the land that gets no nearer by this much, four times twelve seconds, is given
                              //   up, and the moa makes its home where it stands (Moa._keepWalking). 0: as first built
-  entryReach: 0              // moa come in over the edge only where the land leads this far in (YEAR_CROSSING._leadsIn).
+  entryReach: 0,             // moa come in over the edge only where the land leads this far in (YEAR_CROSSING._leadsIn).
                              //   0: as first built (the land's coarse regions only)
+  trueGround: null,          // the ice leaves everything on its own piece of land, and each tree stands or dies by whether
+                             //   its ground still grows forest: { gap } (QUADRANTS._standForest). null: 70% of the forest, anywhere
+  niches: null               // what each kind needs to stay, those passing through who stay if they find it, and the next ice
+                             //   shown on the land with a tool in hand: { each: { moa, bird }, visit, forecast } (mauri_niches.js)
 };
 
 // Who lives in each quadrant as the run begins, in the order of the tour. The two zone moa (upland
@@ -115,8 +119,8 @@ const ENDLESS_SIM_CAST = [
     birds: { kokako: 3, kea: 3, kakapo: 3 }, eagles: 2 }
 ];
 
-// The rule sets, chosen on the level's splash (the choice is kept), or for one visit with
-// ?rules=first|tuned|tended|living|emergent in the address. Each is a set of changes to the dial and the cast's moa
+// The rule sets, chosen in the main menu's Endless tab (the choice is kept), or for one visit with
+// ?rules=first|tuned|tended|living|emergent|hard|refugia in the address. Each is a set of changes to the dial and the cast's moa
 // above, made on top of the set it builds on (`from`). ENDLESS_BENCH.md has the runs behind them.
 //   first   the mode as first built: the dial and cast above as they stand.
 //   tuned   fewer kinds to a quadrant, each with numbers enough to last; the followers a real gain;
@@ -147,13 +151,20 @@ const ENDLESS_SIM_CAST = [
 //           Since 2026-12-16 also: Forest Seed and the Scramble leave half and 70% of the forest
 //           they did; one Pouākai in the first quadrant; moa nest at the newest nest the player
 //           founded; and in spring the pairs that mate stay, the rest setting off as their eggs hatch.
+//   refugia  the hard rules, where what lives in a place depends on the place (a trial, from
+//           2026-12-23; mauri_niches.js). When the ice moves, each tree, sown or wild, stands or dies by
+//           whether its own ground still grows forest; Forest Seed takes only on such ground, and
+//           spreads as far as the kākā and kōkako there can carry it; the ground the next ice will
+//           leave is shown while placing; and animals passing through from next door stay if they
+//           find what their kind needs, which is what the player plants for them.
 const ENDLESS_SIM_RULES = {
   first: { name: 'First build', tag: 'First', short: 'As the mode was first built' },
   tuned: { name: 'Tuned', short: 'Fewer kinds, a goal for each tool' },
   tended: { name: 'Tended', from: 'tuned', short: 'What you plant spreads and feeds' },
   living: { name: 'Living land', tag: 'Living', from: 'tended', short: 'Forest stands, kea berries, lasting seed' },
   emergent: { name: 'Emergent', from: 'living', short: 'Pouākai live by their prey, from eyries' },
-  hard: { name: 'Hard years', tag: 'Hard', from: 'emergent', short: 'Plants age; the land hardens with the ice' }
+  hard: { name: 'Hard years', tag: 'Hard', from: 'emergent', short: 'Plants age; the land hardens with the ice' },
+  refugia: { name: 'Refugia', from: 'hard', short: 'Trees and visitors stay where they fit' }
 };
 ENDLESS_SIM_RULES.tuned.dial = {
   eagleHungerRate: 0.0095, awayHunt: 0.5,
@@ -303,14 +314,39 @@ ENDLESS_SIM_RULES.hard.dial.newestNest = 300;
 // the ones that stay (2026-12-16, the user). Upland moa lay in summer and are not held back by it.
 ENDLESS_SIM_RULES.hard.dial.breedersStay = { latest: 0.7 };
 
+// Refugia (2026-12-23, the user): causes in place of rules of thumb. Hard years, but for these:
+ENDLESS_SIM_RULES.refugia.dial = {
+  // Where a grove is planted matters. Until now 70% of the forest beyond the wild growth came back
+  // after the ice, at random spots. Now each tree stands or dies on its own ground.
+  trueGround: { gap: 50 },
+  // Birds carry the seed: a Forest Seed spreads as far as it ever did where six kākā and kōkako live (the
+  // flighted birds that eat the forest's fruit; kea carry no seed, and kākāpō don't fly), and less with
+  // fewer. The kākā that comes for it is one a neighbour can spare, or none. And a seed takes only on
+  // ground that grows forest, or will after the next ice: sown anywhere, as till now, some two trees in
+  // three stood wilted from the start and fed nothing.
+  forestSeed: { ownGround: true, step: 0.006, cap: 0.025, draw: { kind: 'kaka', perYear: 2, beyond: false },
+                birds: { kinds: ['kaka', 'kokako'], full: 6, least: 0.25 } },
+  // So many plants to itself, within its reach, keep an animal (`each`: about what the wild land gives
+  // them). One from next door passes through each spring, summer and autumn, and one comes to see what
+  // is planted for its kind. A newcomer has no range of its own yet and wants `newcomer` times as much,
+  // for `settle` seconds on end; a season and a quarter to find that, or it goes home. (At 2, half of them
+  // settled where nothing had been planted; at 2.5 three in ten do, half with one patch by them, two in three with two.)
+  // A forest bird's flock is as big as the forest feeds: one to every 12 grown trees (a quadrant has some 10
+  // to 115 before planting, 68 on average: near the flat five there was), and never fewer than two kept.
+  niches: { each: { moa: 5, bird: 5 }, forecast: true, flock: { trees: 12, least: 2 },
+            visit: { seasons: 1.25, newcomer: 2.5, settle: 20, keep: 2, passing: ['spring', 'summer', 'autumn'],
+                     draw: { speargrass: 'upland_moa', lancewood: 'little_bush_moa', patotara: 'kea' } } }
+};
+
 // Which rule set is in force, and putting one in force: the dial and the cast as written above,
 // then each set it builds on, then its own; then the level is built again from them. (The level's
 // splash shows the sets and calls choose. tools/ecobench.js passes its own changes as `tweak`.)
 const ENDLESS_SIM = {
   KEY: 'mauri_endlessSimRules',
-  // (For now the player has no choice of rule set: the splash shows no pills, the mode plays on
-  // Hard years, and its name is never shown. ?rules= in the address still picks one, for testing.
-  // `picker: true` brings the splash's choice, and the kept choice, back.)
+  // Whether the player has the choice. On the menu's Endless tab each rule set has a row
+  // (Game._renderVersionRows); choosing one turns this on, and the splash shows the sets too. The
+  // journey's last tile turns it off (CAMPAIGN.useTileRules): it plays Hard years, with no choice and
+  // no name shown. ?rules= in the address picks one as well, for testing.
   picker: false,
   DEFAULT: 'hard',
   rules: 'hard',
@@ -319,8 +355,13 @@ const ENDLESS_SIM = {
   chosen() {
     let k = null;
     try { k = new URLSearchParams(window.location.search).get('rules'); } catch (e) { /* no address */ }
-    if (!ENDLESS_SIM_RULES[k] && this.picker) { try { k = localStorage.getItem(this.KEY); } catch (e) { /* no storage */ } }
     return ENDLESS_SIM_RULES[k] ? k : this.DEFAULT;
+  },
+  // The one the player chose last, if any (the Endless tab marks its row).
+  kept() {
+    let k = null;
+    try { k = localStorage.getItem(this.KEY); } catch (e) { /* no storage */ }
+    return ENDLESS_SIM_RULES[k] ? k : null;
   },
   use(key, tweak = null) {
     const copy = (o) => JSON.parse(JSON.stringify(o));
@@ -387,7 +428,9 @@ function buildEndlessSim() {
       wharariki:  { cost: 25 },
       // (In the Mauri dial's colours: the trees they grow count toward the mast. toolColorKey.)
       forestBoost: Object.assign({ cost: 35, colorway: 'mauri' }, D.forestSeed ? {
-                    description: "Sprouts trees for kākā, and draws one in from next door. The forest here will have spread by the next time you come back." } : {}),
+                    description: D.forestSeed.birds
+                      ? "Sprouts trees, spread by the kākā and kōkako here: six of them for a full grove. A kākā comes from next door to see, if one can be spared."
+                      : "Sprouts trees for kākā, and draws one in from next door. The forest here will have spread by the next time you come back." } : {}),
       rimuScramble: Object.assign({ cost: 40, colorway: 'mauri' }, D.scrambleSeeds ? {
                     description: "Shakes the rimu for fruit, and the fallen seed grows young trees round them." } : {}),
       ...(D.berryPatch ? {} : { keaLure: { cost: 30, description: "Berries draw kea to the nearest nest: set a cache by a rival herd's, away from your own." } }),
@@ -471,8 +514,9 @@ function buildEndlessSim() {
         spill: Object.assign({}, QUADRANTS.DEFAULTS.spill, { above: D.crowded, focusAbove: D.herdFull, toFood: D.spillToFood }),
         nests: Object.assign({}, QUADRANTS.DEFAULTS.nests, { settleYears: D.settleYears, newest: D.newestNest }),
         onTop: D.onTop, huntPace: D.awayHunt, recolonise: D.recolonise, awayFood: D.awayFood, mates: D.mates,
-        returns: D.returns, keaDownhill: D.keaDownhill, hardening: D.hardening, keepHerd: D.keepHerd
+        returns: D.returns, keaDownhill: D.keaDownhill, hardening: D.hardening, keepHerd: D.keepHerd, trueGround: D.trueGround
       },
+      niches: D.niches,                    // (Refugia: what each kind needs to stay. mauri_niches.js)
       // ---- The walk in over the edge, and the year's goals (mauri_crossing.js) ----------------
       yearCrossing: {
         floors: D.floors, goalGrowth: D.goalGrowth, goals: D.goals, walkGain: D.walkGain, entryReach: D.entryReach,

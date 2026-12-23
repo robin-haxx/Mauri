@@ -4,11 +4,11 @@ What hundreds of automatic runs say about Endless Simulation's goals, its popula
 player's tools are worth, and the preset built from them. Sits beside `LIVING_WORLD_PLAN.md` (the
 mode's plan). The tool is `tools/ecobench.js`.
 
-**Status (2026-12-14):** the level's start screen offers six rule sets, each built on the one before:
+**Status (2026-12-23):** the main menu's Endless tab offers seven rule sets, each built on the one before:
 **First build** (the default: the mode as it was, apart from the fixes in section 5), **Tuned**
 (sections 1 to 4), **Tended**, **Living land** (section 7), **Emergent** (section 8) and **Hard
-years** (sections 10 to 12). The choice is kept for the next visit; `?rules=tuned` (or `first`,
-`tended`, `living`, `emergent`, `hard`) picks one for a single visit. The old Endless and the story levels are unchanged. Thirty-year runs of Living land
+years** (sections 10 to 14; the default, and the journey's), and **Refugia** (section 15). The tab marks the last one
+chosen; `?rules=tuned` (or `first`, `tended`, `living`, `emergent`, `hard`, `refugia`) picks one for a single visit. The old Endless and the story levels are unchanged. Thirty-year runs of Living land
 and Emergent, beside two of the user's own 22-year runs, are in section 9. Stats exports now name
 the rule set.
 
@@ -622,7 +622,47 @@ The stand-ins who tend, seeds 61-68, 24 years at most, Pouākai at 0.0165:
   engages will end sooner than theirs. If the user's own runs that engage now end well before year
   16, 0.0143 is the gentler setting benched here.
 
-## 15. Running it
+## 15. Refugia (`refugiaNone`, `refugia`)
+
+The trial of 2026-12-23: causes in place of set numbers (LIVING_WORLD_PLAN.md has the rules). The question
+here is whether it is as hard as Hard years, and whether planting shows. A new stand-in, the **keeper**, is
+the tender who feeds pairs and also reads what Refugia shows: Forest Seed only where two or more birds carry it, on
+the spot where most trees will outlast the ice, and a hungry visitor's own plant set down beside it.
+
+Nobody playing, seeds 61-84, 12 years at most ("by year 8" counts runs that lived seven or fewer):
+
+| Nobody, 24 seeds | Years lived, mean (median) | Over by year 8 | Over by year 10 |
+|---|---|---|---|
+| Hard years | 4.8 (4) | 21 | 22 |
+| **Refugia** | **4.5 (4)** | **20** | **24** |
+
+The stand-ins who play, seeds 61-68, 10 years:
+
+| 10 years, 8 seeds | Reached year 10 | Goals met, years 1-5 / 6-10 | Kākā and kōkako in the land, same | Planted trees standing, same |
+|---|---|---|---|---|
+| Hard years, tender who feeds pairs | 6 | 59% / 52% | 24 / 33 | 27 / 21 |
+| Refugia, tender who feeds pairs | 7 | 60% / 57% | 27 / 41 | 23 / 48 |
+| Refugia, keeper | 7 | 57% / 57% | 25 / 39 | 45 / 90 |
+| Hard years, learner (plants no trees) | 8 | 33% / 28% | 24 / 31 | 0 / 0 |
+| Refugia, learner (plants no trees) | 8 | 35% / 30% | 23 / 26 | 0 / 0 |
+
+- **As hard as Hard years.** Left alone, and with the same player, the two are within what the seeds move.
+- **What the tuning round changed.** Before it every quadrant kept five of each forest bird and sent the rest
+  away, so a planted forest didn't show: 4.5 kākā and 4.8 kōkako where 30 or more planted trees stood, 3.1 and 3.0 where
+  hardly any did. With a bird to every 12 grown trees it is 10.6 and 6.1 against 3.4 and 2.4 (years 4-10). A
+  land where nobody plants trees holds fewer than it did (learner, 26 against 31).
+- **Visitors.** One who wanted twice a resident's food stayed half the time with nothing planted. Runs
+  where none could settle gave the whole curve at once: at 2.5 times, 30% would stay with nothing planted, 53% with one patch
+  set by them and 65% with two, the widest gap between planting and not. Played at 2.5: 34% and 71%.
+- **Kākā are not won by planting under them.** They stay 6 times in 24 with nothing planted and 6 in 17 with two
+  Forest Seeds: a seed is about five trees, and they come up as the visit ends. Kea answer best (5 of 15,
+  18 of 18). A forest planted the year before is what holds a kākā.
+- **Reading the ice keeps trees, not goals.** The keeper has twice the planted trees standing of the tender who
+  plants anywhere, and no more birds or goals in ten years. It won one run (the kōkako stretch goal, year 4); the others won none.
+  If planting for the ice should pay more than that, it is the next thing to tune.
+- Eight seeds are few: a run or two lost, or five points of goals, is about what they move alone.
+
+## 16. Running it
 
 ```
 node tools/ecobench.js run --name confirm       plays a plan (about 45 minutes on 18 of 20 threads)
@@ -667,6 +707,8 @@ node tools/ecobench.js run --name mine --players none,learner,good --seeds 1-8 -
 | `hard3` | 48 | The same, with only the zone moa kept from coming from nowhere |
 | `hard4` | 48 | The same, with Pouākai drawn back to five moa (kept) |
 | `mauri1` | 112 | Hard years' mauri per second ×0.8 a loop (kept); rewards cut too; ×0.7 on both; none |
+| `refugiaNone` | 48 | Refugia against Hard years, nobody playing, 24 seeds, 12 years |
+| `refugia` | 40 | Refugia, tuned, against Hard years with the stand-ins who play, and the keeper, who goes by what Refugia shows; 8 seeds, 10 years |
 | `storms` | 60 | The sky's storms and the year's call against the Storm tool, First build and Living land |
 | `hard6none` | 72 | Hard years round 3 left alone, the Pouākai at three hungers (0.0165 kept) |
 | `hard6r2` | 48 | Round 2 as it was, and with round 3's three fixes, left alone |

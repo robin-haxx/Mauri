@@ -401,7 +401,12 @@ const PLANS = {
       'hunger 0.0155': { rules: 'hard', eagleHungerRate: 0.0155 },
       'hunger 0.0165': { rules: 'hard' }
     }
-  }
+  },
+  // Refugia against Hard years (2026-12-23): trees that stand or die on their own ground, Forest Seed
+  // spread by the kākā and kōkako there, visitors who stay where there is food for them. A land left
+  // alone, and those who play it (the keeper by what Refugia shows), ten years. (ENDLESS_BENCH.md section 15.)
+  refugiaNone: { seeds: '61-84', years: 12, players: ['none'], variants: { 'hard': { rules: 'hard' }, 'refugia': { rules: 'refugia' } } },
+  refugia: { seeds: '61-68', years: 10, players: ['tender+pair', 'learner'], variants: { 'hard': { rules: 'hard' }, 'refugia': { rules: 'refugia', players: ['keeper', 'tender+pair', 'learner'] } } }
 };
 
 module.exports = { HOOKS, PLANS };

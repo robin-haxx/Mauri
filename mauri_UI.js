@@ -1122,6 +1122,21 @@ class GameUI {
     this.renderToolbar(fs.toolbarStartX, fs.toolbarY);
     const infoX = this._morphValue('toolInfoX:fs', fs.toolbarStartX + this.layout.toolbarTotalWidth + (this._hasStormsButton() ? this.layout.toolbarBtnSize + 24 : 0) + 32);   // (eased whether shown or not)
     if (this.game.selectedPlaceable) this.renderSelectedToolInfo(infoX, fs.toolbarY);
+    this._renderNeedsCard();
+  }
+
+  // With the pointer on a kind's tile (or its row in the side panel): what that kind needs to stay in
+  // the quadrant in view, and to breed there (NICHES; Endless Simulation's Refugia rules).
+  _renderNeedsCard() {
+    if (typeof NICHES === 'undefined' || !NICHES.on() || this.game.selectedPlaceable) return;
+    const on = (b, w, h) => this._inRect(mouseX, mouseY, b.x, b.y, w, h);
+    if (CONFIG.fullscreen) {
+      const b = (this._fsFocusBtnBounds || []).find(b => on(b, b.size, b.size));
+      if (b) NICHES.renderCard(this, b.key, this.layout.fs.goalsX, b.y + b.size + 8, this.layout.sidebarPanelWidth);
+    } else {
+      const b = (this._speciesRowBounds || []).find(b => on(b, b.w, b.h));
+      if (b) NICHES.renderCard(this, b.key, CONFIG.gameAreaWidth - 330, Math.min(b.y, this.config.canvasHeight - 240), 316);
+    }
   }
 
   // Fullscreen-only quick toggles for the level's focus species (directly
@@ -2053,6 +2068,7 @@ class GameUI {
 
     const infoX = this._morphValue('toolInfoX:dock', this.layout.selectedToolX);   // (eased whether shown or not)
     if (this.game.selectedPlaceable) this.renderSelectedToolInfo(infoX);
+    this._renderNeedsCard();
   }
 
   // ---- The toolbar's morph: when the tools on offer change (a season's turn, a new year), the

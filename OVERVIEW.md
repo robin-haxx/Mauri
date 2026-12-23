@@ -281,12 +281,12 @@ picking up future tasks. The other docs:
   Level 2 is the glacial-maximum level (multi-species balance, a **4-phase** structure,
   favoured plants). Most of the opt-in mechanics were first built for Level 2.
   (`level_03_alpine_lakes.js` is commented out and not registered.)
-- **`levels/level_endless_simulation.js`** (with `mauri_quadrants.js` and `mauri_crossing.js`);
+- **`levels/level_endless_simulation.js`** (with `mauri_quadrants.js`, `mauri_crossing.js` and `mauri_niches.js`);
   Endless Simulation, the main mode, on Free Play's land and the story levels' rules: all
   four quadrants live on off-screen (`mechanics.livingQuadrants`), a few moa go on with the view
-  each year, and herds winter at glades set into the land. It plays on the last of its rule sets
-  (`ENDLESS_SIM_RULES`: First build, Tuned, Tended, Living land, Emergent, Hard years; the choice is
-  hidden, `?rules=` picks another; see `LIVING_WORLD_PLAN.md`), which
+  each year, and herds winter at glades set into the land. The main menu's Endless tab lists its rule sets
+  (`ENDLESS_SIM_RULES`: First build, Tuned, Tended, Living land, Emergent, Hard years, Refugia; Hard
+  years is the default and the journey tile's, `?rules=` picks another; see `LIVING_WORLD_PLAN.md`). They
   switch on the self-seeding favoured plants (`mechanics.favouredSpread`), the pātōtara patch as the
   berry cache whose grown berries feed any moa well (`mechanics.berryPatch`), kea raids that go by
   the kea's numbers and let enough of them take a nest (`keaRaid.margin`, `keaRaid.takeover`,
@@ -297,7 +297,10 @@ picking up future tasks. The other docs:
   (`mechanics.eagleLife`, `mauri_eyrie.js`), no floors in the year but the year's own kinds with a
   kind gone from a quadrant quietly back the next year (`livingQuadrants.returns`), kea that come
   down from a full flock uphill to nest in the forest in winter (`livingQuadrants.keaDownhill`), and a Rimu
-  Scramble that seeds young trees (`mechanics.scrambleSeeds`). Other levels don't use any of it.
+  Scramble that seeds young trees (`mechanics.scrambleSeeds`); and, under Refugia, trees that stand
+  or die on their own ground when the ice moves (`livingQuadrants.trueGround`), a Forest Seed spread by
+  the kākā and kōkako there (`forestSeed.birds`), and `mauri_niches.js` (`mechanics.niches`): what
+  each kind needs, visitors who stay if they find it, and the next ice shown while placing. Other levels don't use any of it.
   The endless levels' start screen also sets the start zoom (`START_ZOOM` in `mauri_sketch.js`),
   which goes with the seed. A kind gone from the quadrant in view, and one bush moa out-competing
   the other at a year's start, are said large over the land (`QUADRANTS._watchKinds`,

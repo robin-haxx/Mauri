@@ -78,7 +78,10 @@ const YEAR_CROSSING = {
   goalTarget(key, arrived) {
     const C = this.cfg(), isMoa = this.isMoa(key);
     const want = arrived + ((isMoa ? C.goalGrowth.moa : C.goalGrowth.bird) ?? 2);
-    const cap = C.goalCap && C.goalCap[key];
+    let cap = C.goalCap && C.goalCap[key];
+    // (Under Refugia, as far as the forest would keep the flock: NICHES.flockRoom.)
+    const room = cap != null && typeof NICHES !== 'undefined' && NICHES.on() ? NICHES.flockRoom(NICHES._game().simulation, key) : null;
+    if (room != null) cap = Math.max(cap, room);
     return cap != null ? Math.min(want, cap) : want;   // (a full flock has only to stay full)
   },
 
@@ -134,7 +137,7 @@ const YEAR_CROSSING = {
 
   // What makes a bird itself. (Birds are made anew from this, since a bird's own perches,
   // courts and groves belong to the ground it left.)
-  BIRD_FIELDS: ['isFemale', 'age', 'mature', 'hunger', '_bornYear', '_bornTurn', '_nextClutchYear', '_eggCooldown', '_downhill'],
+  BIRD_FIELDS: ['isFemale', 'age', 'mature', 'hunger', '_bornYear', '_bornTurn', '_nextClutchYear', '_eggCooldown', '_downhill', '_visit'],
   birdIdentity(b) {
     const who = {};
     for (const f of this.BIRD_FIELDS) if (b[f] !== undefined) who[f] = b[f];

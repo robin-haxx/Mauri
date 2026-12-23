@@ -448,7 +448,11 @@ class Kereru extends Boid {
   _maxPopulation() {
     // (A level of small flocks caps each kind itself: mechanics.birdMaxPopulation { kea: 6 }.)
     const lv = (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.birdMaxPopulation) || null;
-    if (lv && lv[this.speciesKey] != null) return lv[this.speciesKey];
+    if (lv && lv[this.speciesKey] != null) {
+      // (Under Refugia a rich forest holds a bigger flock: NICHES.flockRoom.)
+      const sim = typeof NICHES !== 'undefined' && NICHES.on() ? NICHES._game().simulation : null;
+      return Math.max(lv[this.speciesKey], (sim && NICHES.flockRoom(sim, this.speciesKey)) || 0);
+    }
     const c = this.speciesData && this.speciesData.config;
     if (c && c.maxPopulation != null) return c.maxPopulation;
     return (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.kereruMaxPopulation) ?? 16;

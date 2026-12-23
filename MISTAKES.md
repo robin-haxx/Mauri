@@ -12,6 +12,17 @@ fixed; **[process]** a testing trap, not a bug; **[rule]** a design guardrail, b
 
 ---
 
+## [process] The bench's best runs were counted as short ones: a win card waits for the player
+
+- **What happened.** Two of a stand-in's eight Refugia runs stopped in year 4, not lost and not played
+  out, and pulled its averages down (2026-12-23). They were the two it had won.
+- **Root cause.** Meeting the kōkako stretch goal wins the run (`stretchWin`, `Game._winForestThriving`),
+  on a card that pauses the game until Keep playing is pressed. `tools/ecobench.js` plays while the
+  state is `playing`, so it took the pause for the end. The card is newer than the benches in
+  ENDLESS_BENCH.md, so none of those were cut short.
+- **Rule.** The bench presses Keep playing, records the year (`won`), and marks any run that stops
+  neither lost nor played out (`stuck`). A new card that pauses the game needs its answer there too.
+
 ## [fixed] Wild moa starved beside food: three foraging traps, found by the first emergent module
 
 - **What happened.** In the chapters modules (`levels/chapters_storms.js`, `chapters_patotara.js`),
@@ -351,3 +362,34 @@ fixed; **[process]** a testing trap, not a bug; **[rule]** a design guardrail, b
   lands there (`Kea._findStormRefuge`), a flush that makes no progress for 0.75 s escapes to a
   refuge instead, and a kea that gets no closer to its food plant for 3 s gives it up for 10 s
   (`Kea._watchTarget`): the progress watchdog from "the unreachable goal".
+
+## [fixed in Refugia, inherited elsewhere] Two planted trees in three stood wilted, and some stood off the map
+
+- **What happened.** Of the trees Forest Seed sowed on three lands of Endless Simulation, 64-83% (by
+  season) fed nothing, from the day they came up. Near the map's edge a grove also ran far past its cap (42
+  trees against 18).
+- **Root cause.** `Simulation.growForestAt` asked only for ground that takes plants and can be walked.
+  (1) A forest tree outside the forest's height band is `suppressed` (`Plant.update`): it stops growing,
+  short of the size a bird can eat from, and has no food value. The sower never asked about the band.
+  (2) It never asked whether the spot was on the map. Past the edge `getBiomeAt` answers for the
+  nearest ground, so the tree was planted; but the plant grid ignores what lies outside it, so nothing
+  could see, count or eat that tree, the cap among them. It took a count of planted trees by whether they
+  fed anything to notice: on screen a wilted tree is still a tree.
+- **Rule.** Whatever puts a thing on the land asks the question the thing itself will ask to live there,
+  and whether the spot is on the map (`isInBounds`). Under `forestSeed.ownGround` (Refugia) both are
+  asked (`NICHES.seedTakes`). The other rule sets and levels keep it as built, so that they replay.
+
+## [fixed] With an item in hand the game drew half as many frames: outlines painted afresh each frame
+
+- **What happened.** Under Refugia, 60 frames a second fell to 36 whenever an item was in hand (1728x1080).
+  Elsewhere the same outline had been costing nearly as much unseen: at double resolution Hard years fell to 33-39.
+- **Root cause.** `_drawGroundOutline` painted 500 to 900 short separate strokes, twice over, and filled a strip
+  beside each: about 9 ms of the GPU's time for one outline. One just fits in a frame; Refugia's second, gold
+  one didn't. The script's own time hid it (2 ms, against 9): the canvas only queues its work, and what
+  is owed is paid at some later, unrelated call, which is why slow frames blamed a different function each time.
+  Beside it, `_placeableArea` asked the land about every point again (22 ms) every two seconds.
+- **Rule.** Measure drawing by the frames that reach the screen (requestAnimationFrame, with the page in view), not
+  by the time the draw calls take. A picture made of many strokes that seldom changes is painted once to a canvas of its own
+  and shown (`Game._outlinePicture`). What a check asks of the land alone is kept until the land changes (`_areaLand`), and
+  a slow reading is spread over frames (`NICHES._layNext`).
+- **And.** A bench left running takes the cores the game needs: run it at low priority when someone may be playing.

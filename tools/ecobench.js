@@ -177,6 +177,8 @@ function play({ seed, player, years, set: changes = {}, hook = null, rules = nul
   while (game.state === GAME_STATE.PLAYING && frame < limit) {
     // (The year is over once its pan begins; the next is open once it has settled.)
     G.step(); frame++;
+    // (The kōkako stretch goal wins the run, on a card that waits for Keep playing: count it, and play on.)
+    if (game._thrivingCard) { out.won = game._thrivingYear; game._keepPlayingThriving(); }
     if (Y && game.cycle !== Y.year - 1) {   // (missed the boundary: shouldn't happen)
       Y = null;
     }
@@ -200,6 +202,8 @@ function play({ seed, player, years, set: changes = {}, hook = null, rules = nul
     if (game.seasonManager.currentKey === 'spring' && game.seasonManager.progress > 0.9985) close();
   }
   if (game.state === GAME_STATE.LOST) { out.lost = game.gameOverReason; if (Y) { Y.lost = true; close(); } }
+  // (Stopped neither lost nor played out: shouldn't happen. Say where it stood.)
+  if (game.state !== GAME_STATE.LOST && cycle < years) out.stuck = { state: game.state, cycle: game.cycle, last: cycle, frame };
   out.kept = game._yearsKept ? game._yearsKept() : game._yearsSurvived;
   out.survived = out.years.filter(y => !y.lost).length;
   out.did = P.did; out.frames = frame; out.score = game.currentLevel.scoreFormula ? Math.round(game.currentLevel.scoreFormula(game._scoreContext())) : 0;

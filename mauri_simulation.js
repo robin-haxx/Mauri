@@ -1424,6 +1424,8 @@ class Simulation {
     // for that quadrant's next loop, and kākā come for it.
     if (type === 'forestBoost' && !(opts && opts.quiet) && typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS.forestSeed &&
         typeof QUADRANTS !== 'undefined' && QUADRANTS.on()) QUADRANTS.forestSeeded(this);
+    // (What the player plants draws its kind in from next door, to look the place over: NICHES.)
+    if (!(opts && opts.quiet) && typeof NICHES !== 'undefined' && NICHES.on()) NICHES.planted(this, placeable);
     return placeable;
   }
   
@@ -1443,7 +1445,7 @@ class Simulation {
       if (m.alive) {
         moaCount++;
         const k = m.speciesKey;
-        if (k) sc[k] = (sc[k] || 0) + 1;
+        if (k && !m._visit) sc[k] = (sc[k] || 0) + 1;   // (one only passing through isn't one of the place's own: NICHES)
       }
     }
     // Other entities counted into the per-species map too, so getCachedSpeciesCount /
@@ -1451,7 +1453,7 @@ class Simulation {
     for (const type in this.otherEntities) {
       const list = this.otherEntities[type];
       let n = 0;
-      for (let i = 0, l = list.length; i < l; i++) if (list[i].alive) n++;
+      for (let i = 0, l = list.length; i < l; i++) if (list[i].alive && !list[i]._visit) n++;
       sc[type] = n;
     }
 
@@ -1499,12 +1501,12 @@ class Simulation {
     let count = 0;
     // Check moas
     for (let i = 0; i < this.moas.length; i++) {
-      if (this.moas[i].alive && this.moas[i].speciesKey === speciesKey) count++;
+      if (this.moas[i].alive && !this.moas[i]._visit && this.moas[i].speciesKey === speciesKey) count++;
     }
     // Check other entities
     if (this.otherEntities[speciesKey]) {
       for (let i = 0; i < this.otherEntities[speciesKey].length; i++) {
-        if (this.otherEntities[speciesKey][i].alive) count++;
+        if (this.otherEntities[speciesKey][i].alive && !this.otherEntities[speciesKey][i]._visit) count++;
       }
     }
     return count;
@@ -1602,11 +1604,15 @@ class Simulation {
     for (let i = 0; i < patch.length; i++) if (patch[i].alive && FOREST_TREES.has(patch[i].type)) forestN++;
     if (forestN >= patchCap) return false;
 
-    for (let tries = 0; tries < 6; tries++) {
+    // (forestSeed.ownGround: a seed takes only where forest grows, or will once the ice next moves:
+    // anywhere else a tree stands wilted from the start, and feeds nothing. Plant.update's band.)
+    const own = !!(M.forestSeed && M.forestSeed.ownGround && typeof NICHES !== 'undefined');
+    for (let tries = 0; tries < (own ? 14 : 6); tries++) {
       const a = random() * Math.PI * 2, rr = Math.sqrt(random()) * radius;
       const px = x + Math.cos(a) * rr, py = y + Math.sin(a) * rr;
       const biome = this.terrain.getBiomeAt(px, py);
       if (!biome || !biome.canHavePlants || !this.terrain.isWalkable(px, py)) continue;
+      if (own && !NICHES.seedTakes(px, py, biome)) continue;
       // Local density gate so trees don't stack.
       const near = this.getNearbyPlants(px, py, 24);
       let n = 0;

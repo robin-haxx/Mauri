@@ -647,6 +647,7 @@ const CACHED_COLORS = {};
 // The green outline of where the item in hand can go (Game._placeableArea): its grid step in
 // world px, and the marching-squares table (corner mask -> pairs of side midpoints to join;
 // sides 0 top, 1 right, 2 bottom, 3 left; the two saddles keep their corners apart).
+const OUTLINE_MAX_PX = 4.5e6;   // the most pixels its picture takes (Game._outlinePicture): softer past that, on a large screen
 const PLACE_AREA_STEP = 6;
 const PLACE_AREA_BAND = 5;   // (the faint strip on the outline's inner side, world px)
 const PLACE_AREA_CASES = [[], [[3, 2]], [[2, 1]], [[3, 1]], [[0, 1]], [[0, 1], [3, 2]], [[0, 2]], [[3, 0]],
@@ -1393,11 +1394,15 @@ const MENU_SECTIONS = [
   { key: 'journey',  label: "The journey", style: 'journey' },   // the map of tiles (mauri_campaign.js)
   { key: 'stories',  label: "Stories",  style: 'modules', hidden: true },
   { key: 'chapters', label: "Chapters", style: 'sketches', hidden: true },
-  { key: 'endless',  label: "Endless",  style: 'cards', hidden: true },
+  // The versions of Endless Simulation (its rule sets), a row each (_renderVersionRows). The journey's
+  // last tile plays one of them, with no choice; here the player chooses.
+  { key: 'endless',  label: "Endless",  style: 'versions', level: 'endless_simulation' },
   { key: 'classic',  label: "Classic",  style: 'cards' },
   { key: 'workshop', label: "Workshop", style: 'cards', hidden: true }   // levels sent from the Engine editor (levels/editor/)
 ];
 // (`hidden: true` keeps a section, and its levels, off the level select; delete the flag to show it again.)
+
+const VERSION_ROW = { h: 64, gap: 10 };   // a version's row on the Endless tab
 
 // Which section a level belongs in: its own `section`, else by what it is.
 function levelSection(l) {
@@ -2660,7 +2665,7 @@ class Game {
       strokeWeight(1.5 * k);
       ellipse(x, y + 1, sz * 1.6 + 16 * k, sz * 0.8 + 8 * k);
     }
-    const lines = [].concat(e.describe ? e.describe(this) : []).filter(Boolean);
+    const lines = [].concat(e.describe ? e.describe(this) : [], typeof NICHES !== 'undefined' ? NICHES.words(e) : []).filter(Boolean);
     if (lines.length) {
       textAlign(CENTER, BOTTOM);
       textSize(6.5 * k);
@@ -5851,6 +5856,7 @@ class Game {
     const M = (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS) || null;
     const sim = this.simulation;
     if (!M || !sim) return;
+    if (typeof NICHES !== 'undefined') NICHES.renderSigns(this);   // (those passing through)
     const k = Math.pow(Math.max(1, this.camera ? this.camera.zoom : 1), -0.75);
     push();
     if (M.greenFruitSign && this._lessonMastYear(1)) {
@@ -7352,6 +7358,14 @@ class Game {
         }
         continue;
       }
+      if (sec.style === 'versions') {
+        const level = LEVEL_REGISTRY.get(sec.level);
+        if (!level || !level.ruleSets) continue;
+        const n = level.ruleSets.list().length;
+        sections.push({ key: sec.key, label: sec.label, bodyH: 36 + n * VERSION_ROW.h + (n - 1) * VERSION_ROW.gap,
+          draw: (top) => this._renderVersionRows(level, boxMid - innerW / 2, top + 20, innerW) });
+        continue;
+      }
       const list = bySection[sec.key];
       if (!list || !list.length) continue;
       if (sec.style === 'cards') {
@@ -7697,7 +7711,8 @@ class Game {
     const sOpen = !!sdef && C.isOpen(sel);
     // The chosen tile's best run, to play again on its seed (mauri_save.js). "Open every tile"
     // is debug only (D).
-    const sBest = sOpen ? SAVEGAME.best(sdef.id) : null;
+    // (A tile with a rule set: the best run under it, not under a version chosen on the Endless tab.)
+    const sBest = !sOpen ? null : st.rules ? SAVEGAME.scores(sdef.id).find(e => e.rules === st.rules) || null : SAVEGAME.best(sdef.id);
     const sw = Math.min(170, (w - 200) / 2 - 6);
     let sx = x + 4;
     if (dbg) { small(C.record.openAll ? "Every tile is open" : "Open every tile", sx, sw, () => C.toggleOpenAll()); sx += sw + 10; }
@@ -7792,6 +7807,41 @@ class Game {
     const perRow = Math.max(1, Math.min(n, Math.floor((availableW + gap) / (minCardW + gap))));
     const cardW = Math.min(maxCardW, Math.max(minCardW, (availableW - (perRow - 1) * gap) / perRow));
     return { perRow, cardW, gap, rows: Math.max(1, Math.ceil(n / perRow)) };
+  }
+
+  // The versions of a level (its rule sets, L.ruleSets), a row each, the newest on top: its name, what
+  // it is, and its best run. A click puts it in force and opens the level's splash, which shows the
+  // versions too while the level was opened from here (ruleSets.picker).
+  _renderVersionRows(level, x, top, w) {
+    const RS = level.ruleSets, sets = RS.list(), H = VERSION_ROW.h, kept = RS.kept();
+    const mx = mouseX / spriteSS(), my = mouseY / spriteSS();
+    push();
+    sets.slice().reverse().forEach((s, i) => {
+      const y = top + i * (H + VERSION_ROW.gap), cy = y + H / 2, no = sets.length - i;
+      const hover = mx > x && mx < x + w && my > y && my < y + H;
+      this._cardFrame(x, y, w, H, true, hover, false);
+      const best = SAVEGAME.scores(level.id).find(e => e.rules === s.key);
+      textAlign(CENTER, CENTER);
+      push(); textFont(FreckleFace);
+      fill(120, 160, 130); textSize(22); text(`${no}`, x + 30, cy);
+      textAlign(LEFT, CENTER);
+      fill(hover ? [232, 250, 236] : [200, 240, 210]); textSize(22);
+      text(s.name, x + 58, cy - 11);
+      pop();
+      textAlign(LEFT, CENTER);
+      fill(130, 168, 140); smallTextSize(11);
+      text(s.short, x + 58, cy + 15);
+      textAlign(RIGHT, CENTER);
+      if (best) {
+        fill(214, 226, 200); smallTextSize(11);
+        text(`${best.score} pts${best.years ? ` · ${best.years} yr` : ''}`, x + w - 20, cy - 9);
+      }
+      const note = s.key === kept ? 'last chosen' : no === sets.length ? 'newest' : '';
+      if (note) { fill(150, 176, 150); smallTextSize(9); text(note, x + w - 20, best ? cy + 13 : cy); }
+      this._levelCardBounds.push({ x, y, w, h: H, levelId: level.id, unlocked: true,
+                                   before: () => { RS.picker = true; RS.choose(s.key); } });
+    });
+    pop();
   }
 
   // The prototype levels' cards, in centred rows sized to fit.
@@ -8394,8 +8444,11 @@ class Game {
     const type = this.selectedPlaceable;
     const def = (this.activePlaceables && this.activePlaceables[type]) || PLACEABLES[type];
     if (!def || def.global) return;
-    // Where it can go, outlined (shown with the pointer on the panel too, to plan by).
+    // Where it can go, outlined (shown with the pointer on the panel too, to plan by); and in gold,
+    // where the next ice will leave what it grows (mechanics.niches.forecast).
     this._renderPlaceableArea(type);
+    const niches = typeof NICHES !== 'undefined' && NICHES.on();
+    if (niches) NICHES.renderForecast(this, type, def);
     if (!this.isInGameArea(mouseX, mouseY)) return;
     
     const { x: tx, y: ty } = this._pointerWorld(mouseX, mouseY);
@@ -8403,7 +8456,8 @@ class Game {
     // red: it used to vanish there.)
     const onMap = this.terrain.isInBounds(tx, ty);
     const { ok: canPlace, spacing: spacingCheck } = this._placeCheck(def, type, tx, ty);
-    this._drawPlaceGhost(tx, ty, def, canPlace, !def.ignoresSpacing);
+    const grove = niches ? NICHES.grove(this.simulation, type, def) : null;   // (as far as the birds here can spread it)
+    this._drawPlaceGhost(tx, ty, grove ? Object.assign({}, def, { radius: grove.radius }) : def, canPlace, !def.ignoresSpacing);
 
     // Berry Cache: show what this placement will AFFECT: its coverage ring (lay it over the
     // target moa nest), the wide invisible-in-play kea draw reach, and every moa nest + kea
@@ -8414,6 +8468,7 @@ class Game {
       if (type === 'Storm' && def.blocksEagleVision) this._renderStormCoverPreview(tx, ty, def.radius, null, canPlace);
     }
     this._drawPlaceBlocker(tx, ty, spacingCheck);
+    if (niches && onMap && canPlace) NICHES.renderOutlook(this, type, def, tx, ty);
   }
 
   // Whether `def` (of `type`) could go at (x, y) as tryPlace and tryDropMove judge it, not
@@ -8501,16 +8556,18 @@ class Game {
 
     const cols = Math.ceil(W / S) + 2, rows = Math.ceil(H / S) + 2, N = cols * rows;
     const at = i => (i - 0.5) * S;   // grid point i's x (or y): half a step off the map at each end
-    const ok = new Uint8Array(N);
-    for (let r = 0; r < rows; r++) {
-      const y = at(r);
-      for (let c = 0; c < cols; c++) {
-        const x = at(c);
-        if (!T.canPlace(x, y)) continue;   // (off the map too)
-        if (def.allowedBiomes && !def.allowedBiomes.includes(T.getBiomeAt(x, y).key)) continue;
-        ok[r * cols + c] = 1;
+    const ok = new Uint8Array(N), from = `${T._activeOriginX},${T._activeOriginY}`;
+    // What the land itself allows: the biome of each point an item can go on, else null. The same for
+    // every item, and slow to ask, so it is kept until the land changes (not where snow comes and goes).
+    let L = this._areaLand;
+    if (!L || L.hm !== T.heightMap || L.bm !== T.biomeIndexMap || L.from !== from || L.on.length !== N || T._snowBiome) {
+      L = this._areaLand = { hm: T.heightMap, bm: T.biomeIndexMap, from, on: new Array(N).fill(null) };
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+        const x = at(c), y = at(r);
+        if (T.canPlace(x, y)) L.on[r * cols + c] = T.getBiomeAt(x, y).key;   // (off the map: no)
       }
     }
+    for (let i = 0; i < N; i++) if (L.on[i] !== null && (!def.allowedBiomes || def.allowedBiomes.includes(L.on[i]))) ok[i] = 1;
     // Calls fn(i) for each grid point within R of (x0, y0) (strictly, as the spacing rule is).
     const disc = (x0, y0, R, fn) => {
       const c0 = Math.max(0, Math.ceil((x0 - R) / S + 0.5)), c1 = Math.min(cols - 1, Math.floor((x0 + R) / S + 0.5));
@@ -8535,6 +8592,18 @@ class Game {
         disc(p.pos.x, p.pos.y, (mine + (od.minSpacing || 40)) * 0.5, i => { ok[i] = 0; });
       }
     }
+    // (Worked out afresh, and the same ground: the outline it has still stands, with its picture.)
+    if (A && A.hm === T.heightMap && A.from === from && A.cols === cols && A.rows === rows && A.ok.every((v, i) => v === ok[i])) {
+      return Object.assign(A, { key, bm: T.biomeIndexMap, at: frameCount });
+    }
+    return (this._placeArea = Object.assign({ key, from, hm: T.heightMap, bm: T.biomeIndexMap, at: frameCount, ok, cols, rows },
+                                            this._traceGround(ok, cols, rows, S)));
+  }
+
+  // The edge of the marked ground: `ok`, a grid of cols x rows points S apart that begins half a step off
+  // the map. Returns { seg, band }: the outline's segments, and the strip along its inner side.
+  _traceGround(ok, cols, rows, S) {
+    const at = i => (i - 0.5) * S;
     // Marching squares: each cell's corners (top-left 8, top-right 4, bottom-right 2,
     // bottom-left 1) pick which of its sides' midpoints (0 top, 1 right, 2 bottom, 3 left) to join.
     // Each segment also gets a strip PLACE_AREA_BAND px wide on its inner side (towards the
@@ -8568,12 +8637,13 @@ class Game {
         }
       }
     }
-    return (this._placeArea = { key, hm: T.heightMap, bm: T.biomeIndexMap, at: frameCount,
-                                seg: new Float32Array(seg), band: new Float32Array(band), py: null, pkey: null });
+    return { seg: new Float32Array(seg), band: new Float32Array(band), py: null, pkey: null };
   }
 
-  _renderPlaceableArea(type, exclude = null) {
-    const A = this._placeableArea(type, exclude);
+  _renderPlaceableArea(type, exclude = null) { this._drawGroundOutline(this._placeableArea(type, exclude), '125, 255, 135', 0.2); }
+
+  // An outline of _traceGround's, in `rgb`, on the ground.
+  _drawGroundOutline(A, rgb, fillAlpha) {
     if (!A || !A.seg.length) return;
     const seg = A.seg, band = A.band, nPts = seg.length / 2;
     // The outline's points stood on the ground (in 3D), kept until the view or the land moves.
@@ -8588,26 +8658,72 @@ class Game {
       }
       A.pkey = pkey;
     }
-    const py = A.py, bpy = A.bpy, ctx = drawingContext;
-    const k = Math.pow(Math.max(1, this.camera ? this.camera.zoom : 1), -0.75);
+    const k = Math.pow(Math.max(1, this.camera ? this.camera.zoom : 1), -0.75), ctx = drawingContext;
+    const pulse = 0.86 + 0.14 * Math.sin(frameCount * 0.06), L = this._outlinePicture(A, rgb, fillAlpha, k);
+    if (!L) { this._strokeGroundOutline(ctx, A, rgb, fillAlpha, k, pulse, true); return; }
+    ctx.save();
+    ctx.globalAlpha *= pulse;
+    ctx.drawImage(L.cv, 0, 0, L.pw, L.ph, L.x, L.y, L.w, L.h);
+    ctx.restore();
+  }
+
+  // The outline as a picture, painted once and shown each frame. Its hundreds of short strokes cost the
+  // GPU some 9 ms a frame painted afresh (measured at 1728x1080; MISTAKES.md), and Refugia shows two. It is painted again
+  // when the ground, the view angle or the zoom has changed and come to rest, or the view has moved past its
+  // edge. Null while they are changing (the caller strokes the bare line, a third of the cost).
+  _outlinePicture(A, rgb, fillAlpha, k) {
+    const ctx = drawingContext, T = ctx.getTransform(), all = this._outlines || (this._outlines = {});
+    const L = all[rgb] || (all[rgb] = { cv: null, A: null });
+    const still = L.lastKey === A.pkey && L.lastScale === T.a;
+    L.lastKey = A.pkey; L.lastScale = T.a;
+    if (T.b || T.c || !(T.a > 0) || !(T.d > 0)) return null;
+    if (!A.box || A.box.pkey !== A.pkey) {
+      const b = A.box = { pkey: A.pkey, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+      for (const [xy, y] of [[A.seg, A.py], [A.band, A.bpy]]) for (let i = 0; i < y.length; i++) {
+        const x = xy[2 * i];
+        if (x < b.x0) b.x0 = x; if (x > b.x1) b.x1 = x; if (y[i] < b.y0) b.y0 = y[i]; if (y[i] > b.y1) b.y1 = y[i];
+      }
+      b.x0 -= 4; b.y0 -= 4; b.x1 += 4; b.y1 += 4;   // (the line's own width)
+    }
+    // What is in view of it, and that with a quarter more on every side.
+    const B = A.box, w = ctx.canvas.width / T.a, h = ctx.canvas.height / T.d, vx = -T.e / T.a, vy = -T.f / T.d;
+    const part = (m) => ({ x0: Math.max(B.x0, vx - w * m), y0: Math.max(B.y0, vy - h * m), x1: Math.min(B.x1, vx + w * (1 + m)), y1: Math.min(B.y1, vy + h * (1 + m)) });
+    const see = part(0);
+    if (see.x1 <= see.x0 || see.y1 <= see.y0) return null;
+    const good = L.A === A && L.pkey === A.pkey && see.x0 >= L.x - 0.01 && see.y0 >= L.y - 0.01 && see.x1 <= L.x + L.w + 0.01 && see.y1 <= L.y + L.h + 0.01;
+    if (good && (L.scale === T.a || !still)) return L;   // (stretched a little while the zoom moves)
+    if (!still) return null;
+    const p = part(0.25), pw = p.x1 - p.x0, ph = p.y1 - p.y0;
+    const f = Math.min(1, Math.sqrt(OUTLINE_MAX_PX / (pw * T.a * ph * T.d)));
+    const cv = L.cv || (L.cv = document.createElement('canvas'));
+    cv.width = Math.max(1, Math.ceil(pw * T.a * f)); cv.height = Math.max(1, Math.ceil(ph * T.d * f));   // (this clears it)
+    const g = cv.getContext('2d'), sx = cv.width / pw, sy = cv.height / ph;
+    g.setTransform(sx, 0, 0, sy, -p.x0 * sx, -p.y0 * sy);
+    this._strokeGroundOutline(g, A, rgb, fillAlpha, k, 1);
+    return Object.assign(L, { A, pkey: A.pkey, scale: T.a, x: p.x0, y: p.y0, w: pw, h: ph, pw: cv.width, ph: cv.height });
+  }
+
+  // (`bare`: the coloured line alone, without its dark edge and the strip inside it.)
+  _strokeGroundOutline(ctx, A, rgb, fillAlpha, k, pulse, bare = false) {
+    const seg = A.seg, band = A.band, nPts = seg.length / 2, py = A.py, bpy = A.bpy;
     ctx.save();
     ctx.setLineDash([]);
     // The strip on the inner side: a faint green, one fill (overlaps don't darken).
     ctx.beginPath();
-    for (let i = 0; i < nPts; i += 2) {
+    for (let i = 0; i < nPts && !bare; i += 2) {
       ctx.moveTo(seg[2 * i], py[i]); ctx.lineTo(seg[2 * i + 2], py[i + 1]);
       ctx.lineTo(band[2 * i], bpy[i]); ctx.lineTo(band[2 * i + 2], bpy[i + 1]); ctx.closePath();
     }
-    ctx.fillStyle = 'rgba(125, 255, 135, 0.2)';
-    ctx.fill('nonzero');
+    ctx.fillStyle = `rgba(${rgb}, ${fillAlpha})`;
+    if (!bare) ctx.fill('nonzero');
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
     for (let i = 0; i < nPts; i += 2) { ctx.moveTo(seg[2 * i], py[i]); ctx.lineTo(seg[2 * i + 2], py[i + 1]); }
     ctx.strokeStyle = 'rgba(6, 26, 10, 0.5)';   // a dark edge under it, to read on pale ground
     ctx.lineWidth = 3.6 * k;
-    ctx.stroke();
-    ctx.strokeStyle = `rgba(125, 255, 135, ${(0.78 + 0.17 * Math.sin(frameCount * 0.06)).toFixed(3)})`;
+    if (!bare) ctx.stroke();
+    ctx.strokeStyle = `rgba(${rgb}, ${(0.95 * pulse).toFixed(3)})`;
     ctx.lineWidth = 1.6 * k;
     ctx.stroke();
     ctx.restore();

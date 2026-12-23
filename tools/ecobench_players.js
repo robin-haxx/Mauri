@@ -22,6 +22,9 @@
 //           before it lays and in its laying season, a patch of the season's food by each of them
 //           (wharariki in winter, else pātōtara), sprouted, so they are fed (mechanics.tendedPair).
 //           What a player does for the kind being out-competed
+//   refuge  reads what Refugia shows (NICHES): Forest Seed only where the birds can spread it, on the
+//           ground of the most trees that will outlast the ice (three a year); and a visitor short of
+//           food gets its own plant beside it (two a season). Nothing under the other rule sets
 //   waste   spends whatever it has on any tool, anywhere it is allowed to go
 //   idleFrom  from this year on (counted from 0), it does nothing more: a player who built the land
 //           up and then left it to run (the user's 82-year Emergent run stopped at year 44)
@@ -30,7 +33,7 @@
 // what a player pays and is refused where a player is refused. A stand-in acts at most once every
 // `pace` seconds, and looks round every half second.
 // ============================================================================
-/* global game, QUADRANTS, RAIDS, Plant, LEVEL_MECHANICS, YEAR_CROSSING, STORM_SKY, random */
+/* global game, QUADRANTS, RAIDS, Plant, LEVEL_MECHANICS, YEAR_CROSSING, STORM_SKY, NICHES, FOREST_TREES, random */
 'use strict';
 
 const all = { cover: 1, guide: 1, feed: 1, nest: 1, raid: 1, bird: 1 };
@@ -51,6 +54,8 @@ const PLAYERS = {
   'tender-idle12': Object.assign({ tend: 1, idleFrom: 12 }, all),
   // ...who also feeds the last few of either zone moa before and as they lay (round 2 of Hard years).
   'tender+pair': Object.assign({ tend: 1, pair: 1 }, all), 'learner+pair': { cover: 1, feed: 1, tend: 1, pair: 1, react: 3.5, pace: 3 },
+  // ...and who plays by what Refugia shows: groves that will stand, and homes for visitors.
+  keeper: Object.assign({ tend: 1, pair: 1, refuge: 1 }, all), 'keeper-host': Object.assign({ tend: 1, pair: 1, refuge: 'groves' }, all),
   // The same skills, slower hands. (react: seconds to answer a hunt; pace: seconds between acts.)
   slow: Object.assign({ react: 4, pace: 3 }, all), late: Object.assign({ react: 7, pace: 6 }, all),
   // Learners: what a player knows first.
@@ -145,6 +150,7 @@ class Player {
     if (K.nest && this.nest(Y, key)) return;
     if (K.pair && this.pair(S, key)) return;
     if (K.feed && this.feed(key, sm.progress)) return;
+    if (K.refuge && this.refuge(S, Y)) return;
     if (K.bird && this.bird(S, Y, key, sm.progress)) return;
     if (K.tend && this.tend(S, Y, key)) return;
     if (K.waste) this.waste();
@@ -266,6 +272,40 @@ class Player {
       if (p && this.place(plant, p.x, p.y)) { Y.tend = (Y.tend || 0) + 1; S.tend = true; return true; }
     }
     return false;
+  }
+
+  refuge(S, Y) {
+    if (typeof NICHES === 'undefined' || !NICHES.on()) return false;
+    NICHES.BUDGET = Infinity;   // (the forecast all at once: the same run each time)
+    const s = this.sim;
+    if (this.k.refuge !== 'groves' && (S.host || 0) < 2) {
+      for (const a of s.moas.concat(s.otherEntities.kea || [])) {
+        const v = a._visit, type = NICHES.PLANT[a.speciesKey] || (a.speciesKey === 'kea' ? 'patotara' : null);
+        if (!a.alive || !v || v.until == null || v.going || !v.room || v.room.ok || !type || !this.has(type) || !this.spare(type)) continue;
+        if (this.patches(type).some(p => Math.hypot(p.pos.x - a.pos.x, p.pos.y - a.pos.y) < 80)) continue;
+        const p = this.near(type, a.pos.x, a.pos.y, 15, 60);
+        if (p && this.place(type, p.x, p.y)) { S.host = (S.host || 0) + 1; this.did.host = (this.did.host || 0) + 1; return true; }
+      }
+    }
+    // (Looked over once every ten seconds.)
+    if (S.seed || (Y.seed || 0) >= 3 || !this.has('forestBoost') || !this.spare('forestBoost') || game.playTime < (this.lookAt || 0)) return false;
+    this.lookAt = game.playTime + 600;
+    const share = QUADRANTS.seedShare(s), def = game.activePlaceables.forestBoost;
+    if (share && share.n < 2) return false;
+    // (In the year of a bird of the forest, the first by its hens: trees sown near feed her clutch, fedClutch.)
+    const bird = this.focusBird(), hens = Y.seed || !(bird === 'kaka' || bird === 'kokako') ? [] : (s.otherEntities[bird] || []).filter(b => b.alive && b.isFemale && b.mature);
+    let best = null, most = 5;
+    const trees = s.plants.filter(p => p.alive && !p.suppressed && !p.parentPlaceable && FOREST_TREES.has(p.type));
+    for (let i = 0; i < 24 && trees.length; i++) {
+      const c = trees[Math.floor(i * trees.length / 24)].pos, a = i * 2.4, x = c.x + Math.cos(a) * 45, y = c.y + Math.sin(a) * 45;
+      if (!game._canPlaceAt('forestBoost', x, y) || (hens.length && !hens.some(h => Math.hypot(h.pos.x - x, h.pos.y - y) < 110))) continue;
+      const o = NICHES.sowing('forestBoost', def, x, y), n = o.trees * o.held;
+      if (n > most) { most = n; best = { x, y }; }
+    }
+    if (!best || !this.place('forestBoost', best.x, best.y)) return false;
+    Y.seed = (Y.seed || 0) + 1; S.seed = true;
+    this.did['carriers met'] = (this.did['carriers met'] || 0) + (share ? share.n : 0);
+    return true;
   }
 
   mana() {

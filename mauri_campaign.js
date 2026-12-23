@@ -298,10 +298,13 @@ const CAMPAIGN = {
 
   // ---- The map ------------------------------------------------------------------------------
   // A tile's level made ready to start: the tile's rule set put in force, where it names one
-  // (tile 7: Endless Simulation's Hard years). For this visit only, not kept as the level's choice.
+  // (tile 7: Endless Simulation's Hard years). For this visit only, not kept as the level's choice, and
+  // with no choice of rules on its splash (that is the menu's Endless tab: Game._renderVersionRows).
   useTileRules(id) {
     const t = this.TILES[id], def = t && t.level && typeof LEVEL_REGISTRY !== 'undefined' ? LEVEL_REGISTRY.get(t.level) : null;
-    if (t && t.rules && def && def.ruleSets && def.rules !== t.rules) def.ruleSets.use(t.rules);
+    if (!t || !t.rules || !def || !def.ruleSets) return;
+    def.ruleSets.picker = false;
+    if (def.rules !== t.rules) def.ruleSets.use(t.rules);
   },
   tile(id) { return this.TILES[id]; },
   tileOf(levelId) { for (const id in this.TILES) if (this.TILES[id].level === levelId) return id; return null; },

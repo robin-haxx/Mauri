@@ -435,6 +435,53 @@ set of changes to the dial, built on the one before it:
       in their years the muster runs as before. Watched on seeds 3, 7, 11 and 21 over three years:
       pairs mating from 0.04 of spring, the muster held to 0.59-0.65 where an egg was still to hatch,
       and no moa that had mated that spring among those who set off.
+- **Refugia** (2026-12-23, the user: "replace fudges with causes where possible", with "an indication
+  of future effects"): Hard years, where what lives in a place depends on the place. A trial: Hard
+  years is still the default, and what the journey's tile plays. `mauri_niches.js` (`NICHES`) and three dials.
+  - *Trees stand or die on their own ground* (`trueGround`, `QUADRANTS._standForest`). When the ice
+    remakes the land, everything keeps to its own piece of it (it used to keep its share of the
+    window, which had widened, so trees, nests and glades all slid over the ground). Each tree, sown
+    or wild, stands if its ground still grows forest, and is gone if not. This replaces the 70% of
+    the forest that came back at random spots. New wild trees come up only where none stands within
+    50. As a year opens after the ice, the log says how many stood.
+  - *A seed takes only on forest ground* (`forestSeed.ownGround`, `NICHES.seedTakes`): where forest
+    grows now, or will after the next ice. Forest Seed used to sow on any walkable ground, and a tree
+    off the forest's band stands wilted and feeds nothing: that was 64-83% of the trees sown, by
+    season, on three lands looked at. Some also came up past the edge of the map, out of reach of
+    everything. The older sets keep both as built (`MISTAKES.md`).
+  - *Birds carry the seed* (`forestSeed.birds`, `QUADRANTS.seedShare`, `NICHES.grove`): a Forest Seed
+    spreads its full width, number of trees and lasting gain where six kākā and kōkako live, and down
+    to a quarter of that with none. It reads the birds again as it grows. Kea don't count (they eat
+    the plants of the tops, and carry no forest seed here), nor kākāpō (they don't fly). The kākā it
+    draws comes from next door or not at all.
+  - *A flock is as big as its forest* (`niches.flock`, `NICHES.flockRoom`; the tuning round): one kākā or
+    kōkako to every 12 grown trees, whoever sowed them, from two up to the most its kind gathers in. Past that
+    grown birds leave, for the neighbour with the most room. Until now every quadrant kept five and
+    sent the rest away, whatever grew there, so a planted forest fed birds it couldn't keep. The
+    goals may ask for as many as the forest would keep.
+  - *What the next ice will leave* (`niches.forecast`): with a tool in hand that leaves something
+    standing, a gold outline marks the ground that will still take it after the ice next moves, and
+    each tree has a gold or a pale blue dot at its foot (it will stand, or go). A panel by the
+    pointer says how many trees will come up, how many will outlast the ice and in which year, how many
+    seed-carrying birds there are, how big a flock the forest would keep, and food for its kinds before
+    and after. It asks the land's own
+    generator early, so it is the same answer the ice will give, but for the edges of lakes. It is read over a
+    few frames, and the outlines are painted once and shown (`Game._outlinePicture`): painted afresh each
+    frame, the two of them took the game from 60 frames a second to 36 (`MISTAKES.md`).
+  - *What each kind needs* (`niches.each`, `NICHES.needs`): the pointer on a kind's tile shows food in
+    reach, a mate, a nest and its season, and which of them it has. Food is the animal's own search:
+    grown trees for the forest birds, plants at their height for kea, plants for moa. Moa of every
+    kind share what grows wild, but a favoured plant feeds its own kind alone: that is its niche.
+  - *Visitors* (`niches.visit`): one animal from next door, of a kind the player can make a home for (upland and little bush moa, kākā, kōkako, kea), passes through the quadrant in view each
+    spring, summer and autumn, one comes to see what is planted for its kind (once a year for each
+    kind), and grown young who leave home come to look too. A dashed ring marks it, running down over a
+    season and a quarter. If it finds two and a half times what a resident needs for 20 seconds on end
+    (and, for a bird of the forest, room in the flock) it stays; if not it goes home, and the log says what it wanted. Until it settles it isn't counted, in
+    the goals either. Nothing is made: it lives next door until it stays.
+  - *Fudges left*: the quadrant's lasting gain from Forest Seed (a wider band all over, not round the
+    grove); the numbers needed (six birds, five plants, two and a half times that for a newcomer, 12 trees to a bird); and the year's herd made
+    up to its floor, as in Hard years.
+  - Benched as `refugiaNone` and `refugia` (ENDLESS_BENCH.md section 15): as hard as Hard years left alone (4.5 years against 4.8 on average, 24 seeds) and with the stand-ins who tend (57-59% of goals against 56%; 7 of 8 runs reached year 10 against 6). Where 30 or more planted trees stand a quadrant keeps 10.6 kākā and 6.1 kōkako, against 3.4 and 2.4 where hardly any do. Planting where the gold outline says keeps twice the trees, but doesn't yet meet more goals
 
 **For every rule set (2026-12-13).** The "none caught" goal is no longer served (it was missed in
 nearly every year of a real 22-year run, and Storm's cover is rewarded through the herd goal anyway).
@@ -666,6 +713,11 @@ teaching how one species becomes two.
 | 2026-12-14 | Thirty years, Living land against Emergent (`long30`, 48 runs, seeds 51-58), beside the user's two 22-year Living land runs (`ENDLESS_BENCH.md` section 9) | The user meets goals as the tender does (1.45 a year, the tender 1.54), and like it misses the herd goal after year 8; both their runs lost Little Bush Moa in year 23's full glacial winter. Every played Emergent run lasted 30 years, its herd goal held after year 8 (76-78% against 35%) and its Pouākai stayed near 7, but its upland moa outnumber the little bush moa two to one from year 12 |
 | 2026-12-14 | In the browser: the big messages (out-competing, a kind gone), their queue and place under the full-screen raid panel; the one green-to-pink bar over moa and kea with only ♀/♂ over it; Graphics Low/Medium/High in Settings and the pause card; the Scramble greyed while it recharges; the rule set in the stats export | No errors |
 | 2026-12-22 | The winter descent with each of its three rules on or off (`tools/descent.js run`, seeds 21-44, 2 years, nobody playing; 192 runs, all played twice and the same both times) | Upland moa: food −0.026, preferred height −0.018, the walk to the glade −0.014 (errors 0.003-0.004), adding up to −0.057. Every moa: preferred height most (−0.029). `tools/descent.md` |
+| 2026-12-23 | Refugia: Forest Seeds set down in year 2 and the ice of year 5, seeds 21-28 | Five seeds on ground the gold outline marked: 20.5 of 21.1 trees stood through the ice, and that quadrant went from 116.5 trees to 119.5 (the whole land: 352 to 291). Sown the old way at the forest's low edge, before the tuning round: 6.9 of 39.3 stood. The panel's count of new trees was off by 2.5 on average over 15 groves |
+| 2026-12-23 | Refugia: visitors with none or two patches of their plant set by them, seeds 21-28, 3 years | With nothing planted 21 of 62 stayed; with two patches, 37 of 52 |
+| 2026-12-23 | The six older rule sets replayed against the last commit, nobody playing (Hard years seeds 21-24 for 6 years, the others seed 21 for 5) | All nine runs the same, frame for frame, on the code after the tuning round. So were Hard years, Living land, the old Endless and the endless chapters with things planted (seed 31, 9,000-12,000 frames) |
+| 2026-12-23 | Frames a second in the browser, 1728x1080 and at double resolution, no tool, Speargrass and Forest Seed in hand, still and moving | 60 in Refugia and in Hard years, every one, longest frame 17 ms. Before the fix Refugia fell to 36 with a tool in hand, and the last commit's Hard years to 33-39 at double resolution |
+| 2026-12-23 | In the browser: the Endless tab and its seven rows, the version buttons, the journey's tile (still Hard years, no buttons), the forecast, the needs card, a visitor's ring, an animal's label | As intended. Only the old missing sound and sprite files in the console |
 
 **Not checked:** drawing the whole land and tablets. Real players: only the user's own runs, read from their stats exports. The stand-in is a
 simple script, so its results say whether a run is stable, not whether it is fun.
@@ -709,3 +761,6 @@ simple script, so its results say whether a run is stable, not whether it is fun
 | 2026-12-16 | The user: following a creature only in the Follow mode; the toolbar's hover text cut back; moa called male and female, not cock and hen |
 | 2026-12-16 | Chosen for that: where a level has a Follow mode (Endless Simulation) a tap picks out an animal only in it (`Game.canFollow`), and turning it off, or Storms on, lets go of the one followed; other `userCamera` levels have no Follow button and keep tap-to-follow. The tool hover card shows the name and the lead of the description (`toolTooltipLead`: its first sentence, two where the first is a few words), with no Lasts/Matures/Radius lines. Player-facing moa text says male/female (the migration panel, a young moa's family line, Chapters Endless); code names (`nests.hens`) and comments are unchanged, as is the kākāpō line in Journey tile 4 |
 | 2026-12-22 | The user: Endless Simulation is what the game is about now, though prototype 3 was the one tested. The migration test goes into `tools`, and the build plans follow |
+| 2026-12-23 | The user: build the trial (groves that survive the ice where they stand); bring the choice of versions back, in a tab of its own on the main menu; tie Forest Seed to the flighted birds, at its present extent only where they do well; replace fudges with causes where possible; show future effects while a tool is in hand; clearer needs for each kind; and let the player keep creatures that pass through by making their habitat |
+| 2026-12-23 | Chosen for that: a new rule set, **Refugia** (from Hard years), so the others stay as built; Hard years stays the default and the journey's. The menu's Endless tab lists every version, newest first, each with its best run; the splash shows the version buttons only when opened from there. Kākā and kōkako are the birds that carry seed |
+| 2026-12-23 | The user: a round of tuning, and find and fix the drop in performance. Done in Refugia only: flocks as big as their forest (12 trees to a bird), visitors who want two and a half times a resident's food (was twice) and, for forest birds, room in the flock. The drop was the ground outlines, painted afresh each frame (`MISTAKES.md`); that fix is for every level |

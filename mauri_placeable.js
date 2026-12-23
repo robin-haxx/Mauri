@@ -89,9 +89,12 @@ class PlaceableObject {
     }
 
     // Forest cultivators drop a burst of saplings on placement, so the grove reads at once.
+    // (Where the birds carry the seed, forestSeed.birds: as wide and as many as they can spread.)
+    this._spreadByBirds();
     if (this.def.growsForest && this.def.growInitial && this.simulation && this.simulation.growForestAt) {
-      for (let i = 0; i < this.def.growInitial; i++) {
-        this.simulation.growForestAt(this.pos.x, this.pos.y, this.radius, this.def.growCap ?? 8, true);
+      const first = this._grove ? this._grove.initial : this.def.growInitial;
+      for (let i = 0; i < first; i++) {
+        this.simulation.growForestAt(this.pos.x, this.pos.y, this.radius, this._grove ? this._grove.cap : this.def.growCap ?? 8, true);
       }
       if (audioManager) audioManager.playPlantRustle();
     }
@@ -416,13 +419,24 @@ class PlaceableObject {
       this._growTimer = (this._growTimer || 0) + dt;
       if (this._growTimer >= every) {
         this._growTimer = 0;
+        this._spreadByBirds();   // (more birds here since: it spreads further)
         // Seed growPerTick trees per tick (default 1) so a cultivator can fill a grove faster.
         const perTick = this.def.growPerTick ?? 1;
         for (let i = 0; i < perTick; i++) {
-          this.simulation.growForestAt(this.pos.x, this.pos.y, this.radius, this.def.growCap ?? 8, true);
+          this.simulation.growForestAt(this.pos.x, this.pos.y, this.radius, this._grove ? this._grove.cap : this.def.growCap ?? 8, true);
         }
       }
     }
+  }
+
+  // A Forest Seed whose spread goes by the seed-carrying birds in its quadrant (NICHES.grove): its
+  // reach and its trees, taken again as it grows, and never less than it had. Nothing elsewhere.
+  _spreadByBirds() {
+    const G = this.def.growsForest && this.simulation && typeof NICHES !== 'undefined' ? NICHES.grove(this.simulation, this.type, this.def) : null;
+    if (!G || (this._grove && this._grove.k >= G.k)) return;
+    this._grove = G;
+    this.radius = G.radius;
+    this.radiusSq = this.radius * this.radius;
   }
   
   // ============================================

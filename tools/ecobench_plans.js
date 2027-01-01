@@ -104,6 +104,11 @@ const FEW = (() => {
 })();
 const BASE = Object.assign({ eagleHungerRate: 0.0095 }, PREY, KINDER), RULES = ['away50', 'onTop'];
 
+// Late Snow as snow1 first tried it: the laying a little earlier, and the Rimu Scramble as in Refugia.
+const EARLY = { tawnyUplands: null, 'highCountry.lay': { kinds: ['upland_moa'], from: 0.4, into: 0.3, near: 300 }, 'highCountry.boom': null };
+// ...and as it was before the Tawny Uplands had the later laying too (snow1b, snow2, snow2long).
+const HIGH_ONLY = { tawnyUplands: null };
+
 const PLANS = {
   // Every stand-in on the mode as it is: what each skill is worth.
   baseline: {
@@ -406,7 +411,75 @@ const PLANS = {
   // spread by the kākā and kōkako there, visitors who stay where there is food for them. A land left
   // alone, and those who play it (the keeper by what Refugia shows), ten years. (ENDLESS_BENCH.md section 15.)
   refugiaNone: { seeds: '61-84', years: 12, players: ['none'], variants: { 'hard': { rules: 'hard' }, 'refugia': { rules: 'refugia' } } },
-  refugia: { seeds: '61-68', years: 10, players: ['tender+pair', 'learner'], variants: { 'hard': { rules: 'hard' }, 'refugia': { rules: 'refugia', players: ['keeper', 'tender+pair', 'learner'] } } }
+  refugia: { seeds: '61-68', years: 10, players: ['tender+pair', 'learner'], variants: { 'hard': { rules: 'hard' }, 'refugia': { rules: 'refugia', players: ['keeper', 'tender+pair', 'learner'] } } },
+  // Does it pay to think in niches (2026-12-31)? Refugia on its steadied land and climate: quick hands alone,
+  // with niches made, and with the same spending set down anywhere; then with every skill. And the land and
+  // cold as they fell before, for whether the years now ask the same of every seed. (ENDLESS_BENCH.md section 16.)
+  niche1: {
+    seeds: '401-416', years: 9, players: ['none', 'react', 'react+niche', 'react+scatter', 'good', 'good+niche'],
+    variants: { 'steady': { rules: 'refugia' }, 'as it fell': { rules: 'refugia', steadyLand: null, climate: null, players: ['none', 'good'] } }
+  },
+  // Tuning between the rounds, on seeds neither round uses: a niche that hides its kind (niches.cover).
+  cover1: {
+    seeds: '421-426', years: 6, players: ['react+niche', 'good+niche'],
+    variants: { 'no cover': { rules: 'refugia', 'niches.cover': null }, 'cover': { rules: 'refugia', 'niches.cover': { from: 3, full: 8, spot: 0.25 } } }
+  },
+  // The same seeds: one patch a half cover (6 plants, not 8, for all of it); and wild speargrass that lives as long as lancewood.
+  cover2: {
+    seeds: '421-426', years: 6, players: ['react+niche', 'good+niche'],
+    variants: { 'six': { rules: 'refugia', 'niches.cover': { from: 3, full: 6, spot: 0.25 } },
+      'six, long spears': { rules: 'refugia', 'niches.cover': { from: 3, full: 6, spot: 0.25 }, 'plantLife.wild.speargrass': 8 } }
+  },
+  // Round 2, on round 1's seeds: the niche that hides its kind in force, and the planner's twin for the good player too.
+  niche2: {
+    seeds: '401-416', years: 9, players: ['react', 'react+niche', 'react+scatter', 'good', 'good+niche', 'good+scatter'],
+    variants: { 'cover': { rules: 'refugia' } }
+  },
+  // With cover off, round 1 again to the last animal; and nobody playing, the same with it on (they plant nothing).
+  niche2same: {
+    seeds: '401-402', years: 9, players: ['none', 'good+niche'],
+    variants: { 'steady': { rules: 'refugia', 'niches.cover': null }, 'cover': { rules: 'refugia', players: ['none'] } }
+  },
+  // Sixteen years, to the ice at its fullest: the game now, and as it was before the land was steadied.
+  niche2long: {
+    seeds: '401-406', years: 16, players: ['react+niche', 'good+niche'],
+    variants: { 'now': { rules: 'refugia' }, 'before': { rules: 'refugia', steadyLand: null, climate: null, 'niches.cover': null } }
+  },
+  // Late Snow (2027-01-01): The High Country eased, by its nests (later laying, arrivals straight to the herd, a nest at
+  // once) and by its herd (a field of speargrass, slower Pouākai), each alone and together, as they first stood (EARLY).
+  // (ENDLESS_BENCH.md section 17.)
+  snow1: {
+    seeds: '421-432', years: 8, players: ['good', 'react+niche'],
+    variants: { 'refugia': { rules: 'refugia' }, 'both': { rules: 'latesnow', ...EARLY },
+      'nests': { rules: 'latesnow', ...EARLY, 'highCountry.stands': null, 'highCountry.hunt': null }, 'herd': { rules: 'latesnow', ...EARLY, 'highCountry.lay': null } }
+  },
+  // The same seeds with the laying later still, and a Rimu Scramble that calls the kākāpō hens (highCountry.boom).
+  snow1b: { seeds: '421-432', years: 8, players: ['good', 'react+niche'], variants: { 'late snow': { rules: 'latesnow', ...HIGH_ONLY } } },
+  // Late Snow against Refugia, on the seeds of its two rounds.
+  snow2: {
+    seeds: '401-416', years: 9, players: ['none', 'react', 'react+niche', 'react+scatter', 'good', 'good+niche'],
+    variants: { 'late snow': { rules: 'latesnow', ...HIGH_ONLY } }
+  },
+  // Sixteen years, against niche2long's.
+  snow2long: { seeds: '401-406', years: 16, players: ['react+niche', 'good+niche'], variants: { 'late snow': { rules: 'latesnow', ...HIGH_ONLY } } },
+  // The Tawny Uplands' laying made later too (2027-01-01): as late as The High Country's (kept), or later still, for a
+  // nest founded as autumn opens. (Its years before are snow1b's. Played before the stand-in's nest skill was put right.)
+  snow3: {
+    seeds: '421-432', years: 5, players: ['good', 'react+niche'],
+    variants: { 'as high': { rules: 'latesnow' },
+      'later': { rules: 'latesnow', 'tawnyUplands.lay': { kinds: ['upland_moa'], from: 0.9, into: 0.8, near: 300 } } }
+  },
+  // The round with it, on the same seeds as the two before. The players who found nests had a fault in that skill until now
+  // (ecobench_players.js, nest), so theirs is played again without the Uplands' laying, and in Refugia (snow4ref).
+  snow4: {
+    seeds: '401-416', years: 9, players: ['none', 'react', 'react+niche', 'react+scatter', 'good', 'good+niche'],
+    variants: { 'uplands too': { rules: 'latesnow' }, 'high only': { rules: 'latesnow', ...HIGH_ONLY, players: ['good', 'good+niche'] } }
+  },
+  snow4ref: { seeds: '401-416', years: 9, players: ['good', 'good+niche'], variants: { 'refugia': { rules: 'refugia' } } },
+  snow4long: {
+    seeds: '401-406', years: 16, players: ['react+niche', 'good+niche'],
+    variants: { 'uplands too': { rules: 'latesnow' }, 'high only': { rules: 'latesnow', ...HIGH_ONLY, players: ['good+niche'] } }
+  }
 };
 
 module.exports = { HOOKS, PLANS };

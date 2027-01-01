@@ -261,6 +261,10 @@ user's notes (section 9) it was rebuilt so that places live on and only a few mo
       into one already standing. When the ice deepens, the new land is made a little at a time over
       the half year before, and the ground rises from the old shape to the new as the view moves and
       draws back. Fast-forward waits for it. The simulation's own timing is as it was.
+- [x] **The quadrants have names** (2026-12-30), in tour order: The Tawny Uplands (NE), Kākā Flats (NW),
+      Rimu Forest (SW), The High Country (SE). The name is said large as each year opens, and messages
+      about animals coming and going use it. A quadrant whose year ended with every goal met grows
+      twice the alpine plants (`ALPINE_FLORA.md`, section 5).
 - [x] **The second screen** (2026-12-12, **Q** in play, `second_screen.html`): all four quadrants at
       once in another tab, for watching the ones out of view while tuning.
 - [ ] **Still resting on calculations:** the focus kinds open a year with at least 4; the last two
@@ -482,6 +486,26 @@ set of changes to the dial, built on the one before it:
     grove); the numbers needed (six birds, five plants, two and a half times that for a newcomer, 12 trees to a bird); and the year's herd made
     up to its floor, as in Hard years.
   - Benched as `refugiaNone` and `refugia` (ENDLESS_BENCH.md section 15): as hard as Hard years left alone (4.5 years against 4.8 on average, 24 seeds) and with the stand-ins who tend (57-59% of goals against 56%; 7 of 8 runs reached year 10 against 6). Where 30 or more planted trees stand a quadrant keeps 10.6 kākā and 6.1 kōkako, against 3.4 and 2.4 where hardly any do. Planting where the gold outline says keeps twice the trees, but doesn't yet meet more goals
+  - *Steadier years* (`steadyLand`, `climate`; 2026-12-31): the share of ice in the high quarters and of sea in the low ones is
+    set by the year, and the seed moves it a few points and draws where it lies. As the noise fell, an easy seed's
+    thirteenth year was gentler than a hard seed's first. The cold climbs from year to year, on the tour's own beat of four years;
+    it used to swing on a beat of three, and fell by as much as 0.75 in a year.
+  - *A niche hides its kind* (`niches.cover`, `NICHES.spot`; 2026-12-31): from three of its own plants near it a moa is harder for
+    a Pouākai to see, and at eight only within a quarter of its reach, whether the player is there or not. The needs card, the
+    placing panel and a moa's label say so.
+  - Benched as `niche1`, `niche2` and `niche2long` (ENDLESS_BENCH.md section 16): planning niches takes a player who only reacts from 34% of goals to 61%, and the same spending set down anywhere to 44%; it adds no goals to a player who already founds nests. The High Country's years (4, 8, 12, 16) meet about 40% of goals, from 80-90% the year before, and did before this too: hence Late Snow
+- **Late Snow** (2027-01-01, the user: "a new iteration on the mode for easing"; `highCountry`, `tawnyUplands`, `livingQuadrants.high`): Refugia with
+  its two high quarters eased, and nothing else changed. In the Tawny Uplands that is the first of these alone; in The High Country, all three.
+  - Upland moa lay from late summer into autumn (`QUADRANTS.layLate`), in time for a nest founded on arriving; those who come in
+    with the view go straight to the herd.
+  - Speargrass grows wild where the herd grazes (`_openingStands`) and its Pouākai hunt at 0.6 of their pace, so more of the herd is left
+    after three years alone.
+  - A Rimu Scramble there makes every kākāpō hen it feeds ready to lay, and she hears a cock from across the land (`QUADRANTS.boom`,
+    `Kakapo.callToLay`): before, it was near a toss of a coin.
+  - Benched as `snow1`, `snow1b`, `snow2` and `snow2long` (ENDLESS_BENCH.md section 17): the good player meets 69% of goals there, from 44%, and
+    71% in the other years (74%).
+  - Then, the same day, the Uplands' laying, benched as `snow3`, `snow4`, `snow4ref` and `snow4long`: good play meets 86% of the goals of years 1, 5 and 9
+    (67% in Refugia), and a chick at a nest it founded in 90% of them (54%). In year 1 a player has about 30 seconds to plant for that chick, from ten
 
 **For every rule set (2026-12-13).** The "none caught" goal is no longer served (it was missed in
 nearly every year of a real 22-year run, and Storm's cover is rewarded through the herd goal anyway).
@@ -612,8 +636,8 @@ a refuge was cut off.
 0.5, before Phases 1 to 8 are built. The old level stays beside it. Still to do:
 
 - [ ] Playtests of Endless Simulation by people other than the user. None yet.
-- [ ] The Field Guide speaks of this mode. Its kea and mauri entries say "In Free Play…", and the kea
-      entry describes the Berry Cache tool, which this mode doesn't have.
+- [x] The Field Guide speaks of this mode (2026-12-31). A page's "How to help" lines are picked for
+      the tools the level has, and no entry says "In Free Play…" now.
 - [ ] 20-seed comparison with the baseline, if the old level is ever to be removed.
 
 ### Phase 10. What the exegesis needs (small; proposed 2026-12-22, not agreed)
@@ -622,8 +646,11 @@ The essay (`D:/ac.coding/Docs/exegesis/exegesis-plan.md`) uses this mode as its 
 chapter rests on `tools/descent.js`. In order of how much the argument needs each:
 
 - [ ] **Mark each Field Guide entry known, inferred or imagined.** Moa coming downhill in winter is
-      inferred (Wood et al. 2012 call it likely). Kea raiding moa nests is imagined, and is now
-      written as fact.
+      inferred (Wood et al. 2012 call it likely). Kea raiding moa nests is imagined. Half done
+      (2026-12-31): on a species' page, what happens in the game is the bright first line of a section
+      and the cited facts are the smaller text under it, but no words say which is which (the "In the
+      game" label was taken off, 2027-01-01). Inferred and imagined aren't told apart yet, and the
+      plant, land and climate pages aren't marked at all.
 - [ ] **Birds stop sowing beech.** `Simulation.disperseSeed` picks any forest tree of the biome; beech
       is carried by wind and water. Give beech a slow spread of its own, or leave it out of the pick.
 - [ ] **Keep the player's hand on record**: which tool, where, and what it was answering, year by year,
@@ -718,6 +745,15 @@ teaching how one species becomes two.
 | 2026-12-23 | The six older rule sets replayed against the last commit, nobody playing (Hard years seeds 21-24 for 6 years, the others seed 21 for 5) | All nine runs the same, frame for frame, on the code after the tuning round. So were Hard years, Living land, the old Endless and the endless chapters with things planted (seed 31, 9,000-12,000 frames) |
 | 2026-12-23 | Frames a second in the browser, 1728x1080 and at double resolution, no tool, Speargrass and Forest Seed in hand, still and moving | 60 in Refugia and in Hard years, every one, longest frame 17 ms. Before the fix Refugia fell to 36 with a tool in hand, and the last commit's Hard years to 33-39 at double resolution |
 | 2026-12-23 | In the browser: the Endless tab and its seven rows, the version buttons, the journey's tile (still Hard years, no buttons), the forecast, the needs card, a visitor's ring, an animal's label | As intended. Only the old missing sound and sprite files in the console |
+| 2026-12-31 | Refugia steadied and with cover: 9 other levels' lands (3 seeds, 2 ice levels), and Hard years, Free Play, the glacial level and Module 0 played on with tools placed, against the code before | The same land and every animal in the same place |
+| 2026-12-31 | Refugia with cover off against round 1 (4 runs of 9 years), and with nobody playing, cover on or off (2) | The same runs, to the last animal |
+| 2027-01-01 | Hard years, Refugia, Free Play, the glacial level and Module 0 played on with Late Snow in the code, against the code before (seed 7, 6,000-16,000 frames) | The same, to the last animal |
+| 2027-01-01 | Hard years, Refugia, Free Play, the glacial level and Module 0 again with the Uplands' later laying in the code (seed 7, 3,000-16,000 frames); Late Snow with it off against `snow2` (3 seeds, 2 years, react and react+niche) | The same, to the last animal |
+| 2027-01-01 | The Uplands' later laying in the browser, year 1: two speargrass patches planted at 20 s | Both eggs at the founded nest, the chick's goal met, the needs card says late summer and autumn; no errors |
+| 2027-01-01 | The bench run that crashed as a Pouākai flew in (Refugia, seed 409), with the fix in `EAGLE_LIFE.preyPer` | Lived its nine years. Hard years, Refugia and Late Snow (seed 7, 6,000 frames) the same as without it |
+| 2027-01-01 | Late Snow in the browser, through to the winter of year 4 | No errors; 24 wild speargrass by the herd; one Rimu Scramble took three kākāpō to nine; eight rows fit the Endless tab |
+| 2026-12-31 | The land made ahead (`LAND_PREP`) against the land made on the spot, 2 seeds, years 5, 9 and 13; the steadying's cost | No cell different; 12-22 ms, once every four years |
+| 2026-12-31 | In the browser: cover on the needs card, in the placing panel and on a moa's label; then seed 402 stepped by hand from year 1 through the year 5 remaking into year 6 | As intended, no errors. Longest frame at the crossing 48 ms, in a hidden pane. Only the old missing sound and sprite files in the console |
 
 **Not checked:** drawing the whole land and tablets. Real players: only the user's own runs, read from their stats exports. The stand-in is a
 simple script, so its results say whether a run is stable, not whether it is fun.
@@ -764,3 +800,9 @@ simple script, so its results say whether a run is stable, not whether it is fun
 | 2026-12-23 | The user: build the trial (groves that survive the ice where they stand); bring the choice of versions back, in a tab of its own on the main menu; tie Forest Seed to the flighted birds, at its present extent only where they do well; replace fudges with causes where possible; show future effects while a tool is in hand; clearer needs for each kind; and let the player keep creatures that pass through by making their habitat |
 | 2026-12-23 | Chosen for that: a new rule set, **Refugia** (from Hard years), so the others stay as built; Hard years stays the default and the journey's. The menu's Endless tab lists every version, newest first, each with its best run; the splash shows the version buttons only when opened from there. Kākā and kōkako are the birds that carry seed |
 | 2026-12-23 | The user: a round of tuning, and find and fix the drop in performance. Done in Refugia only: flocks as big as their forest (12 trees to a bird), visitors who want two and a half times a resident's food (was twice) and, for forest birds, room in the flock. The drop was the ground outlines, painted afresh each frame (`MISTAKES.md`); that fix is for every level |
+| 2026-12-31 | The user: rein in the sea and the glacial snow in Refugia slightly, so difficulty from the climate climbs more predictably, the land still procedural; bench whether strategising about niches pays off; make the changes it calls for; bench again |
+| 2026-12-31 | Chosen for that, in Refugia only: shares of ice and sea set by the year (`steadyLand`), a cold that climbs on the tour's beat (`climate`), and, after round 1, a niche that hides its kind from the Pouākai (`niches.cover`), since hunting out of view undid every herd a player left (302 runs; ENDLESS_BENCH.md section 16). Left as it is and open: The High Country's hard years, and niches adding no goals to a player who already founds nests |
+| 2027-01-01 | The user: make a new iteration of the mode, for easing, and do another round |
+| 2027-01-01 | Chosen for that: a rule set on top of Refugia, **Late Snow**, that eases The High Country alone, by its causes (when hens lay, who hunts the herd while it is alone, whether a Rimu Scramble works) and not by lower goals. Refugia stays as benched; Hard years stays the default and the journey's (228 runs; ENDLESS_BENCH.md section 17) |
+| 2027-01-01 | The user: ease the Uplands too, later laying in years 1, 5 and 9, then a full bench round; Refugia stays as is |
+| 2027-01-01 | Chosen for that: The High Country's laying window for the Uplands as well (`tawnyUplands`), one rule to learn for both, and nothing else of the Uplands eased. A still later window would give a player 45 seconds or more in year 1 (226 runs; ENDLESS_BENCH.md section 17) |

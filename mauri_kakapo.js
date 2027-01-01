@@ -201,7 +201,39 @@ class Kakapo extends Kereru {
   // Breeds only in a rimu mast year (the base handles the surge during one).
   _tryReproduce(sim) {
     if (!(sim && sim.mastYear)) return;
-    return super._tryReproduce(sim);
+    this._boom = this._called(sim);
+    if (this._boom) this.crop = Math.max(this.crop, 1);   // (what the scramble gave her lasts the summer)
+    const rest = this._eggCooldown;
+    super._tryReproduce(sim);
+    if (this._eggCooldown > rest) this._laidTurn = sim.seasonTurns || 0;
+    this._boom = null;
+  }
+  // The Rimu Scramble has fed her, where a cock's boom carries (QUADRANTS.boom): she is ready to lay,
+  // though she passed the year over before it, unless she has laid this summer.
+  callToLay(sim) {
+    const now = sim.seasonTurns || 0;
+    if (this._laidTurn === now) return;
+    this._calledTurn = now;
+    this._eggCooldown = 0;
+    this._nextClutchYear = Math.min(this._nextClutchYear ?? -1, Math.floor(now / 4));
+  }
+  // A hen the Rimu Scramble fed this season, where the level says a cock's boom carries to her
+  // (QUADRANTS.boom: { hear, to }); else null. Kākāpō walk too slowly to reach a cock across the
+  // land in the few weeks they lay, so without this many a scramble came to nothing.
+  _called(sim) {
+    if (this._calledTurn == null || this._calledTurn !== (sim.seasonTurns || 0)) return null;
+    return typeof QUADRANTS !== 'undefined' ? QUADRANTS.boom() : null;
+  }
+  _calendar() {
+    const cal = super._calendar();
+    return cal && this._boom ? Object.assign({}, cal, { layTo: this._boom.to ?? cal.layTo }) : cal;
+  }
+  _hasMateNear(sim) {
+    const near = this._mateRadius;
+    if (this._boom) this._mateRadius = Math.max(near, this._boom.hear || 0);
+    const met = super._hasMateNear(sim);
+    this._mateRadius = near;
+    return met;
   }
 
   _getSprite(perched) {

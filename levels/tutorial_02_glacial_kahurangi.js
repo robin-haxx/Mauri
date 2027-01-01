@@ -135,7 +135,7 @@ const TIPS = {
     },
     title: "Your Moa are doing well!",
     content: [
-      "Click a species name to toggle their highlight on screen.",
+      "Click a species' picture to toggle their highlight on screen.",
       "",
       "Keep watching over Bush Moa and Upland Moa."
     ],

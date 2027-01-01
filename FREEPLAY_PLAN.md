@@ -120,8 +120,8 @@ caps swell (`mastFlockMult` 1.6) and their egg cooldowns drop, and kākāpō can
 the year everything reverts, and the swollen flock thins back toward its cap.
 
 ### 3.5 The Field Guide
-`mauri_encyclopedia.js`, gamewide, opened with **E**: species, plants, places and concepts as
-data entries that unlock as the run reveals them. The tutorial should keep only *how to
+`mauri_encyclopedia.js`, gamewide, opened with **E** or from the species list: species, plants,
+places and concepts as data entries, all of them open from the start. The tutorial should keep only *how to
 play*; what the world is and why moves here.
 
 ---

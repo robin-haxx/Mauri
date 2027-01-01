@@ -114,7 +114,7 @@ const TIPS = {
   fp_focus_species: {
     id: 'fp_focus_species',
     trigger: { type: TRIGGER_TYPE.IMMEDIATE },
-    title: "Click or tap a species to highlight it!",
+    title: "Click or tap a species' picture to highlight it!",
     // Names this year's off-focus zone moa (the bush moa in the upland opening year).
     content: (game) => {
       const lines = ["Pay close attention to KEA (blue) and UPLAND MOA (grey); if either go extinct this year, it's game over."];
@@ -131,7 +131,7 @@ const TIPS = {
     guidePosition: 'left',
     highlight: { type: 'element', target: 'focusSpecies' },
     highlightAlt: { type: 'element', target: 'offFocusSpecies' },
-    // The highlighted species glow on the map too, following the tiles live as they're
+    // The highlighted species glow on the map too, following the list live as they're
     // toggled while the tip is up.
     renderAboveOverlay: (game) => typeof SPECIES_HIGHLIGHT !== 'undefined' &&
       game.renderSpotlightAboveUI({ species: [...SPECIES_HIGHLIGHT] }),

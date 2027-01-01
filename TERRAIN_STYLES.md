@@ -28,7 +28,8 @@ for, how it works, what it costs, and what is still open.
 - **Choosing:**
   - **Settings** has a GRAPHICS row (Low / Medium / High). At High a STYLE row picks Seasons or
     Tuhi.
-  - The pause card has a **Graphics** button that steps through the levels.
+  - The pause card's **Graphics Settings** opens a menu with the same choices, under the 3D view's
+    angle (`VIEW_ANGLE._renderSettings`, `mauri_landview.js`).
   - **G** in play turns High's look between Seasons and Tuhi.
   - `?gfx=low|medium|high` picks a level for a visit; `?style=<id>` shows any look, a single
     phase included.
@@ -120,8 +121,8 @@ The hooks elsewhere are small:
 - **`mauri_sketch.js`:**
   - `GLStyle.load()` in setup;
   - Graphics (`setGraphics`, `resolveGraphicsPreference`), its Settings rows (`_drawSegRow` in
-    `_renderRenderSettings`, `_handleRenderSettingsClick`), the pause card's button
-    (`_cycleGraphics`) and G (`_toggleHighStyle`).
+    `_renderRenderSettings`, `_handleRenderSettingsClick`) and G (`_toggleHighStyle`).
+- **`mauri_landview.js`:** the pause card's Graphics Settings menu.
 - **`index.html`:** the script tag.
 
 **The look this frame** (`_computeLook`). Every look is first "filled in" (`_full`): every field
@@ -253,8 +254,8 @@ Full frames, CPU-synced, stayed within 8.9–9.9 ms for every look.
 
 ## 6. Known edges and open questions
 
-- **WebGL2 only.** A WebGL1 device sees Classic. Settings greys High out, the pause card skips it,
-  and G says so.
+- **WebGL2 only.** A WebGL1 device sees Classic. Settings and the pause card's menu grey High
+  out, and G says so.
 - **Changing look mid-transition pops.** A look picked during the 4-year land morph or
   `LAND_PREP` appears at once rather than easing in. Choosing Seasons in the middle of a change of
   season starts at that point of the blend.

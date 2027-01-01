@@ -2499,6 +2499,7 @@ class Simulation {
 
     // What isn't in this window but is on screen while the view moves from one quadrant to the next
     // (mauri_landview.js), and how much of this window's own cast shows meanwhile.
+    ALPINE_FLORA.render(this.game);   // (the scree's cushions and mats: scenery, under everything)
     this._renderBeyondFlat();
     const _own = this.game._ownCast(), _ga = drawingContext.globalAlpha;
     if (_own.cast < 1) drawingContext.globalAlpha = _ga * _own.cast;
@@ -2621,6 +2622,7 @@ class Simulation {
 
     // Ground detail sits under the cast, billboarded but not depth-sorted (it is
     // low and dense; sorting ~1000 tussocks each frame buys nothing visible).
+    ALPINE_FLORA.render(game);   // (the scree's cushions and mats: mauri_alpineflora.js)
     low.length = 0;
     for (const g of beyond) { SCENERY.collect(game, g, g.nests, low, g.cast01); SCENERY.collect(game, g, g.low, low, g.shown, true); }
     for (let i = 0; i < low.length; i++) SCENERY.draw(low[i]);

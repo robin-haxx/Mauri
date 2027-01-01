@@ -25,6 +25,11 @@
 //   refuge  reads what Refugia shows (NICHES): Forest Seed only where the birds can spread it, on the
 //           ground of the most trees that will outlast the ice (three a year); and a visitor short of
 //           food gets its own plant beside it (two a season). Nothing under the other rule sets
+//   niche   makes niches: looks over who lives here and what each is short of (NICHES), and sets down the
+//           plant, trees or berries that make room for most, where they live, on ground that outlasts the
+//           ice, by a pair with no nest first (two things a season, six a year)
+//           'scatter': buys the same things at the same moments, and sets them down anywhere: what the
+//           spending is worth without the thought
 //   waste   spends whatever it has on any tool, anywhere it is allowed to go
 //   idleFrom  from this year on (counted from 0), it does nothing more: a player who built the land
 //           up and then left it to run (the user's 82-year Emergent run stopped at year 44)
@@ -56,6 +61,12 @@ const PLAYERS = {
   'tender+pair': Object.assign({ tend: 1, pair: 1 }, all), 'learner+pair': { cover: 1, feed: 1, tend: 1, pair: 1, react: 3.5, pace: 3 },
   // ...and who plays by what Refugia shows: groves that will stand, and homes for visitors.
   keeper: Object.assign({ tend: 1, pair: 1, refuge: 1 }, all), 'keeper-host': Object.assign({ tend: 1, pair: 1, refuge: 'groves' }, all),
+  // Does it pay to think in niches? Quick hands alone; with niches made on top; with the same spending, set down
+  // anywhere; and all the skills, with niches in place of the tender's stands. (ENDLESS_BENCH.md section 16.)
+  react: { cover: 1, guide: 1, feed: 1, raid: 1 },
+  'react+niche': { cover: 1, guide: 1, feed: 1, raid: 1, niche: 1 },
+  'react+scatter': { cover: 1, guide: 1, feed: 1, raid: 1, niche: 'scatter' },
+  'good+niche': Object.assign({ niche: 1 }, all), 'good+scatter': Object.assign({ niche: 'scatter' }, all),
   // The same skills, slower hands. (react: seconds to answer a hunt; pace: seconds between acts.)
   slow: Object.assign({ react: 4, pace: 3 }, all), late: Object.assign({ react: 7, pace: 6 }, all),
   // Learners: what a player knows first.
@@ -151,6 +162,7 @@ class Player {
     if (K.pair && this.pair(S, key)) return;
     if (K.feed && this.feed(key, sm.progress)) return;
     if (K.refuge && this.refuge(S, Y)) return;
+    if (K.niche && this.niche(S, Y, key)) return;
     if (K.bird && this.bird(S, Y, key, sm.progress)) return;
     if (K.tend && this.tend(S, Y, key)) return;
     if (K.waste) this.waste();
@@ -229,7 +241,9 @@ class Player {
   }
 
   // Two patches close together, by the year's herd and clear of the nests it has, in summer (the
-  // upland moa lay then) or spring (the bush moa).
+  // upland moa lay then) or spring (the bush moa). (Until 2027-01-01 it looked no further than 99 px from
+  // the hen's home for a spot 110 px clear of her nest, so while she was at home it found none, and it
+  // planted as she left, her egg laid. And it paired with a patch beside an old nest, where none is founded.)
   nest(Y, key) {
     const moa = this.focusMoa(), plant = this.sim.moaNestingWatch && this.sim.moaNestingWatch.plantType;
     if (!moa || !plant || !this.has(plant) || key === 'winter') return false;
@@ -237,15 +251,19 @@ class Player {
     const housed = this.sim.nestingSites.filter(n => n.alive && n.playerMade && n.forSpecies === moa).length * 2;
     if ((Y.nests || 0) >= 2 || (Y.nests >= 1 && housed >= hens.length)) return false;
     if (!this.spare(plant)) return false;
-    const mate = this.sim._focusPlantPatches()[0];   // (one already in the ground waits for a second)
-    if (mate) {
-      const p = this.near(plant, mate.pos.x, mate.pos.y, 45, 90);
-      if (p && this.place(plant, p.x, p.y)) { Y.nests = (Y.nests || 0) + 1; return true; }
+    // (One already in the ground waits for a second, if a nest between them would stand clear of the others.)
+    const gap = (LEVEL_MECHANICS.nestingSites || {}).minGap || 72;
+    for (const mate of this.sim._focusPlantPatches()) {
+      const by = this.sim.getNearestNestingSite(mate.pos.x, mate.pos.y, 200);
+      const p = this.near(plant, mate.pos.x, mate.pos.y, 45, 90, by && by.pos);
+      if (!p || this.sim.getNearestNestingSite((p.x + mate.pos.x) / 2, (p.y + mate.pos.y) / 2, gap + 5)) continue;
+      if (this.place(plant, p.x, p.y)) { Y.nests = (Y.nests || 0) + 1; return true; }
       return false;
     }
     const at = (hens[0] || herd[0]);
     if (!at) return false;
-    for (const [dx, dy] of [[0, 0], [90, 0], [-90, 0], [0, 90], [0, -90], [70, 70], [-70, 70], [70, -70], [-70, -70]]) {
+    for (const [dx, dy] of [[0, 0], [90, 0], [-90, 0], [0, 90], [0, -90], [70, 70], [-70, 70], [70, -70], [-70, -70],
+      [130, 0], [-130, 0], [0, 130], [0, -130], [92, 92], [-92, 92], [92, -92], [-92, -92]]) {
       const x = at.homeRange.x + dx, y = at.homeRange.y + dy;
       if (this.sim.getNearestNestingSite(x, y, 110)) continue;
       const p = this.near(plant, x, y, 0, 30);
@@ -306,6 +324,72 @@ class Player {
     Y.seed = (Y.seed || 0) + 1; S.seed = true;
     this.did['carriers met'] = (this.did['carriers met'] || 0) + (share ? share.n : 0);
     return true;
+  }
+
+  // The niche that makes room for most, if any is worth its price: looked for every five seconds.
+  niche(S, Y, key) {
+    if (typeof NICHES === 'undefined' || !NICHES.on() || (S.niche || 0) >= 2 || (Y.niche || 0) >= 6 || game.playTime < (this.lookAt || 0)) return false;
+    this.lookAt = game.playTime + 300;
+    NICHES.BUDGET = Infinity;   // (the forecast all at once: the same run each time)
+    const best = this.moaNiches(S, Y, key).concat(this.birdNiches(S, Y, key)).sort((a, b) => b.worth - a.worth)[0];
+    if (!best || best.worth < 1) return false;
+    const at = this.k.niche === 'scatter' ? this.anywhere(best.type) : best;
+    if (!at || !this.place(best.type, at.x, at.y)) return false;
+    S.niche = (S.niche || 0) + 1; Y.niche = (Y.niche || 0) + 1;
+    S['n ' + best.type] = (S['n ' + best.type] || 0) + 1;
+    this.did['niche ' + best.type] = (this.did['niche ' + best.type] || 0) + 1;
+    return true;
+  }
+  anywhere(type) {
+    for (let i = 0; i < 40; i++) { const x = Math.random() * game.terrain.mapWidth, y = Math.random() * game.terrain.mapHeight; if (game._canPlaceAt(type, x, y)) return { x, y }; }
+    return null;
+  }
+  // For the year's moa: its own plant where hens, visitors and the hungry live. Worth: how many more it
+  // would keep there, up to those who want it and one to grow by; more where it founds a nest for a hen
+  // without one; less on ground the ice will take.
+  moaNiches(S, Y, key) {
+    const s = this.sim, moa = this.focusMoa(), type = NICHES.PLANT[moa], out = [];
+    if (!type || !this.has(type) || !this.spare(type) || key === 'winter') return out;
+    const def = game.activePlaceables[type], herd = this.moaOf([moa]), T = s.placeables.filter(p => p.alive && p.type === type);
+    const own = (def.plantSpawnCount || 4) * NICHES.FAVOURED, G = NICHES.ground(type, def, 20);
+    const nestless = herd.filter(m => m.isFemale && m.canMateByAge() && !(m._homeNest && m._homeNest.alive && m._homeNest.playerMade)).length;
+    const wild = s._focusPlantPatches ? s._focusPlantPatches() : [];
+    const at = herd.map(m => m._visit ? m.pos : m.homeRange || m.pos).concat(s.nestingSites.filter(n => n.alive && n.forSpecies === moa).map(n => n.pos), wild.map(p => p.pos)).slice(0, 14);
+    for (const c of at) for (let i = 0; i < 7; i++) {
+      const a = i * 1.05, r = i ? 55 : 0, x = c.x + Math.cos(a) * r, y = c.y + Math.sin(a) * r;
+      if (T.some(p => Math.hypot(p.pos.x - x, p.pos.y - y) < 45) || !game._canPlaceAt(type, x, y)) continue;
+      const F = NICHES.food(s, moa, x, y), n = NICHES.sharers(s, moa, x, y);
+      const was = NICHES.capacity(moa, F, n), will = NICHES.capacity(moa, { all: F.all, own: F.own + own }, n);
+      let worth = Math.max(0, Math.min(will, n.own + 1) - Math.min(was, n.own));
+      if (nestless && !s.getNearestNestingSite(x, y, 100)) worth += wild.some(p => { const d = Math.hypot(p.pos.x - x, p.pos.y - y); return d > 40 && d < 100; }) ? 3 : 1;
+      if (G && !NICHES._holds(G, x, y)) worth *= 0.6;
+      out.push({ type, x, y, worth });
+    }
+    return out;
+  }
+  // For the birds: berries for the kea where no moa nest, and trees where birds can carry the seed and the
+  // ice will leave them. Worth: the birds the ground would keep besides; double for the year's own.
+  birdNiches(S, Y, key) {
+    const s = this.sim, bird = this.focusBird(), O = s.otherEntities || {}, out = [];
+    const kea = (O.kea || []).filter(b => b.alive);
+    if (kea.length && this.has('patotara') && this.spare('patotara') && !S['n patotara'] && !this.patches('patotara').some(p => kea.some(k => Math.hypot(k.pos.x - p.pos.x, k.pos.y - p.pos.y) < 150))) {
+      const short = kea.filter(b => !NICHES.room(s, b).ok).length, p = (bird === 'kea' || short) && this.emptySpot('patotara', kea);
+      if (p) out.push({ type: 'patotara', x: p.x, y: p.y, worth: (bird === 'kea' ? 2 : 0) + Math.min(2, short) });
+    }
+    if (this.has('forestBoost') && this.spare('forestBoost') && !S['n forestBoost']) {
+      const share = QUADRANTS.seedShare(s), def = game.activePlaceables.forestBoost, per = ((NICHES.cfg().flock || {}).trees) || 12;
+      if (!share || share.n >= 2) {
+        const hens = !(bird === 'kaka' || bird === 'kokako') ? [] : (O[bird] || []).filter(b => b.alive && b.isFemale && b.mature);
+        const trees = s.plants.filter(p => p.alive && !p.suppressed && !p.parentPlaceable && FOREST_TREES.has(p.type));
+        for (let i = 0; i < 24 && trees.length; i++) {
+          const c = trees[Math.floor(i * trees.length / 24)].pos, a = i * 2.4, x = c.x + Math.cos(a) * 45, y = c.y + Math.sin(a) * 45;
+          if (!game._canPlaceAt('forestBoost', x, y)) continue;
+          const o = NICHES.sowing('forestBoost', def, x, y);
+          out.push({ type: 'forestBoost', x, y, worth: o.trees * o.held / per * 2 * (hens.length ? 2 : 1) + (hens.some(h => Math.hypot(h.pos.x - x, h.pos.y - y) < 110) ? 1 : 0) });
+        }
+      }
+    }
+    return out;
   }
 
   mana() {

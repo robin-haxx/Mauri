@@ -159,9 +159,9 @@ class TutorialUIMapper {
         const r  = fs ? fs.popDialR  : layout.popDialR;
         return { x: cx - r, y: cy - r, w: r * 2, h: r * 2, circle: true };
       }
-      // Focus-species tiles under the fullscreen goals panel (the year's focus group, or the
-      // off-focus keystone moa beside it). Docked, the focus falls back to the POPULATION
-      // panel's species rows; the off-focus group has no docked tile.
+      // Rows of the fullscreen species list, under the goals (the year's focus group, or the
+      // off-focus keystone moa after it). Docked, the focus falls back to the POPULATION
+      // panel's species rows; the off-focus group has none of its own there.
       case 'focusSpecies':
       case 'offFocusSpecies': {
         const wantSurvival = target === 'offFocusSpecies';
@@ -169,12 +169,12 @@ class TutorialUIMapper {
           if (wantSurvival) return null;
           return this.getBounds('populationPanel');
         }
-        const tiles = (ui._fsFocusBtnBounds || []).filter(b => !!b.survival === wantSurvival);
-        if (!tiles.length) return null;
+        const rows = (ui._fsRows || []).filter(b => b.key && (wantSurvival ? b.survival : b.main));
+        if (!rows.length) return null;
         let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-        for (const b of tiles) {
+        for (const b of rows) {
           x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y);
-          x1 = Math.max(x1, b.x + b.size); y1 = Math.max(y1, b.y + b.size);
+          x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
         }
         return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
       }
@@ -191,8 +191,8 @@ class TutorialUIMapper {
         if (fs) return { x: fs.pauseBtnX, y: fs.btnY, w: fs.btnSize, h: fs.btnSize };
         return { x: layout.pauseBtnX, y: layout.pauseBtnY, w: layout.pauseBtnSize, h: layout.pauseBtnSize };
       case 'fullscreenButton':
-        if (fs) return { x: fs.fsBtnX, y: fs.btnY, w: fs.btnSize, h: fs.btnSize };
-        return { x: layout.fsBtnX, y: layout.pauseBtnY, w: layout.pauseBtnSize, h: layout.pauseBtnSize };
+        if (fs) return { x: fs.fsBtnX, y: fs.fsBtnY, w: fs.btnSize, h: fs.btnSize };
+        return { x: layout.fsBtnX, y: layout.fsBtnY, w: layout.pauseBtnSize, h: layout.pauseBtnSize };
       case 'migrationHint':
         // Not shown in fullscreen; anchor to the HUD strip instead
         if (fs) return { x: fs.mauriX, y: fs.stripY, w: 590, h: 70 };
@@ -211,7 +211,7 @@ class TutorialUIMapper {
           { x: ui.sidebar.x + layout.sidebarPadding, y: layout.sidebarPadding,
             w: layout.sidebarPanelWidth, h: ui.goalsPanelHeight() };
       case 'populationPanel':
-        if (fs) return _fsGoals;
+        if (fs) return ui._listRect || _fsGoals;   // (the species list, there)
         return ui._populationPanelBounds ||
           { x: ui.sidebar.x + layout.sidebarPadding,
             y: layout.sidebarPadding + (ui.goalsPanelHeight()) + 12,
@@ -1072,17 +1072,22 @@ class TutorialManager {
     // sprite and gap 210 px at scale) centred as one in the play area.
     const { x: pax, y: pay, w: paw, h: pah } = this.playArea();
     const lead = CONFIG.portrait ? 0 : 210 * TIP_PANEL_SCALE * ((this.currentTip && this.currentTip.guideScale) || 1);
-    const midX = Math.max(lead + 20, Math.min(cw - panelWidth - 20, pax + (paw - panelWidth + lead) / 2));
+    const onScreen = (x, from) => Math.max(from, Math.min(cw - panelWidth - 20, x));
+    const midX = onScreen(pax + (paw - panelWidth + lead) / 2, lead + 20);
+    // On a narrow canvas the left and right spots would start off its left edge. (The panel alone is
+    // kept on: with room for the guide as well, a squarish window's would lie over what it points at.)
+    const leftX = onScreen(CONFIG.gameAreaWidth - panelWidth * 1.2, 20);
+    const rightX = onScreen(CONFIG.rightSidebarX - panelWidth - margin, 20);
     const positions = {
       center:      { x: midX, y: Math.max(topMargin, pay + (pah - panelHeight) / 2) },
-      left:        { x: CONFIG.gameAreaWidth - panelWidth * 1.2, y: (ch - panelHeight) / 2 },
-      right:       { x: CONFIG.rightSidebarX - panelWidth - margin, y: (ch - panelHeight) / 2 },
+      left:        { x: leftX, y: (ch - panelHeight) / 2 },
+      right:       { x: rightX, y: (ch - panelHeight) / 2 },
       top:         { x: midX, y: topMargin },
       bottom:      { x: midX, y: ch - panelHeight - bottomMargin },
-      topLeft:     { x: CONFIG.gameAreaWidth - panelWidth * 1.2, y: topMargin },
-      topRight:    { x: CONFIG.rightSidebarX - panelWidth - margin, y: topMargin },
-      bottomLeft:  { x: CONFIG.gameAreaWidth - panelWidth * 1.2, y: ch - panelHeight - bottomMargin },
-      bottomRight: { x: CONFIG.rightSidebarX - panelWidth - margin, y: ch - panelHeight - bottomMargin }
+      topLeft:     { x: leftX, y: topMargin },
+      topRight:    { x: rightX, y: topMargin },
+      bottomLeft:  { x: leftX, y: ch - panelHeight - bottomMargin },
+      bottomRight: { x: rightX, y: ch - panelHeight - bottomMargin }
     };
     
     return positions[guidePosition] || positions.center;

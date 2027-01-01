@@ -336,6 +336,7 @@ const YEAR_VIEW = {
       for (const q of QUADRANTS.list) if (q.state && q.state.plants) keep(q.col * t._pitchX, q.row * t._pitchY, q.state.groundPlants, q.state.treePlants);
     }
     if (this.left) { this.left.from = true; old.push(this.left); this.left = null; }
+    for (const T of ALPINE_FLORA.standing()) keep(T.c * t._pitchX, T.r * t._pitchY, T.low, []);
     SCENERY.old = old;
   },
 
@@ -503,10 +504,11 @@ const LAND_PREP = {
 // VIEW_ANGLE: how the 3D view leans (the player's setting)
 // ============================================================================
 // Two numbers, `tilt` (how far the view leans over) and `relief` (how tall the hills stand for
-// that): see Projection.fromView. Set on two sliders: in Settings on the level select, on a small
-// panel over the game (the pause card's "View Angle", or A), or on the second screen; [ and ] step
-// the tilt in play, and the mouse's side buttons slide it while held; ?tilt=0.34&relief=1.2 sets them
-// for one visit. Saved with the other settings. The view eases to a new angle.
+// that): see Projection.fromView. Set on two sliders: on the Graphics Settings panel over the game
+// (from the pause card, or A; with the Graphics level and draw style under them), or on the second
+// screen; [ and ] step the tilt in play, and the mouse's side buttons slide it while held;
+// ?tilt=0.34&relief=1.2 sets them for one visit. Saved with the other settings. The view eases to a
+// new angle.
 const VIEW_ANGLE = {
   KEY: 'mauri_viewAngle',
   TILT: 0.28, RELIEF: 1,       // the game's own (CONFIG.view3DK / view3DLiftFrac: load)
@@ -550,13 +552,13 @@ const VIEW_ANGLE = {
   },
 
   // ---- The controls ----------------------------------------------------------------------------------
-  open: false,          // the panel over the game is up...
-  _peek: 0,             // ...or shows for a moment after [ or ] (frames left)
+  open: false,          // Graphics Settings is up...
+  _peek: 0,             // ...or the sliders show for a moment after [ or ] (frames left)
   _bars: {}, _btns: [], // what is on screen to press: the sliders, the panel's buttons and itself
   _drag: null,          // the slider being held
   _box: null,
   _at: { x: 0, y: 0, k: 1 },   // where and how large (canvas px) the controls are being drawn
-  SIZE: 1.55,           // the panel over the game, against the same controls in Settings
+  SIZE: 1.55,           // how much larger than its own units a panel is drawn over the game
 
   _rect(x, y, w, h, more) { const o = this._at; return Object.assign({ x: o.x + x * o.k, y: o.y + y * o.k, w: w * o.k, h: h * o.k }, more); },
 
@@ -664,39 +666,100 @@ const VIEW_ANGLE = {
     pop();
   },
 
-  // The panel over the game (Game.render, last of all).
+  // The panels over the game (Game.render, last of all): Graphics Settings, in the middle of the
+  // screen, while `open`; else the two sliders alone at the left for a moment, as [ or ] or a side
+  // button leans the view.
   renderPanel(game) {
     const inPlay = game.state === GAME_STATE.PLAYING || game.state === GAME_STATE.PAUSED;
     if (!inPlay) { this.open = false; this._peek = 0; }
     if (this._peek > 0) this._peek--;
     if (!inPlay || !(this.open || this._peek > 0 || this._drag)) return;
-    const k = this.SIZE, w = 252, h = this.open ? 184 : 130, x = 0, y = 0;
-    this._at = { x: 18, y: Math.round((CONFIG.canvasHeight - h * k) / 2), k };
-    this._box = this._rect(x, y, w, h);
     push();
-    translate(this._at.x, this._at.y);
-    scale(k);
-    const a = this.open ? 1 : Math.min(1, this._peek / 25 + (this._drag ? 1 : 0));
-    drawingContext.globalAlpha = a;
-    fill(22, 32, 27, 232); stroke(CACHED_COLORS.btnStroke); strokeWeight(1.5);
-    rect(x, y, w, h, 12);
-    this.drawSliders(x + w / 2, y + 16, w - 16);
-    if (this.open) {
-      const bw = (w - 42) / 2, by = y + h - 46;
-      [['RESET', () => { this.set(this.TILT, this.RELIEF); touchSound('tick'); }], ['DONE', () => this.toggle(game, false)]].forEach(([label, act], i) => {
-        const bx = x + 16 + i * (bw + 10), b = this._rect(bx, by, bw, 30, { act }), mx = mouseX / spriteSS(), my = mouseY / spriteSS();
-        const hover = mx > b.x && mx < b.x + b.w && my > b.y && my < b.y + b.h;
-        fill(hover ? [46, 80, 58] : [30, 44, 36]);
-        stroke(hover ? [200, 240, 210] : CACHED_COLORS.btnStroke); strokeWeight(hover ? 2 : 1.5);
-        rect(bx, by, bw, 30, 15);
-        noStroke(); fill(hover ? [200, 240, 210] : CACHED_COLORS.menuText);
-        textAlign(CENTER, CENTER); smallTextSize(12);
-        text(label, bx + bw / 2, by + 15);
-        this._btns.push(b);
-      });
+    if (this.open) this._renderSettings(game);
+    else {
+      const k = this.SIZE, w = 252, h = 130;
+      this._place(18, Math.round((CONFIG.canvasHeight - h * k) / 2), k, w, h);
+      drawingContext.globalAlpha = Math.min(1, this._peek / 25 + (this._drag ? 1 : 0));
+      fill(22, 32, 27, 232); stroke(CACHED_COLORS.btnStroke); strokeWeight(1.5);
+      rect(0, 0, w, h, 12);
+      this.drawSliders(w / 2, 16, w - 16);
     }
     pop();
     this._at = { x: 0, y: 0, k: 1 };
+  },
+
+  // Draw what follows from (x, y) at `k` times its size, on a panel w by h.
+  _place(x, y, k, w, h) {
+    this._at = { x, y, k };
+    this._box = this._rect(0, 0, w, h);
+    translate(x, y);
+    scale(k);
+  },
+
+  // Graphics Settings: the view's angle and hill height (in the 3D view), then the Graphics level,
+  // then High's draw style. The same choices as Settings on the level select (setGraphics, GLStyle).
+  _renderSettings(game) {
+    const k = this.SIZE, w = 380, pad = 22, sliders = !!Projection.relief;
+    const level = CONFIG.graphics || 'medium', highOK = graphicsHighOK(), high = level === 'high' && highOK;
+    const top = 60, gy = top + (sliders ? 122 : 30), sy = gy + 82, by = sy + 82, h = by + 48;
+    this._place(Math.round((CONFIG.canvasWidth - w * k) / 2), Math.round((CONFIG.canvasHeight - h * k) / 2), k, w, h);
+    fill(22, 32, 27, 244); stroke(CACHED_COLORS.btnStroke); strokeWeight(1.5);
+    rect(0, 0, w, h, 14);
+    push();
+    textFont(FreckleFace); textSize(24); textAlign(CENTER, CENTER);
+    noStroke(); fill(200, 240, 210);
+    text('Graphics Settings', w / 2, 28);
+    pop();
+    if (sliders) this.drawSliders(w / 2, top, w - pad * 2);
+    else this._note("The view's angle is for the 3D view (V)", w / 2, top + 8, w - pad * 2);
+
+    const lv = GRAPHICS_LEVELS.find(l => l.id === level);
+    this._choice('[GRAPHICS]', w / 2, gy, w - pad * 2,
+      GRAPHICS_LEVELS.map(l => ({ name: l.name, sel: l.id === level, off: l.id === 'high' && !highOK,
+        act: () => { setGraphics(l.id, true); touchSound('tick'); } })),
+      highOK ? (lv ? lv.blurb : '') : 'High needs WebGL2, which this browser lacks');
+    this._choice('[DRAW STYLE]', w / 2, sy, w - pad * 2,
+      HIGH_STYLES.map(id => ({ name: GLStyle.byId(id).name, sel: high && GLStyle.current.id === id, off: !high,
+        act: () => { GLStyle.set(id, true); touchSound('tick'); } })),
+      !high ? 'Draw styles come with Graphics: High' : GLStyle.current.id === 'topo' ? 'Ink on paper' : 'Light that turns with the year');
+
+    const btns = [['DONE', () => this.toggle(game, false)]];
+    if (sliders) btns.unshift(['RESET VIEW', () => { this.set(this.TILT, this.RELIEF); touchSound('tick'); }]);
+    const gap = 10, bw = (w - pad * 2 - gap) / 2, x0 = (w - bw * btns.length - gap * (btns.length - 1)) / 2;
+    btns.forEach(([label, act], i) => this._pill(label, x0 + i * (bw + gap), by, bw, 32, { act }));
+  },
+
+  // A line of small print, centred on cx.
+  _note(s, cx, y, w) {
+    noStroke(); fill(CACHED_COLORS.menuHint); textAlign(CENTER, CENTER);
+    smallTextSize(10);
+    const tw = textWidth(s);
+    if (tw > w) textSize((10 + SMALL_TEXT_BUMP) * w / tw);
+    text(s, cx, y);
+  },
+
+  // A titled row of choices, one of them chosen, with a line of small print under it.
+  // `items`: [{ name, sel, off, act }].
+  _choice(title, cx, y, w, items, note) {
+    const gap = 8, bw = (w - gap * (items.length - 1)) / items.length;
+    noStroke(); fill(CACHED_COLORS.menuText); textAlign(CENTER, CENTER); smallTextSize(12);
+    text(title, cx, y + 4);
+    items.forEach((it, i) => this._pill(it.name.toUpperCase(), cx - w / 2 + i * (bw + gap), y + 16, bw, 30, it));
+    if (note) this._note(note, cx, y + 58, w);
+  },
+
+  // One button of the panel. Pressed: `act`. `sel`: the choice in force; `off`: greyed, no press.
+  _pill(label, x, y, w, h, { act, sel = false, off = false }) {
+    const b = this._rect(x, y, w, h, { act }), mx = mouseX / spriteSS(), my = mouseY / spriteSS();
+    const hover = !off && mx > b.x && mx < b.x + b.w && my > b.y && my < b.y + b.h;
+    fill(sel ? [90, 170, 110] : hover ? [46, 80, 58] : [30, 44, 36]);
+    stroke(sel || hover ? [200, 240, 210] : CACHED_COLORS.btnStroke); strokeWeight(sel || hover ? 2 : 1.5);
+    if (off) { fill(28, 38, 33); stroke(56, 68, 61); }
+    rect(x, y, w, h, h / 2);
+    noStroke(); fill(off ? [96, 104, 100] : sel ? [240, 250, 242] : hover ? [200, 240, 210] : CACHED_COLORS.menuText);
+    textAlign(CENTER, CENTER); smallTextSize(12);
+    text(label, x + w / 2, y + h / 2);
+    if (!off) this._btns.push(b);
   },
 
   // A press at canvas (mx, my). True if it was for these controls.

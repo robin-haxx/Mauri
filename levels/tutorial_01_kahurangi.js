@@ -502,7 +502,7 @@ const TIPS = {
     },
     title: "Your Moa are doing well!",
     content: [
-      "Click a species name to toggle their highlight on screen."
+      "Click a species' picture to toggle their highlight on screen."
     ],
     guidePosition: 'left',
     highlight: { type: 'element', target: 'populationPanel' },

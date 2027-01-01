@@ -154,7 +154,7 @@ const SECOND_SCREEN = {
       return i;
     };
     const places = this._places(g, t).map(p => {
-      const s = p.s, a = [], out = { i: p.i, col: p.col, row: p.row, here: p.here, next: p.next, animals: null };
+      const s = p.s, a = [], out = { i: p.i, col: p.col, row: p.row, name: p.q ? QUADRANTS.placeName(p.i) : null, here: p.here, next: p.next, animals: null };
       if (!s || !s.moas) return Object.assign(out, { animals: new Float32Array(0), nests: [], items: [], eggs: [] });
       const add = (e, group, key) => {
         if (!e.alive) return;

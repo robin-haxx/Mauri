@@ -33,7 +33,7 @@ const LEVEL_CLOCK = {
 // The HUD is drawn from scratch every frame through p5's 2D calls, and every rounded rect,
 // arc, stroke and vector icon in it is its own canvas draw. Integrated GPUs (Chrome draws
 // canvas 2D on the GPU) and tablets (Safari draws it on the CPU) pay for each of them every
-// frame: the toolbar, focus tiles and dials cost ~10 ms of a ~30 ms early Free Play frame on
+// frame: the toolbar, species rows and dials cost ~10 ms of a ~30 ms early Free Play frame on
 // an Iris Xe. They change only now and then, so each is drawn once into its own offscreen
 // canvas and blitted, and redrawn only when its signature (a string of everything that
 // changes how it looks) changes. ?hudcache=0 draws everything live, for comparisons.
@@ -42,6 +42,15 @@ const LEVEL_CLOCK = {
 // the way in three of these), and the size a button grows in from or shrinks away to.
 const UI_MORPH_MS = 120;
 const UI_MORPH_SMALL = 0.55;
+
+// How far an easing with time constant `ms` goes this frame (0..1), whatever the frame rate.
+function hudEase(ms) { return 1 - Math.exp(-Math.min(200, deltaTime || 16) / ms); }
+
+// What a tip can point at that is in the part of the right-hand column that slides away
+// (GameUI._renderColumn). The goals stay.
+const COLUMN_TARGETS = new Set(['focusSpecies', 'offFocusSpecies', 'populationPanel', 'sidebar']);
+// How much of a docked population row, from its left, is its picture (GameUI.handleSidebarClick).
+const ROW_PICTURE_W = 34;
 
 const HudCache = {
   enabled: !(typeof location !== 'undefined' && /[?&]hudcache=0(&|$)/.test(location.search)),
@@ -322,24 +331,22 @@ class GameUI {
 
     this.layout.toolbarTotalWidth = toolbarTotalWidth;
 
-    // Control buttons form a 2×2 square pinned to the top-LEFT corner: guide + focus
-    // (fullscreen) on the top row, pause + fast-forward on the bottom row (paired playback
-    // controls). The SAME square is used by the docked top bar and the fullscreen overlay, so
-    // the controls never move between views.
+    // Control buttons in the top-LEFT corner: fullscreen in the corner itself, pause +
+    // fast-forward (paired playback controls) in a row under it. The docked top bar and the
+    // fullscreen overlay use the SAME places, so the controls never move between views.
     const _btnBs = this.layout.pauseBtnSize, _btnGap = 10, _btnOX = 14, _btnOY = 20;
-    this.layout.guideBtnX = _btnOX;                    this.layout.guideBtnY = _btnOY;
-    this.layout.fsBtnX    = _btnOX + _btnBs + _btnGap; this.layout.fsBtnY    = _btnOY;
+    this.layout.fsBtnX    = _btnOX;                    this.layout.fsBtnY    = _btnOY;
     this.layout.pauseBtnX = _btnOX;                    this.layout.pauseBtnY = _btnOY + _btnBs + _btnGap;
     this.layout.ffBtnX    = _btnOX + _btnBs + _btnGap; this.layout.ffBtnY    = _btnOY + _btnBs + _btnGap;
-    // The zoom pair (levels with the player's camera) sits under that square, over the top-left
+    // The zoom pair (levels with the player's camera) sits under those, over the top-left
     // corner of the land, in the same spot docked or fullscreen: "-" then "+".
     this.layout.zoomOutX = _btnOX; this.layout.zoomInX = _btnOX + _btnBs + _btnGap;
     this.layout.zoomY = _btnOY + (_btnBs + _btnGap) * 2;
 
     // Fullscreen overlay HUD layout: the top-bar essentials, fullscreen/pause buttons and
     // goals panel sit exactly where they do in the docked full UI, so nothing jumps when
-    // toggling fullscreen (which only changes the view transform). Focus-species toggles
-    // sit below the goals panel; the placeables toolbar runs along the bottom.
+    // toggling fullscreen (which only changes the view transform). The species list sits
+    // below the goals panel (_renderColumn); the placeables toolbar runs along the bottom.
     const contentY = 20; // matches renderTopBar's docked contentY
     this.layout.fs = {
       stripY: contentY,
@@ -360,7 +367,6 @@ class GameUI {
       popDialCY: this.layout.popDialCY,
       popDialR: this.layout.popDialR,
       fsBtnX: this.layout.fsBtnX,
-      guideBtnX: this.layout.guideBtnX,
       pauseBtnX: this.layout.pauseBtnX,
       // Goals in the same spot as the docked sidebar's goals panel (top of the
       // right sidebar column).
@@ -382,21 +388,19 @@ class GameUI {
     fs.popDialCX = _fsDialRight - fs.popDialR;
     fs.ringCX = _endlessHud ? fs.popDialCX - fs.popDialR - 26 - fs.ringR : _fsDialRight - fs.ringR;
 
-    // Buttons: the SAME 2×2 top-left square as the docked top bar, so the controls sit in the
-    // identical spot in both views (guide + focus top row, pause + fast-forward bottom row).
-    fs.guideBtnX = this.layout.guideBtnX; fs.guideBtnY = this.layout.guideBtnY;
+    // Buttons: in the SAME places as the docked top bar's.
     fs.fsBtnX    = this.layout.fsBtnX;    fs.fsBtnY    = this.layout.fsBtnY;
     fs.pauseBtnX = this.layout.pauseBtnX; fs.pauseBtnY = this.layout.pauseBtnY;
     fs.ffBtnX    = this.layout.ffBtnX;    fs.ffBtnY    = this.layout.ffBtnY;
-    const sqRight  = fs.fsBtnX + bs;      // right edge of the button square
-    const sqBottom = fs.ffBtnY + bs;      // bottom edge of the button square
+    const sqRight  = fs.ffBtnX + bs;      // right edge of the buttons
+    const sqBottom = fs.ffBtnY + bs;      // ...and their bottom edge
 
     // Portrait: the dial cluster + goals panel fill most of the narrow width, so the circular
     // readouts (with the mast bar under them) are recentred in the canvas, clamped to clear the
-    // button square (left) and the goals panel (right). Landscape leaves the dials game-area-
+    // buttons (left) and the goals panel (right). Landscape leaves the dials game-area-
     // centred (ample room).
     if (this.config.portrait) {
-      // The dial cluster sits against the goals panel, but never over the button square.
+      // The dial cluster sits against the goals panel, but never over the buttons.
       const pad = 14;
       const cLeft0 = fs.ringCX - fs.ringR;
       const cRight0 = _endlessHud ? (fs.popDialCX + fs.popDialR) : (fs.ringCX + fs.ringR);
@@ -409,14 +413,15 @@ class GameUI {
       if (_endlessHud) fs.popDialCX += shift;
     }
 
-    // HUD click-swallow rects: the button square + the dial/mast strip, so taps on chrome
+    // HUD click-swallow rects: the buttons' two rows + the dial/mast strip, so taps on chrome
     // don't drop items on the map beneath.
     const cLeft = fs.ringCX - fs.ringR;
     const cRight = _endlessHud ? (fs.popDialCX + fs.popDialR) : (fs.ringCX + fs.ringR);
     const dialsBottom = Math.max(fs.ringCY + fs.ringR, _endlessHud ? (fs.popDialCY + fs.popDialR) : 0);
     const mr = fs.mauriRingR;
     fs.hudSwallow = [
-      { x: 0, y: fs.stripY, w: sqRight + 6, h: (sqBottom - fs.stripY) + 6 },
+      { x: 0, y: fs.stripY, w: fs.fsBtnX + bs + 6, h: bs + 6 },
+      { x: 0, y: fs.pauseBtnY - 4, w: sqRight + 6, h: (sqBottom - fs.pauseBtnY) + 10 },
       { x: cLeft - 6, y: fs.stripY, w: (cRight - cLeft) + 12, h: (dialsBottom + 74) - fs.stripY },
       { x: fs.mauriRingCX - mr - 6, y: fs.mauriRingCY - mr - 6, w: mr * 2 + 12, h: mr * 2 + 12 }
     ];
@@ -474,19 +479,16 @@ class GameUI {
       return this.handleFullscreenClick(mx, my);
     }
 
-    // Check guide / focus / pause / fast-forward button clicks first (top bar area)
+    // Check fullscreen / pause / fast-forward button clicks first (top bar area)
     if (my >= this.topBar.y && my < this.topBar.y + this.topBar.height) {
-      if (this.handleGuideButtonClick(mx, my)) return true;
       if (this.handlePauseButtonClick(mx, my)) return true;
       if (this.handleFullscreenButtonClick(mx, my)) return true;
       if (this.handleFastForwardButtonClick(mx, my)) return true;
     }
 
-    // Docked field guide, when open, takes clicks that land inside its panel.
-    if (this.game.encyclopedia && this.game.encyclopedia.open &&
-        this.game.encyclopedia.pointerOverPanel(mx, my)) {
-      this.game.encyclopedia.handleDockedClick(mx, my);
-      return true;
+    // The field guide's page, when open, takes clicks that land on it.
+    if (this.game.encyclopedia && this.game.encyclopedia.pointerOverPanel(mx, my)) {
+      return this.game.encyclopedia.handleClick(mx, my);
     }
 
     // Check bottom toolbar clicks
@@ -585,37 +587,28 @@ class GameUI {
   // area (Game.isInGameArea), so only the field guide counts.
   pointerOverHud(mx, my) {
     const enc = this.game.encyclopedia;
-    if (enc && enc.open && enc.pointerOverPanel(mx, my)) return true;
+    if (enc && enc.pointerOverPanel(mx, my)) return true;
     if (this._overZoomControls(mx, my)) return true;
     if (this._overModeButtons(mx, my)) return true;
     if (this._overHudExtra(mx, my)) return true;
     if (!this.config.fullscreen) return false;
 
     const fs = this.layout.fs, bs = fs.btnSize;
-    for (const [bx, by] of [[fs.guideBtnX, fs.guideBtnY], [fs.fsBtnX, fs.fsBtnY],
-                            [fs.pauseBtnX, fs.pauseBtnY], [fs.ffBtnX, fs.ffBtnY]]) {
+    for (const [bx, by] of [[fs.fsBtnX, fs.fsBtnY], [fs.pauseBtnX, fs.pauseBtnY], [fs.ffBtnX, fs.ffBtnY]]) {
       if (this._inRect(mx, my, bx, by, bs, bs)) return true;
-    }
-    if (this._fsFocusBtnBounds) {
-      for (const b of this._fsFocusBtnBounds) if (this._inRect(mx, my, b.x, b.y, b.size, b.size)) return true;
     }
     if (this._inRect(mx, my, fs.toolbarStartX, fs.toolbarY,
                      this.layout.toolbarTotalWidth, this.layout.toolbarBtnSize)) return true;
     if (fs.hudSwallow) {
       for (const r of fs.hudSwallow) if (this._inRect(mx, my, r.x, r.y, r.w, r.h)) return true;
     }
-    const goalsH = this.goalsPanelHeight();
-    return this._inRect(mx, my, fs.goalsX, fs.goalsY, this.layout.sidebarPanelWidth, goalsH);
+    return this._overColumn(mx, my);
   }
 
   handleFullscreenClick(mx, my) {
     const fs = this.layout.fs;
     const bs = fs.btnSize;
 
-    if (this._inRect(mx, my, fs.guideBtnX, fs.guideBtnY, bs, bs)) {
-      if (this.game.encyclopedia) this.game.encyclopedia.toggle(this.game);
-      return true;
-    }
     if (this._inRect(mx, my, fs.fsBtnX, fs.fsBtnY, bs, bs)) {
       this.game.toggleFullscreen();
       return true;
@@ -630,22 +623,11 @@ class GameUI {
       return true;
     }
 
-    // Docked field guide, when open, takes clicks inside its panel.
-    if (this.game.encyclopedia && this.game.encyclopedia.open &&
-        this.game.encyclopedia.pointerOverPanel(mx, my)) {
-      this.game.encyclopedia.handleDockedClick(mx, my);
-      return true;
+    // The field guide's page, when open, then the rest of the right-hand column.
+    if (this.game.encyclopedia && this.game.encyclopedia.pointerOverPanel(mx, my)) {
+      return this.game.encyclopedia.handleClick(mx, my);
     }
-
-    // Focus-species highlight toggles (top-right)
-    if (this._fsFocusBtnBounds) {
-      for (const b of this._fsFocusBtnBounds) {
-        if (this._inRect(mx, my, b.x, b.y, b.size, b.size)) {
-          this._toggleSpeciesHighlight(b.key);
-          return true;
-        }
-      }
-    }
+    if (this._handleColumnClick(mx, my)) return true;
 
     // Toolbar row
     if (this._inRect(mx, my, fs.toolbarStartX, fs.toolbarY,
@@ -654,17 +636,13 @@ class GameUI {
       return true;
     }
 
-    // Consume clicks landing on the HUD chrome / goals panel so they don't
+    // Consume clicks landing on the HUD chrome so they don't
     // fall through and place items on the map underneath.
     if (fs.hudSwallow) {
       for (const r of fs.hudSwallow) {
         if (this._inRect(mx, my, r.x, r.y, r.w, r.h)) return true;
       }
     }
-    const goalsH = this.goalsPanelHeight();
-    if (this._inRect(mx, my, fs.goalsX, fs.goalsY,
-                     this.layout.sidebarPanelWidth, goalsH)) return true;
-
     return false;
   }
 
@@ -708,23 +686,17 @@ class GameUI {
   }
 
   handleSidebarClick(mx, my) {
-    // Population rows toggle their species' in-world highlight
-    if (this._speciesRowBounds) {
-      for (const b of this._speciesRowBounds) {
-        if (this._inRect(mx, my, b.x, b.y, b.w, b.h)) {
-          this._toggleSpeciesHighlight(b.key);
-          return true;
-        }
-      }
+    // Population rows (the Pouākai's too), as in the fullscreen list: the picture lights the kind
+    // up on the land, the rest of the row opens its page of the field guide.
+    const rows = [...(this._speciesRowBounds || []), ...(this._eagleRowBounds ? [this._eagleRowBounds] : [])];
+    const b = rows.find(b => this._inRect(mx, my, b.x, b.y, b.w, b.h));
+    if (b) {
+      if (mx < b.x + ROW_PICTURE_W) this.toggleHighlight(b.key);
+      else this.openGuidePage(b.key);
+      return true;
     }
-    // "Total eagles" row toggles the eagle highlight (and eagle call)
-    if (this._eagleRowBounds) {
-      const b = this._eagleRowBounds;
-      if (this._inRect(mx, my, b.x, b.y, b.w, b.h)) {
-        this._toggleEagleHighlight();
-        return true;
-      }
-    }
+    const m = this._guideLinkBounds;
+    if (m && this._inRect(mx, my, m.x, m.y, m.w, m.h)) { this.openGuidePage(null); return true; }
     return false;
   }
 
@@ -853,6 +825,13 @@ class GameUI {
     this.renderZoomControls();
     // The Storms and Follow buttons, over the bottom-left corner of the land
     this.renderModeButtons();
+
+    // The field guide's page, over the land beside the sidebar
+    const enc = this.game.encyclopedia;
+    if (enc && enc.shown) {
+      const top = this.config.gameAreaY + 14, right = this.sidebar.x - 14;
+      enc.render(this, { right, y: top, w: Math.min(540, right - 20), maxH: this.config.gameAreaY + this.config.gameAreaHeight - 14 - top });
+    }
   }
 
   // ==========================================
@@ -1048,8 +1027,7 @@ class GameUI {
       this.renderPopDial(this.layout.popDialCX, this.layout.popDialCY, this.layout.popDialR);
     }
 
-    // Control 2×2 square in the top-left corner (guide + focus / pause + fast-forward).
-    this.renderGuideButton(this.layout.guideBtnX, this.layout.guideBtnY);
+    // Control buttons in the top-left corner (fullscreen, then pause + fast-forward).
     this.renderFullscreenButton(this.layout.fsBtnX, this.layout.fsBtnY);
     this.renderPauseButton(this.layout.pauseBtnX, this.layout.pauseBtnY);
     this.renderFastForwardButton(this.layout.ffBtnX, this.layout.ffBtnY);
@@ -1061,7 +1039,7 @@ class GameUI {
   // ==========================================
   // FULLSCREEN OVERLAY HUD
   // Drawn over the maximised play area: the top-bar essentials (no hint row),
-  // the goals panel, and the placeables toolbar. Panels are translucent.
+  // the right-hand column, and the placeables toolbar. Panels are translucent.
   // ==========================================
 
   renderFullscreenOverlay() {
@@ -1073,30 +1051,11 @@ class GameUI {
     if (this.game.currentLevel && this.game.currentLevel.endless) {
       this.renderPopDial(fs.popDialCX, fs.popDialCY, fs.popDialR);
     }
-    this.renderGuideButton(fs.guideBtnX, fs.guideBtnY);
     this.renderFullscreenButton(fs.fsBtnX, fs.fsBtnY);
     this.renderPauseButton(fs.pauseBtnX, fs.pauseBtnY);
     this.renderFastForwardButton(fs.ffBtnX, fs.ffBtnY);
     this.renderZoomControls();
     this.renderModeButtons();
-
-    // Extend the goals panel's own green backing 12px past the content on
-    // every side (same colour as the panel body, so it reads as one panel).
-    const goalsH = this.goalsPanelHeight();
-    fill(30, 45, 38, 220);
-    noStroke();
-    rect(fs.goalsX - 12, fs.goalsY - 12,
-         this.layout.sidebarPanelWidth + 24, goalsH + 24, 10);
-
-    this.renderGoalsPanel(fs.goalsX, fs.goalsY);
-
-    // Focus-species population toggles sit directly below the goals panel.
-    this.renderFocusSpeciesButtons();
-
-    // Right-column bottom so far (below the focus row); the migration panel, raid panel and
-    // field guide stack under it in order.
-    let colBottom = this._fsFocusBottomY || (fs.goalsY + goalsH + 24);
-    colBottom = this.renderMigrationPanel(fs.goalsX, colBottom + 10, this.layout.sidebarPanelWidth, colBottom);
 
     // Mast Year: a bar centred above the Mauri dial and the tools (renderMastBar). It replaces
     // the nest-raid panel that year, so the two never both apply.
@@ -1110,14 +1069,7 @@ class GameUI {
       this.game._hudTopClear = { y: ry + rh, f: frameCount };   // (the big words go below it: Game._renderCatchCaption)
     }
 
-    // Field guide docks below the focus row.
-    if (this.game.encyclopedia && this.game.encyclopedia.open) {
-      const gy = colBottom + 12;
-      const gh = this.config.canvasHeight - gy - 20;
-      this.game.encyclopedia.renderDocked(
-        fs.goalsX, gy, this.layout.sidebarPanelWidth, gh, { translucent: true }
-      );
-    }
+    this._renderColumn();
 
     this.renderToolbar(fs.toolbarStartX, fs.toolbarY);
     const infoX = this._morphValue('toolInfoX:fs', fs.toolbarStartX + this.layout.toolbarTotalWidth + (this._hasStormsButton() ? this.layout.toolbarBtnSize + 24 : 0) + 32);   // (eased whether shown or not)
@@ -1125,167 +1077,327 @@ class GameUI {
     this._renderNeedsCard();
   }
 
-  // With the pointer on a kind's tile (or its row in the side panel): what that kind needs to stay in
-  // the quadrant in view, and to breed there (NICHES; Endless Simulation's Refugia rules).
+  // ==========================================
+  // THE RIGHT-HAND COLUMN (fullscreen): the goals, the species list under them, who migrates next,
+  // and the field guide's page, which opens to the left of the list. A tab on its left edge slides
+  // all but the goals off the screen, so the animals under it can be reached, and back. (`columnShut`.)
+  // The guide's page doesn't come back with it.
+  // ==========================================
+  get columnShut() { return !!(this.config.fullscreen && this._colShut); }
+
+  showColumn(on = true) {
+    if (on && this._colShut && this.game.encyclopedia) this.game.encyclopedia.close();
+    this._colShut = !on;
+  }
+
+  // The left edge of what is showing on the right (canvas px), for something whose top is at `y`.
+  columnLeft(y = 0) {
+    const fs = this.layout.fs;
+    if (this.columnShut) return y < fs.goalsY + this.goalsPanelHeight() + 12 ? fs.goalsX - 12 : this.config.canvasWidth;
+    const enc = this.game.encyclopedia, p = enc && enc.shown && enc._panelRect;
+    const x = Math.min(fs.goalsX - 12, this._listRect ? this._listRect.x : Infinity);
+    return p ? Math.min(x, p.x) : x;
+  }
+
+  _renderColumn() {
+    const fs = this.layout.fs, colW = this.layout.sidebarPanelWidth, W = this.config.canvasWidth;
+    // A tip pointing at something in the column brings it back (once a tip: it can be shut again).
+    const tut = this.game.tutorial, tip = tut && tut.active ? tut.currentTip : null;
+    if (tip && this._colTip !== tip) {
+      this._colTip = tip;
+      if ([tip.highlight, tip.highlightAlt].some(h => h && COLUMN_TARGETS.has(h.target))) this.showColumn();
+    }
+    const to = this._colShut ? 1 : 0;
+    const was = this._colT || 0;
+    this._colT = Math.abs(to - was) < 0.004 ? to : was + (to - was) * hudEase(75);
+
+    this._fsRows = [];
+    this._listRect = null;
+    this._tabRect = null;
+    const goalsH = this.goalsPanelHeight(), t = this._colT;
+    const listW = Math.min(colW, 340), listX = fs.goalsX + colW - listW, listY = fs.goalsY + goalsH + 26;
+    let cardX = null, cardY = 0;
+    if (t < 1) {
+      push();
+      translate(t * (W - (this._colLeft || fs.goalsX) + 40), 0);
+
+      // The guide's page first, so it slides out from behind the list. It keeps below the dials (and
+      // the raid panel under them), clear of the tools, and on a narrow screen below the buttons.
+      const enc = this.game.encyclopedia, st = this.game.state;
+      if (enc && enc.open && (st === GAME_STATE.PLAYING || st === GAME_STATE.PAUSED)) {
+        const right = listX - 20, w = Math.min(540, right - 20), foot = this._footTop() - 14;
+        const b = this._buttonsCorner(), top = Math.max(this._dialsBottom() + 14, right - w - 40 < b.x ? b.y + 12 : 0);
+        const p = enc.render(this, { right, y: top, w, maxH: foot - top });
+        cardX = p.x; cardY = p.y;
+      }
+
+      const y = this._renderSpeciesList(listX, listY, listW);
+      this.renderMigrationPanel(listX, y + 12, listW, y);
+      pop();
+    }
+
+    // The goals, which stay when the rest slides away. The panel's own green is carried 12px past it
+    // on every side, so it reads as one panel.
+    fill(30, 45, 38, 220);
+    noStroke();
+    rect(fs.goalsX - 12, fs.goalsY - 12, colW + 24, goalsH + 24, 10);
+    this.renderGoalsPanel(fs.goalsX, fs.goalsY);
+
+    // The tab: on the left edge of the list, or of the guide's page.
+    const w = 34, h = 92, edge = cardX != null ? cardX : listX - 8;
+    this._colLeft = Math.min(edge - w, fs.goalsX - 12);
+    const x = lerp(edge - w + 2, W - w, t), y = Math.max(listY + 6, fs.ringCY + fs.ringR + 24, cardX != null ? cardY + 18 : 0);
+    this._tabY = this._tabY == null ? y : this._tabY + (y - this._tabY) * hudEase(50);
+    this._tabRect = { x, y: this._tabY, w, h };
+    this._drawColumnTab(x, this._tabY, w, h);
+    if (this.columnShut) { this._fsRows = []; this._listRect = null; }
+  }
+
+  // The foot of what hangs from the top of the screen: the dials, and the raid panel under them.
+  _dialsBottom() {
+    const fs = this.layout.fs, c = this.game._hudTopClear;
+    return Math.max(fs.ringCY + fs.ringR, c && frameCount - c.f < 2 ? c.y : 0);
+  }
+
+  // The bottom right corner of the buttons at the top left (the zoom pair and the following chip
+  // under them where the level has them).
+  _buttonsCorner() {
+    const L = this.layout, s = L.pauseBtnSize, chip = this._followChipBounds;
+    if (!this._zoomControlsShown()) return { x: L.zoomInX + s, y: L.zoomY - 6 };
+    return { x: L.zoomInX + s, y: chip ? chip.y + chip.h : L.zoomY + s };
+  }
+
+  // The top of what stands at the foot of the screen: the tools and the Mauri dial, and the Mast
+  // Year bar over them.
+  _footTop() {
+    const fs = this.layout.fs, top = Math.min(fs.toolbarY, fs.mauriRingCY - fs.mauriRingR);
+    return top - (this.game._mastGoalPanelActive && this.game._mastGoalPanelActive() ? 68 : 0);
+  }
+
+  _drawColumnTab(x, y, w, h) {
+    const hov = this._inRect(mouseX, mouseY, x - 6, y - 4, w + 12, h + 8);
+    fill(hov ? [50, 85, 60] : [30, 45, 38, 235]); stroke(hov ? [120, 180, 140] : [70, 110, 80]); strokeWeight(hov ? 2 : 1.5);
+    rect(x, y, w, h, 12, 0, 0, 12);
+    const d = this._colShut ? 1 : -1, cx = x + w / 2, cy = y + h / 2;   // (it points the way the column will go)
+    noFill(); stroke(hov ? [225, 245, 230] : [180, 210, 190]); strokeWeight(3.5);
+    line(cx + 4 * d, cy - 10, cx - 4 * d, cy); line(cx - 4 * d, cy, cx + 4 * d, cy + 10);
+    noStroke();
+  }
+
+  // The kinds the list shows, in order: this year's focus (or the level's own few), the moa kept on
+  // show beside them, the level's other moa, its birds, and the Pouākai. Endless levels list every
+  // kind that can come; others leave out one that hasn't been seen yet.
+  _speciesKinds() {
+    const g = this.game, S = this.simulation.activeSpecies || {}, M = (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS) || {};
+    const endless = !!(g.currentLevel && g.currentLevel.endless);
+    const yearly = !!(g.freeplayFocus && g.freeplayFocus.length);
+    const focus = yearly ? g.freeplayFocus : (M.speciesTiles || M.focalSpecies || S.moa || []);
+    // Endless: the zone moa that isn't this year's focus. Losing it isn't losing the run.
+    const survival = !endless ? [] : ((g.freeplayOffMoa && g.freeplayOffMoa.length) ? g.freeplayOffMoa : (M.focalSpecies || ['upland_moa', 'little_bush_moa']))
+      .filter(k => typeof MOA_SPECIES !== 'undefined' && MOA_SPECIES[k]);
+    const seen = this._seenKinds || (this._seenKinds = new Set());
+    const out = [], had = new Set();
+    const add = (key, always, more) => {
+      if (had.has(key)) return;
+      const count = this._kindCount(key);
+      if (count > 0) seen.add(key);
+      if (!always && !seen.has(key)) return;
+      had.add(key);
+      out.push(Object.assign({ key, count }, more));   // (main: one of the first group; focus: named as this year's)
+    };
+    for (const k of focus) add(k, true, { main: true, focus: yearly });
+    for (const k of survival) add(k, true, { survival: true });
+    for (const k of [...(S.moa || []), ...(S.other || [])]) add(k, endless);
+    if ((S.eagle || []).length) add('haasts_eagle', endless);
+    return out;
+  }
+
+  // How many of a kind there are ('haasts_eagle': Pouākai of any age).
+  _kindCount(key) {
+    if (key === 'haasts_eagle') { let n = 0; for (const e of this.simulation.eagles) if (e.alive !== false) n++; return n; }
+    return this.simulation.getCachedSpeciesCount ? this.simulation.getCachedSpeciesCount(key) : 0;
+  }
+
+  _kindName(key) {
+    const p = typeof guidePageOf === 'function' ? guidePageOf(key) : null;
+    if (p) return p.short || p.title;
+    const reg = typeof REGISTRY !== 'undefined' && REGISTRY.getSpecies ? REGISTRY.getSpecies(key) : null;
+    return (typeof MOA_SPECIES !== 'undefined' && MOA_SPECIES[key] && MOA_SPECIES[key].displayName) || (reg && reg.displayName) || key;
+  }
+
+  // The species list: a row for each kind, with its picture, name and number. A press on the picture
+  // lights the kind up on the land; on the rest of the row, opens its page of the field guide. The
+  // last row opens the guide's index. Returns the y under it.
+  _renderSpeciesList(x, y, w) {
+    const kinds = this._speciesKinds(), enc = this.game.encyclopedia, gap = 5, moreH = 34;
+    const room = this.config.canvasHeight - y - 170;   // (what is left for who migrates next, under it)
+    const h = Math.max(34, Math.min(48, Math.floor((room - moreH) / Math.max(1, kinds.length)) - gap));
+    const H = kinds.length * (h + gap) + moreH;
+    this._listRect = { x: x - 8, y: y - 8, w: w + 16, h: H + 16 };
+    noStroke(); fill(25, 35, 30, 205);
+    rect(x - 8, y - 8, w + 16, H + 16, 12);
+
+    const open = enc ? enc.page : null, live = !this.columnShut && this._colT < 0.5;
+    let ry = y;
+    kinds.forEach((k, i) => {
+      const b = { key: k.key, x, y: ry, w, h, picW: h + 10, survival: k.survival, main: k.main };
+      this._fsRows.push(b);
+      const over = live && this._inRect(mouseX, mouseY, x, ry, w, h), onPic = over && mouseX < x + b.picW;
+      const lit = this._isLit(k.key), page = !!open && typeof guidePageOf === 'function' && guidePageOf(k.key) === ENCYCLOPEDIA_BY_ID[open];
+      const pic = this.speciesPicture(k.key) ? 1 : 0;
+      HudCache.draw(`speciesRow${i}`, x - 2, ry - 2, w + 4, h + 4, `${k.key}|${k.count}|${lit ? 1 : 0}${page ? 1 : 0}${over ? 1 : 0}${onPic ? 1 : 0}${k.focus ? 1 : 0}${pic}|${h}|${SMALL_TEXT_BUMP}`,
+        () => this._drawSpeciesRow(k, b, { lit, page, over, onPic }));
+      ry += h + gap;
+    });
+
+    // The guide's other pages.
+    const b = { key: null, x, y: ry, w, h: moreH, picW: 0 };
+    this._fsRows.push(b);
+    const over = live && this._inRect(mouseX, mouseY, x, ry, w, moreH), on = !!enc && enc.shown && enc.viewMode === 'all';
+    HudCache.draw('speciesRowMore', x - 2, ry - 2, w + 4, moreH + 4, `${on ? 1 : 0}${over ? 1 : 0}|${SMALL_TEXT_BUMP}`, () => {
+      fill(on ? [52, 84, 63] : over ? [42, 66, 51] : [31, 46, 38, 160]); stroke(70, 110, 80); strokeWeight(1);
+      rect(x, ry, w, moreH, 8);
+      noStroke(); fill(on || over ? [214, 236, 220] : [150, 180, 160]);
+      textAlign(CENTER, CENTER); smallTextSize(12);
+      text('Field Guide: plants, land, climate', x + w / 2, ry + moreH / 2);
+    });
+    return ry + moreH + 8;
+  }
+
+  _drawSpeciesRow(k, b, { lit, page, over, onPic }) {
+    const hc = speciesColour(k.key), { x, y, w, h } = b, gone = !k.count;
+    if (lit) { stroke(hc[0], hc[1], hc[2]); strokeWeight(2.5); } else { stroke(70, 110, 80, page || over ? 255 : 120); strokeWeight(1); }
+    fill(page ? [52, 84, 63] : over && !onPic ? [42, 66, 51] : [31, 46, 38]);
+    rect(x, y, w, h, 8);
+
+    // The picture, on a disc: the switch for lighting the kind up.
+    const cx = x + b.picW / 2 + 1, cy = y + h / 2, d = h - 7;
+    const f = lit ? 0.42 : gone ? 0.08 : 0.24;
+    fill(hc[0] * f + 10, hc[1] * f + 16, hc[2] * f + 12);
+    stroke(lit || onPic ? hc : [70, 110, 80]); strokeWeight(onPic ? 2.5 : 1.5);
+    circle(cx, cy, d);
+    noStroke();
+    this.drawSpeciesPicture(k.key, cx, cy, d * 0.84, gone ? 110 : 255);
+
+    // The count, in the kind's colour, then the name in what is left.
+    push();
+    textFont(FreckleFace); textSize(24); textAlign(RIGHT, CENTER);
+    fill(gone ? [110, 134, 119] : hc);
+    text(k.count, x + w - 14, cy + 1);
+    pop();
+    const tx = x + b.picW + 8, tw = w - b.picW - 60;
+    const name = this._kindName(k.key), two = k.focus && h >= 40;
+    let size = 17;
+    textSize(size);
+    while (size > 11 && textWidth(name) > tw) textSize(--size);
+    textAlign(LEFT, CENTER);
+    fill(gone ? [128, 158, 138] : [206, 228, 213]);
+    text(name, tx, two ? cy - 7 : cy);
+    if (two) { fill(hc[0] * 0.8 + 30, hc[1] * 0.8 + 30, hc[2] * 0.8 + 30); smallTextSize(9); text("this year's focus", tx, cy + 12); }
+  }
+
+  // A press at (mx, my) on the column, if it is showing. True if it was for the column.
+  _handleColumnClick(mx, my) {
+    const b = this._tabRect;
+    if (b && this._inRect(mx, my, b.x - 6, b.y - 4, b.w + 12, b.h + 8)) {
+      this.showColumn(!!this._colShut);
+      touchSound(this._colShut ? 'back' : 'press');
+      return true;
+    }
+    const r = !this.columnShut && (this._fsRows || []).find(r => this._inRect(mx, my, r.x, r.y, r.w, r.h));
+    if (r) {
+      if (r.key && mx < r.x + r.picW) this.toggleHighlight(r.key);
+      else this.openGuidePage(r.key);
+      return true;
+    }
+    return this._overColumn(mx, my);
+  }
+
+  // Whether (mx, my) is over the column (the guide's page is Encyclopedia.pointerOverPanel).
+  _overColumn(mx, my) {
+    const b = this._tabRect;
+    if (b && this._inRect(mx, my, b.x - 6, b.y - 4, b.w + 12, b.h + 8)) return true;
+    const fs = this.layout.fs, L = this._listRect;
+    if (L && !this.columnShut && this._inRect(mx, my, L.x, L.y, L.w, L.h)) return true;
+    return this._inRect(mx, my, fs.goalsX, fs.goalsY, this.layout.sidebarPanelWidth, this.goalsPanelHeight());
+  }
+
+  // Open the field guide at a kind's page (null: its index), or shut it if that is what it shows.
+  openGuidePage(key) {
+    const enc = this.game.encyclopedia;
+    if (!enc) return;
+    const page = key ? guidePageOf(key) : null;
+    if (key && !page) return;
+    if (enc.shown && (page ? enc.page === page.id : enc.viewMode === 'all')) { enc.toggle(this.game); return; }
+    touchSound(enc.shown ? 'page' : 'guideOpen');
+    if (page) enc.select(page.id);
+    else { enc.viewMode = 'all'; enc.scroll = 0; }
+    enc.openGuide(this.game);
+  }
+
+  // Whether a kind is lit up on the land, and the switch for it (all ages of Pouākai as one).
+  _isLit(key) {
+    if (typeof SPECIES_HIGHLIGHT === 'undefined') return false;
+    if (key === 'haasts_eagle') return ((this.simulation.activeSpecies && this.simulation.activeSpecies.eagle) || []).some(k => SPECIES_HIGHLIGHT.has(k));
+    return SPECIES_HIGHLIGHT.has(key);
+  }
+  toggleHighlight(key) {
+    if (key === 'haasts_eagle') this._toggleEagleHighlight();
+    else this._toggleSpeciesHighlight(key);
+  }
+
+  // The picture of a kind, or of a plant (`plant`: a PLANT_TYPES key, or one of the alpine plants'),
+  // once it has loaded: { img, tint }, or null.
+  speciesPicture(key, plant) {
+    const ok = (s) => EntitySprites.isValid(s);
+    if (plant) {
+      const A = EntitySprites.alpine && EntitySprites.alpine[plant];
+      const img = A ? A.flower[0] : (typeof plantSprites !== 'undefined' && plantSprites[plant] ? plantSprites[plant].mature : null);
+      return ok(img) ? { img } : null;
+    }
+    if (!key) return null;
+    const cfg = typeof MOA_SPECIES !== 'undefined' ? MOA_SPECIES[key] : null;
+    if (cfg) {   // (its own art, else the generic moa in its tint)
+      const set = (cfg.spriteSet && EntitySprites.moaVariants[cfg.spriteSet]) || EntitySprites.moa;
+      const img = ok(set.idle) ? set.idle : EntitySprites.moa.idle;
+      return ok(img) ? { img, tint: cfg.spriteSet ? null : cfg.tint } : null;
+    }
+    const img = key === 'haasts_eagle' ? this.game._eagleHeadSprite() : EntitySprites.flyers && EntitySprites.flyers[key];
+    return ok(img) ? { img } : null;
+  }
+
+  // Draws it centred on (cx, cy), `s` across at most (a coloured dot until it has loaded).
+  drawSpeciesPicture(key, cx, cy, s, alpha = 255, plant) {
+    const p = this.speciesPicture(key, plant);
+    push();
+    if (!p) {
+      const c = key ? speciesColour(key) : [120, 170, 130];
+      noStroke(); fill(c[0], c[1], c[2], alpha * 0.7);
+      circle(cx, cy, s * 0.5);
+    } else {
+      imageMode(CENTER);
+      const k = Math.min(s / p.img.width, s / p.img.height), t = p.tint || [255, 255, 255];
+      if (p.tint || alpha < 255) tint(t[0], t[1], t[2], alpha);
+      image(p.img, cx, cy, p.img.width * k, p.img.height * k);
+    }
+    pop();
+  }
+
+  // With the pointer on a kind's row (here or in the side panel): what that kind needs to stay in
+  // the quadrant in view, and to breed there (NICHES; Endless Simulation's Refugia rules). Not while
+  // the field guide's page is up, where it would go.
   _renderNeedsCard() {
     if (typeof NICHES === 'undefined' || !NICHES.on() || this.game.selectedPlaceable) return;
-    const on = (b, w, h) => this._inRect(mouseX, mouseY, b.x, b.y, w, h);
+    const enc = this.game.encyclopedia;
+    if (enc && enc.shown) return;
+    const under = (r) => r.key && this._inRect(mouseX, mouseY, r.x, r.y, r.w, r.h), w = 316;
     if (CONFIG.fullscreen) {
-      const b = (this._fsFocusBtnBounds || []).find(b => on(b, b.size, b.size));
-      if (b) NICHES.renderCard(this, b.key, this.layout.fs.goalsX, b.y + b.size + 8, this.layout.sidebarPanelWidth);
+      const r = (this._fsRows || []).find(under);
+      if (r) NICHES.renderCard(this, r.key, r.x - 60 - w, Math.max(this._dialsBottom() + 12, Math.min(r.y, this.config.canvasHeight - 380)), w);
     } else {
-      const b = (this._speciesRowBounds || []).find(b => on(b, b.w, b.h));
-      if (b) NICHES.renderCard(this, b.key, CONFIG.gameAreaWidth - 330, Math.min(b.y, this.config.canvasHeight - 240), 316);
+      const r = (this._speciesRowBounds || []).find(under);
+      if (r) NICHES.renderCard(this, r.key, CONFIG.gameAreaWidth - 330, Math.min(r.y, this.config.canvasHeight - 240), w);
     }
-  }
-
-  // Fullscreen-only quick toggles for the level's focus species (directly
-  // below the goals panel): idle sprite + live population. Clicking toggles
-  // the in-world highlight; while active the button is framed and softly
-  // filled in the species' highlight colour.
-  renderFocusSpeciesButtons() {
-    this._fsFocusBtnBounds = [];
-    // Free Play shows this year's focus species (rotates), not the static focal moa. Other
-    // levels use their focal list, else the moa roster.
-    let focal = null;
-    if (this.game && this.game.freeplayFocus && this.game.freeplayFocus.length) {
-      focal = this.game.freeplayFocus;
-    } else {
-      // (mechanics.speciesTiles: a level's own tile list, e.g. its forest birds, without
-      // focalSpecies' default highlights.)
-      const M = (typeof LEVEL_MECHANICS !== 'undefined' && LEVEL_MECHANICS) || {};
-      focal = M.speciesTiles || M.focalSpecies ||
-        ((this.simulation.activeSpecies && this.simulation.activeSpecies.moa) || null);
-    }
-
-    // Endless keystone moa: always surface the backbone moa that isn't this year's focus (the
-    // off-focus zone moa) as a second group, so its population stays on show; losing it is not
-    // a loss, it just returns fewer (de-duplicated against the year's focus).
-    let survival = [];
-    if (this.game && this.game.currentLevel && this.game.currentLevel.endless) {
-      const M = (typeof LEVEL_MECHANICS !== 'undefined') ? LEVEL_MECHANICS : {};
-      const keystone = (this.game.freeplayOffMoa && this.game.freeplayOffMoa.length)
-        ? this.game.freeplayOffMoa
-        : (M.focalSpecies || ['upland_moa', 'little_bush_moa']);
-      survival = keystone
-        .filter(k => typeof MOA_SPECIES !== 'undefined' && !!MOA_SPECIES[k])
-        .filter(k => !focal || !focal.includes(k));
-    }
-
-    if ((!focal || !focal.length) && !survival.length) {
-      // No focus row; the guide (if open) docks straight below the goals panel.
-      const goalsH0 = this.goalsPanelHeight();
-      this._fsFocusBottomY = this.layout.fs.goalsY + goalsH0 + 24;
-      return;
-    }
-
-    // Tiles to draw: the year's rotating focus first, then the keystone survival moa
-    // (flagged so they draw distinctly, separated by a small gap).
-    const tiles = (focal || []).map(k => ({ key: k, survival: false }))
-      .concat(survival.map(k => ({ key: k, survival: true })));
-
-    // Sit the row just below the goals panel, left-aligned, clearing its backing skirt.
-    const fs = this.layout.fs;
-    const goalsH = this.goalsPanelHeight();
-    const size = 70, gap = 10;
-    let x = fs.goalsX;
-    const y = fs.goalsY + goalsH + 24;
-    let sepAdded = false;
-
-    // Lay the row out (click rects, the right column's bottom) and sign it: the tiles are
-    // cached (HudCache) and redrawn only when a highlight toggles or a count changes.
-    const laid = [];
-    let sig = `${size}|`;
-    for (const t of tiles) {
-      if (t.survival && !sepAdded) { x += gap; sepAdded = true; }   // separate the survival group
-      const active = typeof SPECIES_HIGHLIGHT !== 'undefined' && SPECIES_HIGHLIGHT.has(t.key);
-      const count = this.simulation.getCachedSpeciesCount
-        ? this.simulation.getCachedSpeciesCount(t.key)
-        : 0;
-      laid.push({ key: t.key, survival: t.survival, active, count, x });
-      sig += `${t.key}:${t.survival ? 1 : 0}${active ? 1 : 0}:${count},`;
-      this._fsFocusBtnBounds.push({ key: t.key, x, y, size, survival: t.survival });
-      x += size + gap;
-    }
-    // Where the right-column content ends, for docking the field guide below it.
-    this._fsFocusBottomY = y + size;
-
-    const x0 = laid[0].x, rowW = (x - gap) - x0;
-    HudCache.draw('focusTiles', x0 - 4, y - 4, rowW + 8, size + 8, sig, () => {
-      for (const t of laid) this._drawFocusTile(t.key, t.survival, t.active, t.count, t.x, y, size);
-    });
-  }
-
-  // One focus-species tile: frame (highlight / keystone / plain), short name, idle sprite and
-  // the live population count.
-  _drawFocusTile(key, isSurvival, active, count, x, y, size) {
-    const isMoa = (typeof MOA_SPECIES !== 'undefined' && !!MOA_SPECIES[key]);
-    const regSp = (!isMoa && typeof REGISTRY !== 'undefined' && REGISTRY.getSpecies) ? REGISTRY.getSpecies(key) : null;
-    const cfg = isMoa ? MOA_SPECIES[key] : ((regSp && regSp.config) || {});
-    const hc = cfg.highlightColor || [255, 235, 120];
-
-    if (active) {
-      fill(hc[0] * 0.25, hc[1] * 0.25, hc[2] * 0.25, 225);
-      stroke(hc[0], hc[1], hc[2]);
-      strokeWeight(3);
-    } else if (isSurvival) {
-      // Warm amber frame marks the off-focus keystone group (shown, but not a loss at 0).
-      fill(58, 42, 30, 210);
-      stroke(220, 138, 74);
-      strokeWeight(2);
-    } else {
-      fill(35, 55, 40, 200);
-      stroke(70, 110, 80);
-      strokeWeight(1);
-    }
-    rect(x, y, size, size, 10);
-
-    // Short name so a rotating focus reads (kea vs a moa).
-    const name = (isMoa ? cfg.displayName : (regSp && regSp.displayName)) || key;
-    noStroke(); fill(214, 230, 214); textAlign(CENTER, TOP); textSize(9);
-    text(name.length > 12 ? name.slice(0, 11) + '…' : name, x + size / 2, y + 4);
-
-    if (isMoa) {
-      // Idle sprite; the species' own art; generic art gets the species tint.
-      const set = (cfg.spriteSet && EntitySprites.moaVariants[cfg.spriteSet]) || EntitySprites.moa;
-      const sprite = EntitySprites.isValid(set.idle) ? set.idle : EntitySprites.moa.idle;
-      if (EntitySprites.isValid(sprite)) {
-        push();
-        imageMode(CENTER);
-        const s = Math.min(40 / sprite.width, 40 / sprite.height);
-        if (!cfg.spriteSet && cfg.tint) tint(cfg.tint[0], cfg.tint[1], cfg.tint[2]);
-        image(sprite, x + size / 2, y + size / 2 - 4, sprite.width * s, sprite.height * s);
-        pop();
-      }
-    } else {
-      // Bird focus species; its own sprite (keyed like EntitySprites.flyers), else the
-      // coloured marker fallback.
-      const birdSprite = (typeof EntitySprites !== 'undefined' && EntitySprites.flyers)
-        ? EntitySprites.flyers[key] : null;
-      if (EntitySprites.isValid(birdSprite)) {
-        push();
-        imageMode(CENTER);
-        const s = Math.min(44 / birdSprite.width, 44 / birdSprite.height);
-        image(birdSprite, x + size / 2, y + size / 2 - 4, birdSprite.width * s, birdSprite.height * s);
-        pop();
-      } else {
-        push(); noStroke();
-        fill(hc[0], hc[1], hc[2]); ellipse(x + size / 2, y + size / 2 - 2, 24, 19);
-        fill(hc[0] * 0.6 + 20, hc[1] * 0.6 + 20, hc[2] * 0.6 + 20);
-        ellipse(x + size / 2 + 7, y + size / 2 - 8, 11, 11);
-        pop();
-      }
-    }
-
-    // Live population count
-    fill(230, 245, 235);
-    noStroke();
-    textSize(16);
-    textAlign(CENTER, BOTTOM);
-    push();
-    textFont(FreckleFace);
-    text(count, x + size / 2, y + size - 2);
-    pop();
   }
 
   renderMauriCounter(x, y) {
@@ -1844,65 +1956,6 @@ class GameUI {
       vertex(cx + dx + tw, cy);
       endShape(CLOSE);
     }
-  }
-
-  // Field-guide toggle: an open-book glyph, framed while the guide is open. Sits left of
-  // the fullscreen button.
-  renderGuideButton(x, y) {
-    const size = this.layout.pauseBtnSize;
-    const isHovered = mouseX > x && mouseX < x + size &&
-                      mouseY > y && mouseY < y + size;
-    const isOpen = !!(this.game.encyclopedia && this.game.encyclopedia.open);
-
-    if (isOpen) {
-      fill(46, 78, 56);
-      stroke(120, 180, 140);
-      strokeWeight(2);
-    } else if (isHovered) {
-      fill(50, 85, 60);
-      stroke(100, 160, 120);
-      strokeWeight(2);
-    } else {
-      fill(35, 55, 40, 200);
-      stroke(70, 110, 80);
-      strokeWeight(1);
-    }
-    rect(x, y, size, size, 10);
-
-    // Open-book icon
-    const cx = x + size / 2;
-    const cy = y + size / 2;
-    const bw = 24, bh = 18;
-    stroke(190, 210, 195);
-    strokeWeight(2);
-    noFill();
-    // spine + two page fans
-    line(cx, cy - bh / 2, cx, cy + bh / 2);
-    beginShape(); vertex(cx, cy - bh / 2); vertex(cx - bw / 2, cy - bh / 2 + 3);
-    vertex(cx - bw / 2, cy + bh / 2); vertex(cx, cy + bh / 2 - 2); endShape();
-    beginShape(); vertex(cx, cy - bh / 2); vertex(cx + bw / 2, cy - bh / 2 + 3);
-    vertex(cx + bw / 2, cy + bh / 2); vertex(cx, cy + bh / 2 - 2); endShape();
-    // faint page lines
-    stroke(190, 210, 195, 120); strokeWeight(1);
-    line(cx - bw / 2 + 3, cy - 3, cx - 3, cy - 4);
-    line(cx + 3, cy - 4, cx + bw / 2 - 3, cy - 3);
-    noStroke();
-
-    // Label under the icon (small), so the toggle reads
-    fill(isOpen ? [180, 220, 190] : [150, 180, 160]);
-    textAlign(CENTER, TOP); smallTextSize(9);
-    text('Guide', cx, y + size - 13);
-  }
-
-  handleGuideButtonClick(mx, my) {
-    const x = this.layout.guideBtnX;
-    const y = this.layout.guideBtnY;
-    const size = this.layout.pauseBtnSize;
-    if (mx > x && mx < x + size && my > y && my < y + size) {
-      if (this.game.encyclopedia) this.game.encyclopedia.toggle(this.game);
-      return true;
-    }
-    return false;
   }
 
   renderFullscreenButton(x, y) {
@@ -2622,15 +2675,6 @@ class GameUI {
 
     // Section 4: Mini Map
     this.renderMiniMap(x + padding, y + 12);
-
-    // Section 5: Field guide (docked below the rest, when toggled open)
-    if (this.game.encyclopedia && this.game.encyclopedia.open) {
-      const gy = y + 12;
-      const gh = this.sidebar.y + this.sidebar.height - gy - padding;
-      this.game.encyclopedia.renderDocked(
-        x + padding, gy, this.layout.sidebarPanelWidth, gh, { translucent: false }
-      );
-    }
   }
 
   renderGoalsPanel(x, y) {
@@ -2906,6 +2950,14 @@ class GameUI {
     textAlign(LEFT, CENTER);
     text("  POPULATION", x + 10, y + 14);
 
+    // The guide's index, at the other end of the header (a species' page opens from its row).
+    smallTextSize(11);
+    textAlign(RIGHT, CENTER);
+    const _gw = textWidth('Field Guide') + 24;
+    this._guideLinkBounds = { x: x + panelWidth - _gw, y, w: _gw, h: 28 };
+    fill(this._inRect(mouseX, mouseY, x + panelWidth - _gw, y, _gw, 28) ? [225, 245, 230] : [130, 180, 145]);
+    text('Field Guide', x + panelWidth - 12, y + 14);
+
     // Panel body
     fill(30, 45, 38, 220);
     noStroke();
@@ -2987,8 +3039,8 @@ class GameUI {
 
     // Species rows (2 per row), driven by the level's species list. Render enough
     // rows for every species (plus any "Other moa"), matching the reserved height.
-    // Each row is clickable: it toggles that species' in-world highlight and
-    // gets a border in the species' highlight colour while active.
+    // Each row is clickable: its icon toggles that species' in-world highlight (a border in
+    // the species' highlight colour while active), the rest opens its page of the guide.
     const _rows = Math.max(_speciesRowCount, Math.ceil(_speciesRows.length / 2));
     const _rowW = panelWidth / 2 - 14;
     this._speciesRowBounds = [];
@@ -3058,8 +3110,8 @@ class GameUI {
     return y + panelHeight;
   }
 
-  // One clickable species population row: clicking toggles the in-world highlight; while
-  // active the row is framed in the species' colour.
+  // One clickable species population row (handleSidebarClick); while its kind is lit up on the
+  // land the row is framed in the species' colour.
   _renderSpeciesRow(x, y, w, row) {
     const rowBoxH = 32 + SMALL_TEXT_BUMP * 2;   // tracks renderStatItem's height
     if (row.key) {
@@ -3076,11 +3128,10 @@ class GameUI {
     this.renderStatItem(x, y, row.icon, row.label, row.value, row.color);
   }
 
-  // The clickable "Total eagles" row: clicking toggles the eagle highlight and plays the
-  // eagle call; framed in the eagle colour while active.
+  // The clickable "Total eagles" row, the same for the Pouākai (its call plays as it lights up).
   _renderEagleRow(x, y, w, count) {
     const rowBoxH = 32 + SMALL_TEXT_BUMP * 2;   // tracks renderStatItem's height
-    this._eagleRowBounds = { x: x - 8, y: y - 4, w: w, h: rowBoxH };
+    this._eagleRowBounds = { key: 'haasts_eagle', x: x - 8, y: y - 4, w: w, h: rowBoxH };
 
     const keys = (this.simulation.activeSpecies && this.simulation.activeSpecies.eagle) || [];
     const active = typeof SPECIES_HIGHLIGHT !== 'undefined' &&

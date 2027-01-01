@@ -333,12 +333,20 @@ class Moa extends Boid {
     // (Where hens settle a nest before they breed: mauri_quadrants.js.)
     if (this.isFemale && LEVEL_MECHANICS.livingQuadrants && !(this._homeNest && this._homeNest.alive)) return false;
     const sm = this._sim && this._sim.seasonManager;
-    if (!sm || sm.currentKey !== cal.lay) return false;
+    if (!sm) return false;
     const prog = sm.progress ?? 0;
+    // (Where the snow lies late, she lays from later in summer into autumn: QUADRANTS.layLate.)
+    const late = typeof QUADRANTS !== 'undefined' && cal.lay === 'summer' ? QUADRANTS.layLate(this.speciesKey) : null;
+    if (late) return ((sm.currentKey === 'summer' && prog >= late.from) || (sm.currentKey === 'autumn' && prog <= late.into)) && this._clutchDue();
+    if (sm.currentKey !== cal.lay) return false;
     if (prog > (cal.layTo ?? 1)) return false;
     // (Where a pair that breeds in spring stays behind, the herd in view may court from the season's
     // first day: QUADRANTS.mateEarly.)
     if (prog < (cal.layFrom ?? 0) && !(typeof QUADRANTS !== 'undefined' && QUADRANTS.mateEarly(this))) return false;
+    return this._clutchDue();
+  }
+  // Whether her next clutch is due this year.
+  _clutchDue() {
     if ((this._nextClutchYear ?? -1) <= this._yearNow()) return true;
     // (A hen the player feeds lays this year though she rests from the last, once: mechanics.tendedPair.)
     const T = this.isFemale && this._tended();
@@ -461,9 +469,10 @@ class Moa extends Boid {
     if (this.foodCheckTimer >= 60) {
       this.foodCheckTimer -= 60;
       const plants = simulation.getNearbyPlants(this.pos.x, this.pos.y, 60);
-      let edible = 0, nearFav = false, nearPlaced = false;
+      let edible = 0, nearFav = false, nearPlaced = false, thicket = 0;
       for (let i = 0; i < plants.length; i++) {
         const p = plants[i];
+        if (p.alive && p.growth >= 0.5 && p.favouredSpecies === this.speciesKey) thicket++;   // (grown up or not, it hides)
         if (!p.alive || p.matured) continue;   // a mature lancewood is out of reach: not food
         if (p.favouredSpecies === this.speciesKey) nearFav = true;
         if (p.isSpawned) nearPlaced = true;   // player-placed plant nearby
@@ -472,6 +481,8 @@ class Moa extends Boid {
       this.localFoodScore = edible * 0.125;
       this._nearFavouredPlant = nearFav;
       this._nearPlacedPlant = nearPlaced;
+      // niches.cover (Refugia): the plants of its own kind hide it, the more the better.
+      this._nicheSpot = typeof NICHES !== 'undefined' ? NICHES.spot(thicket) : 1;
     }
     
     // Get nearby entities
@@ -1148,6 +1159,11 @@ class Moa extends Boid {
       // (Pouākai see further in as the land hardens: QUADRANTS.spotPlus.)
       const plus = typeof QUADRANTS !== 'undefined' ? QUADRANTS.spotPlus() : 0;
       if (b && (canopy.biomes || ['forestRefuge']).includes(b.key)) { this.inShelter = true; this.shelterSpotFrac = Math.min(0.95, (canopy.spot ?? 0.5) + plus); }
+    }
+    
+    if (this._nicheSpot < 1) {   // (among its own kind's plants: NICHES.spot. The better cover wins.)
+      this.shelterSpotFrac = this.inShelter ? Math.min(this.shelterSpotFrac, this._nicheSpot) : this._nicheSpot;
+      this.inShelter = true;
     }
     
     for (let i = 0; i < placeables.length; i++) {

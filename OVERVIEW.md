@@ -17,6 +17,8 @@ picking up future tasks. The other docs:
   quadrants that all stay alive, what is built, and what is planned (the living plan).
 - `FREEPLAY_PLAN.md`: Free Play's design and its ecology grounding (the earlier endless mode, which
   Endless Simulation is built on).
+- `ALPINE_FLORA.md`: background alpine plants for the tops (three built, the rest planned): which grow
+  in Kahurangi, at what height, and the sources for the refugia and alpine-flora quotations.
 - `YEARS_PLAN.md`: Free Play's year structure, kea cascade and world grid (the living plan).
 - `ENDLESS_BENCH.md`: the benchmark of Endless Simulation (`tools/ecobench.js`: the real game in Node,
   played by stand-ins): what its goals, populations and tools are worth, and the tuned preset.
@@ -224,12 +226,16 @@ picking up future tasks. The other docs:
   (and, in Endless Simulation, the neighbours' real animals) past the edge of the window, which the
   tilted view shows. `YEAR_VIEW`: the view's one long move to the next quadrant at the turn of a
   year, and the old land easing into the new every fourth year. `LAND_PREP`: that new land, made a
-  little each frame over the half year before. `VIEW_ANGLE`: the 3D view's angle (Settings, the pause
-  card, **A**, **[** and **]**). None of it touches the simulation or its random numbers.
+  little each frame over the half year before. `VIEW_ANGLE`: the 3D view's angle (**[** and **]**), and
+  the Graphics Settings menu it heads (the pause card, Settings, **A**): the angle, then Graphics
+  Low / Medium / High, then High's draw style. None of it touches the simulation or its random numbers.
+- **`mauri_alpineflora.js`**; the vegetable sheep, mat daisies and edelweiss on the bare scree and the
+  open flats: scenery, placed by height with its own random stream. In Endless Simulation a quadrant
+  grows twice as many once a year there has ended with every goal met (`ALPINE_FLORA.yearDone`).
 - **`mauri_glterrain.js`**; the GPU terrain mesh, water and lighting. Can hold the next land's mesh
   ready (`prepareSteps`) and blend from one land to the next (`setMorph`).
   **`mauri_glstyles.js`**; the other looks over that same mesh (Graphics: High in Settings or
-  the pause card; **G** for Seasons or Tuhi; `?style=`), with their light bakes, overlay pass
+  the pause card's Graphics Settings; **G** for Seasons or Tuhi; `?style=`), with their light bakes, overlay pass
   and sprite-shader variant. See `TERRAIN_STYLES.md`.
   **`mauri_glbatch.js`** + **`mauri_spriteatlas.js`**; the GL sprite layer and its atlas.
   See `GL_PORT.md`.
@@ -238,7 +244,10 @@ picking up future tasks. The other docs:
 - **`mauri_UI.js`**; `GameUI`: the dials (season ring, and Free Play's avg-pop dial,
   top-right next to the goals; the Mauri dial just left of the toolbar buttons), sidebar
   (goals panel, event log, **population panel**, minimap), the **level-scoped
-  toolbar/palette**, placement preview, and tooltips.
+  toolbar/palette**, placement preview, and tooltips. In fullscreen the right-hand column is the
+  goals and the **species list** (`_renderColumn`: a picture highlights its kind on the land, the rest
+  of the row opens its guide page), and the tab on its left edge slides all but
+  the goals away (a guide page left open doesn't come back with it).
 - **`mauri_menu_art.js`**; `MenuArt`: loads & lays out a level's start-screen
   illustration (with graceful fallback if art is missing).
 - **`mauri_tutorial.js`**; `TutorialManager` + `TutorialUIMapper` + the default
@@ -254,7 +263,11 @@ picking up future tasks. The other docs:
   the files; `CREDITS.md` says where every sound came from.
   `mauri_audio_context.js` pins the audio context's sample rate and latency (loads before
   p5.sound).
-- **`mauri_encyclopedia.js`**; the gamewide Field Guide (**E**).
+- **`mauri_encyclopedia.js`**; the gamewide Field Guide (**E**, or a species' row in the list on the
+  right, which its page slides out of). A species' page has four parts: preferred habitat, favourite
+  food, how to help (lines picked for the tools the level has) and special quirk. In each, the
+  bright first line (`here`) is how the game has it; the smaller text under it (`fact`) is about the
+  real bird, from the New Zealand Birds Online page cited at the foot. Plants, land and climate are pages of plain text.
 - **`mauri_secondscreen.js`** + **`second_screen.html`**; the second screen (**Q** in play): the whole
   land as a working drawing in another tab, with every quadrant's animals, plants, nests, eggs,
   tallies and notices, the ones out of view included. The page asks over a `BroadcastChannel` and the
@@ -284,8 +297,10 @@ picking up future tasks. The other docs:
 - **`levels/level_endless_simulation.js`** (with `mauri_quadrants.js`, `mauri_crossing.js` and `mauri_niches.js`);
   Endless Simulation, the main mode, on Free Play's land and the story levels' rules: all
   four quadrants live on off-screen (`mechanics.livingQuadrants`), a few moa go on with the view
-  each year, and herds winter at glades set into the land. The main menu's Endless tab lists its rule sets
-  (`ENDLESS_SIM_RULES`: First build, Tuned, Tended, Living land, Emergent, Hard years, Refugia; Hard
+  each year, and herds winter at glades set into the land. The quadrants have names, in the order
+  the years visit them: The Tawny Uplands, Kākā Flats, Rimu Forest, The High Country
+  (`ENDLESS_SIM_PLACES`, `QUADRANTS.placeName`). Each year opens with its name, large. The main menu's Endless tab lists its rule sets
+  (`ENDLESS_SIM_RULES`: First build, Tuned, Tended, Living land, Emergent, Hard years, Refugia, Late Snow; Hard
   years is the default and the journey tile's, `?rules=` picks another; see `LIVING_WORLD_PLAN.md`). They
   switch on the self-seeding favoured plants (`mechanics.favouredSpread`), the pātōtara patch as the
   berry cache whose grown berries feed any moa well (`mechanics.berryPatch`), kea raids that go by
@@ -300,7 +315,10 @@ picking up future tasks. The other docs:
   Scramble that seeds young trees (`mechanics.scrambleSeeds`); and, under Refugia, trees that stand
   or die on their own ground when the ice moves (`livingQuadrants.trueGround`), a Forest Seed spread by
   the kākā and kōkako there (`forestSeed.birds`), and `mauri_niches.js` (`mechanics.niches`): what
-  each kind needs, visitors who stay if they find it, and the next ice shown while placing. Other levels don't use any of it.
+  each kind needs, visitors who stay if they find it, its own kind's plants as cover from the Pouākai
+  (`niches.cover`), and the next ice shown while placing; with a land whose sea and ice go by the
+  year (`worldGrid.steady`, `TerrainGenerator._steady`) and cold that climbs yearly (`mechanics.climateDrift`); and, under Late Snow, high quarters with ways
+  of their own (`livingQuadrants.high`). Other levels don't use any of it.
   The endless levels' start screen also sets the start zoom (`START_ZOOM` in `mauri_sketch.js`),
   which goes with the seed. A kind gone from the quadrant in view, and one bush moa out-competing
   the other at a year's start, are said large over the land (`QUADRANTS._watchKinds`,

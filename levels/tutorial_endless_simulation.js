@@ -4,6 +4,8 @@
 // levels/tutorial_freeplay_kahurangi.js), read from its script, so a change there changes both.
 // (It had five tips of its own until 2026-12-16; they are in git history.) A few are told
 // this mode's way, over the top of the first level's:
+//   - The opening. es_refugia sets the place and time first (a northern refuge as the ice
+//     advances), then leads into the first level's opening shot, fp_speargrass.
 //   - The kea's berries. Where the pātōtara patch is the Berry Cache (mechanics.berryPatch), the
 //     "BERRIES!" tip answers a patch set down (or sprouted, where only a sprouted patch draws kea),
 //     in the Year of the Kea; Strongbeak then tells of pātōtara and the kea taking a nest, not the
@@ -35,6 +37,26 @@ const esName = (game, k) => ({ upland_moa: 'upland moa', little_bush_moa: 'bush 
   (k && game._freeplaySpeciesName ? game._freeplaySpeciesName(k) : 'focus species');
 
 const TIPS = Object.assign({}, FP, {
+  // ---------- The opening: a refuge in the north, as the ice advances ----------
+  // The quotation is word for word from C. J. Burrows, "Alpine Grasslands", in G. A. Knox (ed.),
+  // The Natural History of Canterbury (Reed, 1969), p. 138; how it stands today: ALPINE_FLORA.md.
+  es_refugia: {
+    id: 'es_refugia',
+    trigger: FP.fp_speargrass.trigger,
+    title: "A refuge in the north",
+    content: [
+      "\"With the onset of more frigid conditions during later ice advances there were extinctions " +
+      "in the central South Island and numbers of species were confined to refugia in the north and south.\"",
+      "C. J. Burrows, Natural History of Canterbury (1969)",
+      "",
+      "Kahurangi is one of those refuges in the north, and the ice is advancing."
+    ],
+    guidePosition: 'center',
+    nextTip: 'fp_speargrass', pauseGame: true, showOnce: true, priority: 1
+  },
+  // The first level's opening shot follows it (there, the year's start brings it up).
+  fp_speargrass: Object.assign({}, FP.fp_speargrass, { trigger: { type: TRIGGER_TYPE.IMMEDIATE } }),
+
   // A Berry Cache, or a pātōtara patch that draws kea as it's set down.
   fp_kea_berries: Object.assign({}, FP.fp_kea_berries, {
     trigger: {

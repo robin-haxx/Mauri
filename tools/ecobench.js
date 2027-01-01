@@ -10,6 +10,8 @@
 //   node tools/ecobench.js report --name baseline          (who does how well; --by variant,player)
 //   node tools/ecobench.js detail --name baseline          (where the skill tells: goals, herds, the land)
 //   node tools/ecobench.js away --name tend                (what became of each quadrant while you were gone)
+//   node tools/ecobench.js compare --name niche1 --pairs "react>react+niche"   (one player against another, seed by seed)
+//   node tools/ecobench.js niches --name niche1            (Refugia: who has food enough, who laid, who stayed)
 //
 // Each run is its own Node process with the real game in it (tools/node_game.js); as many go at
 // once as there are cores to spare. Results: _bench/<name>.jsonl, a line for each run (the folder
@@ -126,7 +128,12 @@ function play({ seed, player, years, set: changes = {}, hook = null, rules = nul
     const food = s2.plants.filter(p => p.alive && !p.matured && !p.dormant && p.growth > 0.5 && !p.winterInedible).length;
     const fav = {}; for (const p of s2.plants) if (p.alive && p.favouredSpecies && !p.matured) bump(fav, p.favouredSpecies);
     const nests = {}; for (const n of s2.nestingSites) if (n.alive) bump(nests, (n.playerMade ? 'made ' : '') + n.forSpecies);
-    return { i: q.i, n: QUADRANTS._counts(s2), born, died: QD[q.i] || {}, hungry, food, plants: s2.plants.length, fav, nests,
+    // (Under Refugia: how many of each kind there have food enough within reach, and how many are there.)
+    const room = {};
+    if (NICHES.on()) for (const a of moa.concat(...['kea', 'kaka', 'kokako', 'kakapo'].map(k => (s2.otherEntities[k] || []).filter(b => b.alive && !b._away)))) { const o = room[a.speciesKey] || (room[a.speciesKey] = [0, 0]); o[1]++; if (NICHES.room(s2, a).ok) o[0]++; }
+    // (And how many are hidden among their own plants: NICHES.spot, a Pouākai seeing half as far or less.)
+    const hid = {}; for (const m of moa) if (NICHES.PLANT[m.speciesKey]) { const o = hid[m.speciesKey] || (hid[m.speciesKey] = [0, 0]); o[1]++; if (NICHES.hidden(m)) o[0]++; }
+    return { i: q.i, room, hid, settled: q.settled || 0, passed: q.passed || 0, n: QUADRANTS._counts(s2), born, died: QD[q.i] || {}, hungry, food, plants: s2.plants.length, fav, nests,
       sown: s2.plants.filter(p => p.alive && p.sown).length, stands: s2.placeables.filter(p => p.alive && p.def && p.def.matureAfterYears).length,
       young: moa.filter(m => !m.canMateByAge()).length, eagles: s2.countAliveEagles() };
   }));
@@ -240,6 +247,7 @@ async function runAll(name, jobs, { procs = Math.max(1, os.cpus().length - 2) } 
   });
   await Promise.all(Array.from({ length: procs }, async () => { while (await next()); }));
   console.log(`${name}: done, ${done} played, ${bad} failed, ${((Date.now() - t0) / 60000).toFixed(1)} min`);
+  if (bad) process.exitCode = 1;   // (a bench with holes in it must not pass for a whole one)
 }
 
 const range = (s) => String(s).split(',').flatMap(p => { const [a, b] = p.split('-').map(Number); return b ? Array.from({ length: b - a + 1 }, (_, i) => a + i) : [a]; });
@@ -320,7 +328,62 @@ function report(name, by = ['variant', 'player']) {
   }
 }
 
-module.exports = { play, read, summary, mean, med, range, OUT };
+// Two ways of playing on the same seeds, one against the other: what the second gains over the first,
+// seed by seed, and how sure that is (the middle 90% of 4000 redrawings of the seeds: a gain whose
+// range has nought in it is no more than luck might give).
+//   node tools/ecobench.js compare --name niche1 --pairs "react>react+niche,react+scatter>react+niche"
+//   (a side is a player, or variant/player)
+const MEASURES = [
+  ['years lived', r => r.survived],
+  ['goals met', r => r.years.flatMap(y => y.goals).filter(g => g.at != null).length],
+  ['% goals met', r => { const g = r.years.flatMap(y => y.goals); return g.length ? g.filter(x => x.at != null).length / g.length * 100 : 0; }],
+  // (Of the land as each year closes, over the years both lived.)
+  ['the year\'s moa', (r, n) => mean(r.years.slice(0, n).map(y => (y.close || {})[y.moa] || 0))],
+  ['its bird', (r, n) => mean(r.years.slice(0, n).filter(y => y.bird).map(y => (y.close || {})[y.bird] || 0))],
+  ['zone moa, land', (r, n) => mean(r.years.slice(0, n).map(y => (y.world.upland_moa || 0) + (y.world.little_bush_moa || 0)))],
+  ['all moa, land', (r, n) => mean(r.years.slice(0, n).map(y => Object.keys(y.world).filter(k => /moa/.test(k)).reduce((a, k) => a + y.world[k], 0)))],
+  ['forest birds, land', (r, n) => mean(r.years.slice(0, n).map(y => (y.world.kaka || 0) + (y.world.kokako || 0)))],
+  ['mauri earned/yr', (r, n) => mean(r.years.slice(0, n).map(y => y.earned))],
+  ['mauri spent/yr', (r, n) => mean(r.years.slice(0, n).map(y => y.spent))],
+  ['score', r => r.score]
+];
+function compare(name, pairs) {
+  const runs = read(name), first = runs[0] && runs[0].variant;
+  const side = (k) => { const i = k.indexOf('/'), v = i < 0 ? first : k.slice(0, i), p = i < 0 ? k : k.slice(i + 1); return new Map(runs.filter(r => r.variant === v && r.player === p).map(r => [r.seed, r])); };
+  let q = 12345; const rnd = () => (q = (Math.imul(q, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff;
+  for (const pair of pairs) {
+    const [a, b] = pair.split('>'), A = side(a), B = side(b), seeds = [...A.keys()].filter(k => B.has(k));
+    console.log(`\n${b}  against  ${a}   (${seeds.length} seeds)`);
+    if (!seeds.length) continue;
+    for (const [what, of] of MEASURES) {
+      const va = [], vb = [], d = [];
+      for (const k of seeds) { const x = A.get(k), y = B.get(k), n = Math.max(1, Math.min(x.years.length, y.years.length)); va.push(of(x, n)); vb.push(of(y, n)); d.push(vb[vb.length - 1] - va[va.length - 1]); }
+      const m = []; for (let i = 0; i < 4000; i++) { let t = 0; for (let j = 0; j < d.length; j++) t += d[(rnd() * d.length) | 0]; m.push(t / d.length); }
+      m.sort((x, y) => x - y);
+      const lo = m[200], hi = m[3799];
+      console.log('  ' + what.padEnd(20) + mean(va).toFixed(1).padStart(8) + ' -> ' + mean(vb).toFixed(1).padStart(7) + '   gain ' + (mean(d) >= 0 ? '+' : '') + mean(d).toFixed(2).padEnd(7) + ` (${lo.toFixed(1)} to ${hi.toFixed(1)})` + (lo > 0 || hi < 0 ? '  *' : ''));
+    }
+  }
+}
+// What the niches come to, player by player: who has food enough, what killed the moa, whether hens laid,
+// and what became of those passing through.
+function niches(name) {
+  const runs = read(name), f = (x, d = 0, w = 8) => (Number.isFinite(x) ? x.toFixed(d) : '-').padStart(w);
+  console.log('variant / player'.padEnd(28) + 'fed: moa    year\'s     kea    kaka  kokako | starved  hunted | hens  nested    laid hatched | settled   of all | trees  sown');
+  for (const v of [...new Set(runs.map(r => r.variant))]) for (const p of [...new Set(runs.map(r => r.player))]) {
+    const R = runs.filter(r => r.variant === v && r.player === p); if (!R.length) continue;
+    const ys = R.flatMap(r => r.years.filter(y => !y.lost && y.quads)), sum = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0);
+    const fed = (keys) => { let ok = 0, n = 0; for (const y of ys) for (const q of y.quads) for (const k of Object.keys(q.room || {})) if (keys(k, y, q)) { ok += q.room[k][0]; n += q.room[k][1]; } return n ? ok / n * 100 : NaN; };
+    const per = (g) => mean(ys.map(g)), last = R.map(r => r.years.filter(y => y.quads).slice(-1)[0]).filter(Boolean);
+    const settled = last.map(y => y.quads.reduce((a, q) => a + (q.settled || 0), 0)), passed = last.map(y => y.quads.reduce((a, q) => a + (q.passed || 0), 0));
+    console.log((v + ' / ' + p).padEnd(28) + f(fed(k => /moa/.test(k))) + f(fed((k, y, q) => k === y.moa && q.i === y.quad), 0, 10) + f(fed(k => k === 'kea')) + f(fed(k => k === 'kaka')) + f(fed(k => k === 'kokako'))
+      + ' |' + f(per(y => y.starved[y.moa] || 0), 2) + f(per(y => y.hunted[y.moa] || 0), 2) + ' |' + f(per(y => y.hens), 1, 5) + f(per(y => Math.min(y.hens, y.homes * 2)), 1) + f(per(y => y.laid[y.moa] || 0), 1) + f(per(y => y.hatched[y.moa] || 0), 1)
+      + ' |' + f(mean(settled), 1) + f(sum(settled) / Math.max(1, sum(settled) + sum(passed)) * 100, 0) + '% |' + f(per(y => mean(y.quads.map(q => (y.trees || 0)))), 0, 6) + f(per(y => y.quads.reduce((a, q) => a + q.sown, 0)), 0, 6));
+  }
+  console.log('(fed: % with food enough in reach as each year closes, the whole land; year\'s: the year\'s moa in view. The middle columns: the year\'s moa in view, a year. settled: visitors a run.)');
+}
+
+module.exports = { play, read, summary, mean, med, range, compare, niches, OUT };
 
 if (process.argv[2] === '--one') {
   process.on('message', (job) => { const r = play(job); process.send(r, () => process.exit(0)); });
@@ -337,5 +400,7 @@ if (process.argv[2] === '--one') {
   } else if (process.argv[2] === 'report') report(a.name || 'try', a.by ? a.by.split(',') : undefined);
   else if (process.argv[2] === 'detail') detail(a.name || 'try');
   else if (process.argv[2] === 'away') away(a.name || 'try');
+  else if (process.argv[2] === 'compare') compare(a.name || 'try', (a.pairs || '').split(',').filter(Boolean));
+  else if (process.argv[2] === 'niches') niches(a.name || 'try');
   else console.log('node tools/ecobench.js run|report --name <plan>');
 }

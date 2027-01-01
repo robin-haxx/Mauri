@@ -1,7 +1,7 @@
 // ============================================================================
 // NICHES: what each kind needs to stay, those passing through, and what the next ice will leave
 // ============================================================================
-// Endless Simulation's Refugia rules (levels/level_endless_simulation.js). Four things, all read from
+// Endless Simulation's Refugia rules (levels/level_endless_simulation.js). Five things, all read from
 // what already drives the land and its animals, so that what the player is told is the cause itself:
 //
 //   needs      An animal has room where its share of the food within reach is enough: `each` plants.
@@ -10,6 +10,8 @@
 //              with every moa there, but a favoured plant feeds its own kind alone: that is a niche,
 //              and planting one makes room for that kind whoever else is about. To breed it needs a
 //              mate near, its season, and (moa) a nest. (mechanics.niches { each })
+//   cover      The plants of its own kind hide a moa from the Pouākai, the more the better, whether the
+//              player is there or not. (niches.cover)
 //   visitors   Some animals only pass through the quadrant in view, of the kinds the player can make a
 //              home for (upland and little bush moa, kākā, kōkako, kea): one from next door in spring,
 //              summer and autumn, where a neighbour has some to spare; one drawn by what the player
@@ -119,6 +121,23 @@ const NICHES = {
     return { ok: want <= 0, short, cap: this.capacity(key, F, n), here: n.own + 1 };
   },
   PLANT: { upland_moa: 'speargrass', little_bush_moa: 'lancewood' },
+  // ---- Cover ----------------------------------------------------------------------------------------------
+  // A niche hides its own kind as well as feeding it (niches.cover { from, full, spot }): with `from` or
+  // more grown plants of its own about it (within 60: Moa's look at the food near it, once a second), a
+  // Pouākai sees a moa only from nearer to, down to `spot` of its reach among `full` of them. In view or
+  // out of it: what the player plants goes on keeping its kind through the years they are away.
+  // Returns that share of a Pouākai's reach; 1: no cover.
+  spot(n) {
+    const C = n > 0 && (this.cfg() || {}).cover;
+    return !C || n < (C.from ?? 3) ? 1 : 1 - (1 - (C.spot ?? 0.3)) * Math.min(1, n / (C.full ?? 8));
+  },
+  // How many plants of its own stand about (x, y), as a moa there counts them; and whether one is well hidden.
+  thicket(s, key, x, y) {
+    let n = 0;
+    for (const p of s.getNearbyPlants(x, y, 60)) if (p.alive && p.growth >= 0.5 && p.favouredSpecies === key) n++;
+    return n;
+  },
+  hidden(m) { return (m._nicheSpot ?? 1) <= 0.5; },
   // Whether the player can make a home for this kind, with a plant or trees of its own. Only these come
   // to look a place over; the other moa, who share what grows wild, move house as they always have.
   hosts(key) { return !!(this.PLANT[key] || this.KINDS[key]); },
@@ -159,6 +178,10 @@ const NICHES = {
     out.push({ ok: own.length > 0 && fed >= own.length / 2, text: what, now: own.length ? `${fed} of ${own.length} have it` : 'none here' });
     const keeps = this.flockRoom(s, key);
     if (keeps != null) out.push({ ok: own.length <= keeps, text: `Forest for a flock: ${this.cfg().flock.trees} trees to a bird`, now: `${own.length} here, room for ${keeps}${own.length > keeps && !(this._game().freeplayFocus || []).includes(key) ? ': some will leave' : ''}` });
+    if (moa && plant && this.cfg().cover) {
+      const hid = own.filter(a => this.hidden(a)).length;
+      out.push({ ok: own.length > 0 && hid >= own.length / 2, text: `Cover from Pouākai: ${this.cfg().cover.full ?? 8} ${plant} round it`, now: own.length ? `${hid} of ${own.length} well hidden` : '' });
+    }
     const grown = (a) => moa ? a.canMateByAge() : a.mature, hens = own.filter(a => a.isFemale && grown(a)), cocks = own.filter(a => !a.isFemale && grown(a));
     const pairs = hens.filter(h => cocks.some(c => !(moa && h._isKin && h._isKin(c)))).length;
     out.push({ ok: pairs > 0, text: moa ? 'A mate that isn\'t its kin' : 'A mate', now: `${hens.length} female, ${cocks.length} male` });
@@ -169,9 +192,11 @@ const NICHES = {
     const cal = this._calendar(key), F = (LEVEL_MECHANICS.fedClutch || {})[key];
     if (cal) {
       const best = { kaka: `surest with ${F && F.trees || 5} trees you planted near`, kokako: `surest with ${F && F.trees || 5} trees you planted near`,
-                     kakapo: 'only in a mast year', kea: 'at a berry patch' }[key];
-      const now = this._game().seasonManager.currentKey === cal.lay && (key !== 'kakapo' || !!s.mastYear);
-      out.push({ ok: now, text: `Lays in ${cal.lay}${best ? `, ${best}` : ''}`, now: '' });
+                     kakapo: QUADRANTS.boom() ? 'only in a mast year, surest after a Rimu Scramble' : 'only in a mast year', kea: 'at a berry patch' }[key];
+      const at = this._game().seasonManager, late = QUADRANTS.layLate(key);   // (late snow: from later in summer into autumn)
+      const now = late ? (at.currentKey === 'summer' && at.progress >= late.from) || (at.currentKey === 'autumn' && at.progress <= late.into)
+        : at.currentKey === cal.lay && (key !== 'kakapo' || !!s.mastYear);
+      out.push({ ok: now, text: `Lays in ${late ? 'late summer and autumn' : cal.lay}${best ? `, ${best}` : ''}`, now: '' });
     }
     return out;
   },
@@ -195,7 +220,7 @@ const NICHES = {
   },
   tellCome(s, a, side) {
     const why = a._visit.why === 'drawn' ? `, drawn by what you planted` : '';
-    s.game.addNotification(`${QUADRANTS._A(a.speciesKey)} is looking for a home, from the ${side}${why}.`, 'info');
+    s.game.addNotification(`${QUADRANTS._A(a.speciesKey)} is looking for a home, from ${QUADRANTS.said({ i: a._visit.from }) || 'the ' + side}${why}.`, 'info');
   },
 
   // Once a second, in every quadrant: each visitor there stays, goes home, or looks on.
@@ -432,6 +457,10 @@ const NICHES = {
       if (!game._speciesUsable(key)) continue;
       const F = this.food(s, key, x, y), n = this.sharers(s, key, x, y), was = this.capacity(key, F, n), will = this.capacity(key, { all: F.all, own: F.own + adds[key] }, n);
       out.push({ text: `${this._cap(this._name(key))}: food for ${was}${will > was ? ` → ${will}` : ''}${type === 'patotara' ? ' once sprouted' : ''}, ${n.own || 'none'} here`, tone: will > n.own ? 'good' : 'low' });
+      if (this.PLANT[key] === type && C.cover) {
+        const full = C.cover.full ?? 8, t = this.thicket(s, key, x, y), to = t + (def.plantSpawnCount || 4);
+        out.push({ text: `Cover from Pouākai: ${Math.min(t, full)}${t < full ? ` → ${Math.min(to, full)}` : ''} of ${full} ${type}`, tone: to >= full ? 'good' : 'low' });
+      }
     }
     return out;
   },
@@ -488,9 +517,9 @@ const NICHES = {
     let w = 0;
     for (const l of lines) w = Math.max(w, textWidth(l.text));
     w += pad * 2;
-    // (Inside what is in view, and clear of the goals' column in full screen.)
-    const h = lh * lines.length + pad * 1.4, Z = CONFIG.viewZoom || 1, fs = g.ui && g.ui.layout && g.ui.layout.fs;
-    const from = Math.max(0, -CONFIG.viewX / Z) + 4, end = CONFIG.fullscreen && fs ? fs.goalsX - 20 : CONFIG.gameAreaWidth;
+    // (Inside what is in view, and clear of the right-hand column in full screen.)
+    const h = lh * lines.length + pad * 1.4, Z = CONFIG.viewZoom || 1;
+    const from = Math.max(0, -CONFIG.viewX / Z) + 4, end = CONFIG.fullscreen && g.ui ? g.ui.columnLeft(CONFIG.viewY + Math.max(4, y - h / 2) * Z) - 8 : CONFIG.gameAreaWidth;
     const W = Math.min(g.terrain.mapWidth, (end - CONFIG.viewX) / Z) - 4;
     let left = x + gap;
     if (left + w > W) left = x - gap - w;
@@ -589,6 +618,7 @@ const NICHES = {
     }
     if (!this._said || this._said.a !== a || frameCount - this._said.f > 30) this._said = { a, f: frameCount, r: this.room(s, a) };
     const r = this._said.r;
-    return [r.ok ? `food in reach for ${r.cap}, ${r.here} here` : `short of food: wants ${this.shortOf(a.speciesKey, r)}`];
+    return [r.ok ? `food in reach for ${r.cap}, ${r.here} here` : `short of food: wants ${this.shortOf(a.speciesKey, r)}`]
+      .concat(this.PLANT[a.speciesKey] && this.hidden(a) ? [`hidden among the ${this.PLANT[a.speciesKey]}`] : []);
   }
 };

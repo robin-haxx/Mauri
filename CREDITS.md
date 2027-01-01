@@ -1,7 +1,7 @@
-# Credits: sound
+# Credits: sound and the Field Guide
 
-Where every sound in `audio/` comes from. Keep this file up to date when a sound is added or
-replaced; `npm run build` copies it into `dist/` so it ships with the game.
+Where every sound in `audio/` comes from, and the Field Guide's facts about birds. Keep this file up
+to date when a sound or a species page is added or replaced; `npm run build` copies it into `dist/` so it ships with the game.
 
 ## Touch sounds (the player's own interactions)
 
@@ -67,3 +67,23 @@ recorded in the repository. **To be filled in by the project owner.**
 | `kaka_south_island.mp3` | kākā voice | *to be filled in* |
 | `kokako_song.mp3`, `kokako_alarmed.mp3` | kōkako voice | *to be filled in* |
 | `kakapo_female.mp3`, `kakapo_male_boom.mp3`, `kakapo_male_territorial.mp3` | kākāpō voice | *to be filled in* |
+
+## The Field Guide's facts about birds
+
+The facts on each species' page are in our own words, from its page on **New Zealand Birds Online**
+(<https://www.nzbirdsonline.org.nz>), read in December 2026. The brighter first line under a
+heading is about the game, not the bird. All are *in* Miskelly, C.M. (ed.) *New Zealand Birds Online*.
+
+| Page | Source |
+| --- | --- |
+| Upland Moa | Szabo, M.J. 2013 [updated 2022]. *Upland moa \| moa pukepuke*. <https://www.nzbirdsonline.org.nz/species/upland-moa> |
+| Little Bush Moa | Szabo, M.J. 2013 [updated 2022]. *Little bush moa \| moariki*. <https://www.nzbirdsonline.org.nz/species/little-bush-moa> |
+| South Island Giant Moa | Szabo, M.J. 2013 [updated 2022]. *South Island giant moa \| moa nunui*. <https://www.nzbirdsonline.org.nz/species/south-island-giant-moa> |
+| Stout-legged Moa | Szabo, M.J. 2013 [updated 2022]. *Stout-legged moa \| moa hakahaka*. <https://www.nzbirdsonline.org.nz/species/stout-legged-moa> |
+| Heavy-footed Moa | Szabo, M.J. 2013 [updated 2022]. *Heavy-footed moa \| moa waewae taumaha*. <https://www.nzbirdsonline.org.nz/species/heavy-footed-moa> |
+| Crested Moa | Szabo, M.J. 2013 [updated 2022]. *Crested moa \| moa koukou*. <https://www.nzbirdsonline.org.nz/species/crested-moa> |
+| Pouākai | Szabo, M.J. 2013 [updated 2026]. *Haast's eagle*. <https://www.nzbirdsonline.org.nz/species/haasts-eagle> |
+| Kea | Kemp, J. 2013 [updated 2021]. *Kea*. <https://www.nzbirdsonline.org.nz/species/kea> |
+| Kākā | Moorhouse, R.J. 2013 [updated 2025]. *Kākā \| Kaka*. <https://www.nzbirdsonline.org.nz/species/kaka> |
+| Kākāpō | Elliott, G.P. 2013 [updated 2025]. *Kākāpō \| Kakapo*. <https://www.nzbirdsonline.org.nz/species/kakapo> |
+| Kōkako | Szabo, M.J. 2013 [updated 2022]. *South Island kokako \| kōkā*. <https://www.nzbirdsonline.org.nz/species/south-island-kokako> |

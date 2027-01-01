@@ -91,6 +91,12 @@ const EntitySprites = {
   butterfly: {
     fly: []
   },
+  // The plants of the scree (mauri_alpineflora.js): two of each, plain and in flower. Placeholders.
+  alpine: {
+    vegetable_sheep: { plain: [], flower: [] },
+    mat_daisy:       { plain: [], flower: [] },
+    edelweiss:       { plain: [], flower: [] }
+  },
   loaded: false,
   loadAttempted: false,
   
@@ -204,6 +210,10 @@ const EntitySprites = {
       const n = String(i).padStart(2, '0');
       this.butterfly.fly.push(loadImage(`${spritePath}Butterfly/butterfly_${n}.png`, () => {},
         () => console.warn(`Could not load butterfly_${n}.png`)));
+    }
+    for (const art in this.alpine) for (const v of [1, 2]) for (const [state, end] of [['plain', ''], ['flower', '_flower']]) {
+      this.alpine[art][state].push(loadImage(`${spritePath}Alpine/${art}_${v}${end}.png`, () => {},
+        () => console.warn(`Could not load Alpine/${art}_${v}${end}.png`)));
     }
 
     this.loaded = true;

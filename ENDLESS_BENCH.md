@@ -4,11 +4,12 @@ What hundreds of automatic runs say about Endless Simulation's goals, its popula
 player's tools are worth, and the preset built from them. Sits beside `LIVING_WORLD_PLAN.md` (the
 mode's plan). The tool is `tools/ecobench.js`.
 
-**Status (2026-12-23):** the main menu's Endless tab offers seven rule sets, each built on the one before:
+**Status (2027-01-01):** the main menu's Endless tab offers eight rule sets, each built on the one before:
 **First build** (the default: the mode as it was, apart from the fixes in section 5), **Tuned**
 (sections 1 to 4), **Tended**, **Living land** (section 7), **Emergent** (section 8) and **Hard
-years** (sections 10 to 14; the default, and the journey's), and **Refugia** (section 15). The tab marks the last one
-chosen; `?rules=tuned` (or `first`, `tended`, `living`, `emergent`, `hard`, `refugia`) picks one for a single visit. The old Endless and the story levels are unchanged. Thirty-year runs of Living land
+years** (sections 10 to 14; the default, and the journey's), **Refugia** (sections 15 and 16) and **Late Snow**
+(section 17: Refugia with its high quarters eased). The tab marks the last one
+chosen; `?rules=tuned` (or `first`, `tended`, `living`, `emergent`, `hard`, `refugia`, `latesnow`) picks one for a single visit. The old Endless and the story levels are unchanged. Thirty-year runs of Living land
 and Emergent, beside two of the user's own 22-year runs, are in section 9. Stats exports now name
 the rule set.
 
@@ -662,17 +663,235 @@ The stand-ins who play, seeds 61-68, 10 years:
   If planting for the ice should pay more than that, it is the next thing to tune.
 - Eight seeds are few: a run or two lost, or five points of goals, is about what they move alone.
 
-## 16. Running it
+## 16. Refugia: steadier years, and whether niches pay (`niche1`, `cover1`, `cover2`, `niche2`, `niche2long`)
+
+2026-12-31, the user: rein the sea and the ice in a little, so the climate's difficulty climbs more predictably;
+find out whether thinking in niches pays; change what needs it; bench again. All of it is in Refugia only.
+
+**The land and the cold** (`steadyLand`, `climate`; `tools/landspread.js`, 60 seeds). Each quarter starts from a
+share of sea or ice set by the year, and the seed moves it a few points and draws where it lies.
+
+| Middle seed (a tenth of the way in from either end) | Before | After |
+|---|---|---|
+| Scree and ice, north-east, years 1-4 | 19% (3-48) | 19% (13-23) |
+| Same, years 5-8 | 41% (12-77) | 33% (25-35) |
+| Same, years 9-12 | 55% (25-86) | 45% (36-46) |
+| Same, year 13 on | 65% (34-91) | 54% (46-55) |
+| Sea, north-west, years 9-12 | 26% (21-43) | 24% (22-27) |
+| Cold, years 1 to 10 | .00 .03 .10 .04 .33 .47 .13 .74 .85 .19 | .00 .01 .06 .11 .17 .26 .38 .43 .47 .59 |
+| Biggest drop in cold from one year to the next | .75 | .06 |
+
+**The players.** One with quick hands (**react**: storms, food, raids); the same who also makes niches
+(**react+niche**: looks at what each kind is short of, and plants for it where it lives, on ground that outlasts the
+ice); and the same who buys the same things at the same moments and sets them down anywhere
+(**react+scatter**), which is what the spending is worth without the thought. Then **good**, who has every skill and
+founds nests, with niches or scatter on top. Seeds 401-416, 9 years. Round 1 is the steadied land; round 2 adds *cover*.
+
+| 9 years, 16 seeds | Goals met, round 1 / 2 | Score | The year's moa | All moa in the land |
+|---|---|---|---|---|
+| Nobody | 16% / not run again | 599 | | |
+| react | 36% / 34% | 1384 / 1360 | 4.7 / 4.7 | 25 / 26* |
+| react+scatter | 41% / 44% | 1400 / 1451 | 5.2 / 5.3 | 27 / 28 |
+| react+niche | 57% / 61% | 1614 / 1689* | 5.6 / 6.6* | 29 / 33* |
+| good | 62% / 67%* | 1653 / 1727* | 5.8 / 6.5* | 29 / 33* |
+| good+scatter | not run / 65% | 1713 | 6.3 | 31 |
+| good+niche | 62% / 63% | 1663 / 1697 | 6.0 / 6.9* | 30 / 33* |
+
+(\* round 2 differs from round 1 by more than the seeds move it: the middle 90% of resampled seeds leave out nought. This said 95% until 2027-01-01; the tool has always given 90%. Read at 95%, good's gain in goals from cover is no longer certain; nothing else said here changes.)
+
+- **Niches pay for a player who only reacts.** Round 2: 7.1 more goals in nine years than react (5.9 to 8.4), and 4.7
+  more than the same spending set down anywhere (3.4 to 5.9). So it is the thought that pays, not the planting. Round 1
+  already said so (5.4 and 4.4). What cover added is moa: over scatter, 5.4 more of the two zone moa in the
+  land, where round 1 had 2.0.
+- **They don't pay on top of good play.** good+niche meets no more goals than good (0.8 fewer, -1.9 to 0.2) and
+  spends 52 more mauri a year. Good play already plants two patches by the herd to found a nest, and since
+  round 2 those hide it too: good itself gained 1.2 goals (0.1 to 2.3).
+- **What was wrong after round 1.** A herd left at five or six was about three when its quarter came round again,
+  whoever played. Out of view the Pouākai took 1.3 to 2.8 of a quarter's own moa a year, hunger 0.1, and planting changed neither.
+- **What was changed: a niche hides its kind** (`niches.cover`). From three of its own plants near it a moa is
+  harder to see, and at eight (two patches) a Pouākai sees it only within a quarter of its reach, in view or out. In round 2
+  a planner's herd opens at 4.1 when its quarter comes round again, years 5-8 (3.2 before), good's at 4.0 (3.1); react's, who plants
+  nothing, at 2.5 (2.7). `cover1` and `cover2` (seeds 421-426, 6 years) tried six plants for eight, and
+  longer-lived speargrass: no telling them apart, so eight, as a nest takes.
+- **It makes nothing easier for a player who doesn't plant.** A land nobody plays is the same with it on, animal for
+  animal (2 seeds); with it off, round 1 is replayed exactly (4 runs; `niche2same`).
+- **Upland moa gain least by it.** Away from the player 11-16% of a planner's are well hidden, against 35-49% of the
+  little bush moa, and they are still hunted at 0.5 a head a year (0.57 unplanted; little bush moa 0.30, from 0.42).
+- **Seeds differ less.** The spread of the good player's score over the 16 seeds: 106 on the old land, 92 steadied, 58 with cover.
+
+**Sixteen years** (`niche2long`, 6 seeds): the game now, and as it was before any of this.
+
+| Goals met | Years 1-4 | 5-8 | 9-12 | 13-16 | Years lived |
+|---|---|---|---|---|---|
+| Before, good+niche | 61% | 59% | 42% | 45% | 15.5 |
+| Now, good+niche | 75% | 62% | 57% | 55% | 16.0 |
+| Before, react+niche | 58% | 59% | 61% | 55% | 15.8 |
+| Now, react+niche | 57% | 73% | 56% | 48% | 16.0 |
+
+- The good player meets 5.0 more goals (1.7 to 8.8) and now slides a little each loop where it fell off after year 8. The
+  one who only reacts and plans is no different in goals (+0.2, -3.7 to 3.5), with 4.1 more moa. Forest birds went up
+  for the first (+8) and down for the second (-5), and neither way in round 2's 16 seeds.
+- Six seeds are few, and one loop's goals still differ by 10 to 20 points between them, as before.
+
+**The High Country** (eased since, in Late Snow: section 17). Goals by year, good, round 2: 65 79 86 **46** 54 79 92 **42** 71. Its years (4, 8,
+12 and 16) fall to about 40% from 80 to 90 the year before, and did before any of this. In round 2
+a chick at a founded nest is met there in 0-31% of years, against 50-94% in the two western quarters, though the nest is
+founded; and the herd ends year 8 at about three. That is now the biggest swing in a run, and it is the quarter's doing, not the
+climate's. A player who arrives with more than 120 mauri hatches that chick 21-32% of the time, with less 5-6%
+(the players differ in other ways too). Also: in year 1 hardly anyone met "a chick at a nest you founded" (5 runs of 224); that was
+mostly a fault in the stand-in, since put right (end of section 17).
+
+## 17. Late Snow: the high quarters eased (`snow1` to `snow4long`)
+
+2027-01-01, the user: a new iteration of the mode, for easing, and another round. **Late Snow** is a rule set of its own on
+top of Refugia, which stays as section 16 left it. It eases the fourth quarter (the dial `highCountry`) and, since its second round the same
+day, the first quarter's laying (`tawnyUplands`); both go through `livingQuadrants.high`. The first round comes first here; the
+second is at the end of the section, with **corrected figures for good and good+niche**.
+
+**Why its years fell to 40%.** Four causes, traced hen by hen:
+
+- *The herd was gone before the player came.* Six upland moa open the run there, and its two Pouākai take about two a year
+  for the three years the view is elsewhere: 2.3 were left on average (6 seeds). Hunger took next to none.
+- *Laying was over too soon.* The hens lay in the first fifth of summer, mostly at the nests they had, as the player is
+  still founding one. Those who came in with the view went to the winter glade first, and reached the herd as it ended.
+- *The Rimu Scramble often came to nothing.* A kākāpō hen could still be resting from a clutch, or stand more than 180 px from a
+  cock, and kākāpō walk too slowly to meet in the weeks they lay. In one trace of six seeds, one flock bred.
+- *A flock could be all of one sex* (one of those six), and then the goal could not be met at all.
+
+**What it changes, there only:**
+
+- Upland moa lay from 60% of the way through summer to 60% of the way through autumn, and the herd stays by its nests until
+  then. Those who come in with the view go straight to the herd, and a hen with no nest near makes one.
+- 24 speargrass grow wild round each of their nests from the start, and Pouākai get hungry at 0.6 of their pace.
+- A Rimu Scramble makes each kākāpō hen it feeds ready to lay for the rest of that summer, and she hears a cock from 600 px. A
+  flock of one sex is joined by one of the other.
+
+`snow1` (seeds 421-432, 8 years) tried the nests and the herd apart and together, with the laying a little earlier and no
+change to the scramble: good's High Country 47% to 56%, react+niche's 36% to 38%. Not enough, and the traces above came of it.
+`snow1b` is the same seeds with the rules as they now are: 72% and 54%. A ring of eight speargrass a nest with one Pouākai fewer
+was tried before either and did almost nothing (2.5 moa left after three years, from 2.3).
+
+**The first round** (`snow2`: section 16's seeds, players and years; Refugia's column is its round 2). The rows of good and good+niche, and what is
+said of them from here to "Checked", were played by a stand-in with a fault; the second round has them played again.
+
+| Goals met, 9 years, 16 seeds | The High Country: Refugia / Late Snow | Every other year | All goals, gained | Score |
+|---|---|---|---|---|
+| react | 25% / 44%* | 37% / 39% | +1.6* | 1360 / 1433* |
+| react+scatter | 25% / 42%* | 49% / 55% | +2.2* | 1451 / 1566* |
+| react+niche | 39% / 49% | 68% / 66% | +0.4 | 1689 / 1700 |
+| good | 44% / 69%* | 74% / 71% | +0.8 | 1727 / 1768 |
+| good+niche | 35% / 71%* | 72% / 72% | +2.1* | 1697 / 1804* |
+
+(\* by more than the seeds move it, as in section 16.)
+
+- **The High Country is in line with the other years for a player with every skill**, and the other years are no easier. good, by
+  year: 54 85 94 **79** 60 77 91 **58** 48, from 65 79 85 **46** 54 79 91 **42** 71. The worst fall from one year to the next is 33
+  points (year 7 to 8), from 49; for good+niche 23, from 49.
+- **It still asks something.** A player who only reacts meets 44% there. The scramble's goal is met 90-97% of the time by those
+  who shake the rimu and 28-47% by those who don't; a chick at a founded nest is still the hard one, 38% at best (25% before).
+- **Niches still pay for a player who only reacts**: 5.9 more goals than react (4.4 to 7.4), and 2.9 more than the same spending set
+  down anywhere (1.6 to 4.1; it was 4.7, as the wild speargrass helps whoever comes). On top of good play they add 0.5 (-0.9 to 1.8): no difference.
+- react+niche gains least there, and not for certain (+10 points, -5 to 25). In the traces it founds its nest as autumn opens, when most hens have laid.
+- **Left alone the land lasts a little longer**: 5.2 years, from 3.9 (not for certain, -0.3 to 2.8), and four runs of 16 reached
+  year 9 where none had. The score is up for certain. Most likely it is the herd's cover and the slower Pouākai; not tested apart.
+- good's ninth year fell from 71% to 48% while every other player's rose or held. Taken for chance; worth a look if it shows again.
+
+**Sixteen years** (`snow2long`, 6 seeds): The High Country's four years go from 44% to 68% for good+niche (+24, 10 to 38) and from 31% to
+42% for react+niche (+11, -1 to 24). Goals over the whole run: +2.0 and +0.5, neither for certain. By loop, good+niche meets 69, 76, 68 and 56%.
+
+**Checked.** Hard years and Refugia (seed 7, 16,000 frames), Free Play, the glacial level and Module 0 (6,000) play the same to the last animal
+as before it. In the browser: into year 4, one scramble took the kākāpō from three to nine, no errors.
+
+### The Tawny Uplands' laying (`snow3`, `snow4`, `snow4ref`, `snow4long`)
+
+2027-01-01, the user: ease the Uplands too, with later laying in years 1, 5 and 9, then a full round; Refugia stays as it is. Upland moa there
+now lay when The High Country's do, from 60% of the way through summer to 60% of the way through autumn. Nothing else of the
+Uplands is eased: no wild speargrass, no slower Pouākai.
+
+**A fault in the stand-in, found on the way.** The player who founds nests could not plant near a hen until she had laid: it looked within 99 px
+of her home for ground 110 px clear of her nest. So the first round, and section 16, made a chick at the player's own nest in the Uplands look nearly
+out of reach in year 1 (5 runs of 224). **It wasn't.** Put right, good play meets it in year 1 in 12 of 16 Refugia runs, and in
+the Uplands' years altogether in 54%, not 29%. Its goals over a whole run and The High Country's share in Refugia did not change (43%, from 44%), so
+what section 16 says of both stands. Players without the skill (none, react and its two others) were not touched.
+
+**How long a player has.** Eggs at the founded nest in year 1, 6 seeds, by when the player first plants:
+
+| First patch planted after | 0 s | 15 s | 30 s | 45 s |
+|---|---|---|---|---|
+| Laying as in Refugia | 5 of 6 | 1 | 0 | 0 |
+| The High Country's laying (kept) | 6 | 6 | 6 | 1 |
+| Later still, from 90% of summer to 80% of autumn | 6 | 6 | 6 | 6 |
+
+`snow3` (seeds 421-432, 5 years, before the stand-in was put right) told the two later windows apart in nothing else, so the one rule serves both quarters.
+
+**The round** (16 seeds, 9 years; R is Refugia, H is with The High Country alone eased, B with both). A star: B beats R, and a dagger: B beats H,
+with the middle **95%** of resampled seeds.
+
+| | The Uplands' years, R / H / B | The High Country's, R / H / B | Goals in a run, R / H / B | Score, R / H / B |
+|---|---|---|---|---|
+| react | 33 / 36 / 43%* | 25 / 44 / 44%* | 8.4 / 10.1 / 10.6* | 1360 / 1433 / 1449* |
+| react+scatter | 44 / 55 / 53%* | 25 / 42 / 43%* | 10.9 / 13.1 / 12.9* | 1451 / 1566 / 1551* |
+| react+niche | 58 / 59 / 72%*† | 39 / 49 / 51%* | 15.6 / 15.9 / 17.7*† | 1689 / 1700 / 1790*† |
+| good | 67 / 73 / 86%*† | 43 / 78 / 72%* | 16.2 / 19.2 / 20.3* | 1700 / 1839 / 1873* |
+| good+niche | 65 / 66 / 76%*† | 37 / 63 / 71%*† | 16.1 / 18.3 / 18.7 | 1692 / 1826 / 1807 |
+
+- **It eases what it was meant to, for those who plant.** A chick at a founded nest in the Uplands: good 90% of years (from 52%; all 16 runs in year 1, from
+  12), good+niche 69% (54%), react+niche 38% (23%). The herd's goal goes up with it: 98% for good (85%), 92% for react+niche (77%).
+- **A player who only reacts gains the herd's goal** (90%, from 67%) and not much else; whoever scatters plants gains nothing for certain.
+- **The other years are no easier than in H**: -1, 0, +4, -2 and +1 points, in the table's order, none certain.
+- **Years are evener.** good, by year: 96 67 92 **71** 85 79 84 **73** 77; in Refugia 92 71 82 **44** 52 77 72 **42** 58. The ninth year's fall,
+  which the first round left open, is there again in H (54%) and gone in B (77%, up 4 to 42 points):
+  most likely the Uplands' laying, though good+niche's didn't rise.
+- **Year 1 is now close to a clean sweep for good play** (96%, 98% with niches; 92% and 88% in Refugia).
+- **Planning niches still pays a player who only reacts**: 7.1 more goals than react (5.7 to 8.5) and 4.8 more than scattering (3.6 to 5.8).
+- **On top of good play niches still add nothing, and in the Uplands they cost.** good+niche meets 10 points fewer of the Uplands' goals than good (-17 to -2), its
+  chick 69% against 90%: most likely what goes on niches isn't there for the nest (it ends with 94 mauri in the bank, good with 376). Over a run, 1.6 goals fewer (-3.7 to -0.1), 0.7 (-1.6 to 0.2) without the one run it lost.
+- **That lost run** (seed 413, year 3) was four little bush moa starving in the Rimu Forest, where nothing was changed. react+scatter also lost one, in year 9, in
+  the Uplands: two upland moa came in, and both starved. Refugia's players lost runs too (good+niche 8.8 years, react+scatter 8.9).
+- Left alone the land is no different: 5.6 years, from 5.2. Its kea goal in the Uplands fell (37%, from 58%, -39 to -5). With some eighty figures
+  compared, a few will cross the line by luck, and no player's did; The High Country's rise for good+niche, B over H, is most likely the same.
+
+**Sixteen years** (`snow4long`, 6 seeds; react+niche's R and H are `niche2long` and `snow2long`. good+niche's R was played by the old stand-in, so it is left out).
+
+| Goals met | Years 1-4 | 5-8 | 9-12 | 13-16 | Goals in a run |
+|---|---|---|---|---|---|
+| react+niche, R | 57% | 73% | 56% | 48% | 26.2 |
+| react+niche, H | 59% | 68% | 59% | 55% | 26.7 |
+| react+niche, B | 61% | 80% | 64% | 62% | 29.8*† |
+| good+niche, H | 73% | 71% | 68% | 59% | 30.3 |
+| good+niche, B | 88% | 74% | 56% | 52% | 30.2 |
+
+- **For a planner who only reacts it lasts**: 3.2 more goals than H (0.3 to 5.7), the Uplands' years at 74% (60%), and the last loop no worse than the first.
+- **For good+niche it helps early and then doesn't**: year 1 at 100% (72%), year 5 78% (61%), but years 9 and 13 33% and 39% (39% and 33%), and no more goals over
+  the run (-0.2, -3.0 to 2.8). Its chick in year 13 came in none of six runs. Six seeds are few.
+- One good+niche run of six ended in year 15, in H and in B alike (seed 404).
+
+**Checked.** Refugia and Hard years (seed 7, 16,000 frames), Free Play, the glacial level and Module 0 (3,000) play the same to the last animal as before it. With
+the Uplands' dial off, `snow2` replays exactly for players without the nest skill (react and react+niche, 3 seeds, 2 years), so its rows serve as H for them, and `niche2`'s as R. In the browser:
+year 1, two speargrass patches planted at 20 s, both eggs at the founded nest, the chick's goal met, no errors.
+
+**A crash, fixed.** One Refugia run stopped with an error that would freeze the game: a Pouākai hen just flown in was asked about an eyrie she didn't
+have yet. All the rule sets from Emergent on could do it (`MISTAKES.md`). The run was played again with the fix, and lived its nine years.
+
+**Open.** react+niche has no nest founded in time in year 1 (0 runs of 16): it plants for food first. In-game tips don't mention the later laying; the needs card does.
+
+## 18. Running it
 
 ```
 node tools/ecobench.js run --name confirm       plays a plan (about 45 minutes on 18 of 20 threads)
 node tools/ecobench.js detail --name confirm    goals, herds and the land, by player
 node tools/ecobench.js run --name mine --players none,learner,good --seeds 1-8 --years 8 --set awayHunt=0.7
+node tools/ecobench.js compare --name niche2 --pairs "cover/react>cover/react+niche"   one variant/player against another, seed by seed
+node tools/ecobench.js niches --name niche2     food, hunting, nests, visitors and trees, by player
+node tools/landspread.js                        how far the land differs from seed to seed (no game played)
 ```
 
 - `tools/node_game.js` runs the real game, undrawn, in Node: about 5 seconds a game-year.
 - `tools/ecobench_players.js` is the stand-ins; `tools/ecobench_plans.js` the benches, and rules tried
   before they were built.
+- `compare` splits its pairs at commas, so give a variant a name without one. The range after a gain is the middle
+  90% of resampled seeds; a star means it leaves out nought. To set
+  two benches side by side, join their `.jsonl` files under a new name.
 - Results go to `_bench/` (not in the repository). A stopped bench carries on where it was. Don't
   edit game files while one runs: each run loads them afresh.
 - The rule sets are `ENDLESS_SIM_RULES` in `levels/level_endless_simulation.js`, each a set of changes
@@ -709,6 +928,19 @@ node tools/ecobench.js run --name mine --players none,learner,good --seeds 1-8 -
 | `mauri1` | 112 | Hard years' mauri per second ×0.8 a loop (kept); rewards cut too; ×0.7 on both; none |
 | `refugiaNone` | 48 | Refugia against Hard years, nobody playing, 24 seeds, 12 years |
 | `refugia` | 40 | Refugia, tuned, against Hard years with the stand-ins who play, and the keeper, who goes by what Refugia shows; 8 seeds, 10 years |
+| `niche1` | 128 | Round 1 on the steadied land and cold: does planning niches pay; and the old land and cold |
+| `cover1`, `cover2` | 48 | A niche that hides its kind: off, at eight plants (kept), at six, and with longer-lived speargrass |
+| `niche2` | 96 | Round 2 on round 1's seeds, with cover |
+| `niche2same` | 6 | With cover off, round 1 again to the last animal; with nobody planting, the same with it on |
+| `niche2long` | 24 | Sixteen years, now and as it was before |
+| `snow1` | 96 | Late Snow as first tried: The High Country's nests and herd eased, apart and together, against Refugia |
+| `snow1b` | 24 | The same seeds, laying later still and a Rimu Scramble that calls the hens (kept) |
+| `snow2` | 96 | Late Snow on `niche2`'s seeds, and with nobody playing |
+| `snow2long` | 12 | Late Snow over sixteen years, on `niche2long`'s seeds |
+| `snow3` | 48 | The Tawny Uplands' laying later too: two windows against none |
+| `snow4` | 128 | Late Snow with both high quarters eased, on `snow2`'s seeds, and with The High Country alone for the players who found nests (stand-in put right) |
+| `snow4ref` | 32 | Refugia again for those players |
+| `snow4long` | 18 | Sixteen years, both quarters eased and The High Country alone |
 | `storms` | 60 | The sky's storms and the year's call against the Storm tool, First build and Living land |
 | `hard6none` | 72 | Hard years round 3 left alone, the Pouākai at three hungers (0.0165 kept) |
 | `hard6r2` | 48 | Round 2 as it was, and with round 3's three fixes, left alone |

@@ -195,8 +195,9 @@ const EAGLE_LIFE = {
   },
 
   // Moa within `breed.range` of her eyrie, for each grown Pouākai whose eyrie is in that range.
+  // (A hen just flown in has no eyrie until `step` settles her, later in the same frame: from where she is.)
   preyPer(e, sim) {
-    const B = this.cfg().breed, R = B.range ?? 300, ey = e.eyrie.pos, near = (p) => Math.hypot(p.x - ey.x, p.y - ey.y) <= R;
+    const B = this.cfg().breed, R = B.range ?? 300, ey = (e.eyrie || e).pos, near = (p) => Math.hypot(p.x - ey.x, p.y - ey.y) <= R;
     let moa = 0, hunters = 0;
     for (const m of sim.moas) if (m.alive && near(m.pos)) moa++;
     for (const b of sim.eagles) if (b.alive && b.mature && near(b.eyrie ? b.eyrie.pos : b.pos)) hunters++;

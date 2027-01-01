@@ -101,9 +101,21 @@ const ENDLESS_SIM_DIAL = {
                              //   0: as first built (the land's coarse regions only)
   trueGround: null,          // the ice leaves everything on its own piece of land, and each tree stands or dies by whether
                              //   its ground still grows forest: { gap } (QUADRANTS._standForest). null: 70% of the forest, anywhere
+  steadyLand: null,          // how much of the land the sea and the ice take goes by the year, not the seed's luck; the seed still
+                             //   draws where: { shore, ice } (worldGrid.steady; TerrainGenerator._steady). null: as the noise falls
+  highCountry: null,         // the high south-east's own ways: when its upland moa lay, the plant that grows wild round their nests,
+                             //   how fast its Pouākai get hungry, and what a Rimu Scramble does for its kākāpō: { quad, lay, stands,
+                             //   hunt, boom } (livingQuadrants.high; QUADRANTS.layLate, _openingStands, huntPace, boom)
+  tawnyUplands: null,        // the high north-east's, in the same form: { quad, lay }
+  climate: null,             // the years' cold, over the first level's: { periodYears, rampCycles, ... } (mechanics.climateDrift)
   niches: null               // what each kind needs to stay, those passing through who stay if they find it, and the next ice
                              //   shown on the land with a tool in hand: { each: { moa, bird }, visit, forecast } (mauri_niches.js)
 };
+
+// What the four places are called, in the order of the tour (round from the north-east: north-west,
+// south-west, south-east). Said large as each year begins, and wherever the game speaks of one
+// (QUADRANTS.placeName).
+const ENDLESS_SIM_PLACES = ["The Tawny Uplands", "Kākā Flats", "Rimu Forest", "The High Country"];
 
 // Who lives in each quadrant as the run begins, in the order of the tour. The two zone moa (upland
 // in the east, little bush moa in the west) are the years' focus, so their herds are the largest;
@@ -120,7 +132,7 @@ const ENDLESS_SIM_CAST = [
 ];
 
 // The rule sets, chosen in the main menu's Endless tab (the choice is kept), or for one visit with
-// ?rules=first|tuned|tended|living|emergent|hard|refugia in the address. Each is a set of changes to the dial and the cast's moa
+// ?rules=first|tuned|tended|living|emergent|hard|refugia|latesnow in the address. Each is a set of changes to the dial and the cast's moa
 // above, made on top of the set it builds on (`from`). ENDLESS_BENCH.md has the runs behind them.
 //   first   the mode as first built: the dial and cast above as they stand.
 //   tuned   fewer kinds to a quadrant, each with numbers enough to last; the followers a real gain;
@@ -156,7 +168,17 @@ const ENDLESS_SIM_CAST = [
 //           whether its own ground still grows forest; Forest Seed takes only on such ground, and
 //           spreads as far as the kākā and kōkako there can carry it; the ground the next ice will
 //           leave is shown while placing; and animals passing through from next door stay if they
-//           find what their kind needs, which is what the player plants for them.
+//           find what their kind needs, which is what the player plants for them. Since 2026-12-31
+//           also: the sea and the ice take a share of the land set by the year, the seed drawing only
+//           where; the cold climbs from year to year; and the plants of its own kind hide a moa from
+//           the Pouākai, in view or out of it.
+//   latesnow  the refugia rules, with The High Country eased (2027-01-01). The snow lies late there,
+//           so its upland moa lay from later in summer into autumn, in time for a nest the player
+//           founds on arriving, and those who come in with the view go straight to the herd.
+//           Speargrass grows wild where the herd grazes from the start, and Pouākai there hunt less
+//           often. And a Rimu Scramble there makes each kākāpō hen it feeds ready to lay, and to
+//           hear a cock from across the land. In The Tawny Uplands the upland moa lay as late, and
+//           nothing else is changed. (ENDLESS_BENCH.md section 17.)
 const ENDLESS_SIM_RULES = {
   first: { name: 'First build', tag: 'First', short: 'As the mode was first built' },
   tuned: { name: 'Tuned', short: 'Fewer kinds, a goal for each tool' },
@@ -164,7 +186,8 @@ const ENDLESS_SIM_RULES = {
   living: { name: 'Living land', tag: 'Living', from: 'tended', short: 'Forest stands, kea berries, lasting seed' },
   emergent: { name: 'Emergent', from: 'living', short: 'Pouākai live by their prey, from eyries' },
   hard: { name: 'Hard years', tag: 'Hard', from: 'emergent', short: 'Plants age; the land hardens with the ice' },
-  refugia: { name: 'Refugia', from: 'hard', short: 'Trees and visitors stay where they fit' }
+  refugia: { name: 'Refugia', from: 'hard', short: 'Trees and visitors stay where they fit' },
+  latesnow: { name: 'Late Snow', from: 'refugia', short: 'Easier years in the high quarters' }
 };
 ENDLESS_SIM_RULES.tuned.dial = {
   eagleHungerRate: 0.0095, awayHunt: 0.5,
@@ -326,16 +349,49 @@ ENDLESS_SIM_RULES.refugia.dial = {
   // three stood wilted from the start and fed nothing.
   forestSeed: { ownGround: true, step: 0.006, cap: 0.025, draw: { kind: 'kaka', perYear: 2, beyond: false },
                 birds: { kinds: ['kaka', 'kokako'], full: 6, least: 0.25 } },
+  // The land gets harder by the year, not by the luck of the seed (2026-12-31, the user). As the noise
+  // fell, scree and ice took from 3 to 48% of the north-east as a run opened and 34 to 91% by year 13
+  // (the middle eight seeds in ten: tools/landspread.js), so an easy seed's thirteenth year was gentler
+  // than a hard seed's first; and the sea took 20 to 49% of the north-west. Now both start from a share
+  // set by the year (ice from 18% of a high quarter to 50%, by even steps; the bare shore 22% of a low one)
+  // and the seed moves them a few points either way, and draws where they lie.
+  steadyLand: { shore: { share: 22, keep: 0.4, give: 4 }, ice: { from: 18, to: 50, keep: 0.35, give: 5 } },
+  // The cold climbs from year to year. The first level's swings on a three-year beat (0.85, 0.19, 0.95 in
+  // years 9, 10 and 11), across a tour of four: here it swings a little, on the tour's own beat, so
+  // each visit to a quadrant is colder than the last until the ice is full.
+  climate: { periodYears: 4, rampCycles: 12, coldCap: 0.75, baselineFrac: 0.85, starkness: 0 },
   // So many plants to itself, within its reach, keep an animal (`each`: about what the wild land gives
   // them). One from next door passes through each spring, summer and autumn, and one comes to see what
   // is planted for its kind. A newcomer has no range of its own yet and wants `newcomer` times as much,
   // for `settle` seconds on end; a season and a quarter to find that, or it goes home. (At 2, half of them
   // settled where nothing had been planted; at 2.5 three in ten do, half with one patch by them, two in three with two.)
+  // Its own kind's plants hide a moa too (`cover`: from 3 of them near it, fully at 8, which is two
+  // patches, as a nest takes; a Pouākai then sees it only within a quarter of its reach). Without this
+  // the hunting undid a niche: out of view the Pouākai take one to three of a quarter's own moa a year,
+  // hunger one in ten years, and a herd left at five or six was three when its quarter came round again,
+  // planted for or not (ENDLESS_BENCH.md section 16).
   // A forest bird's flock is as big as the forest feeds: one to every 12 grown trees (a quadrant has some 10
   // to 115 before planting, 68 on average: near the flat five there was), and never fewer than two kept.
   niches: { each: { moa: 5, bird: 5 }, forecast: true, flock: { trees: 12, least: 2 },
+            cover: { from: 3, full: 8, spot: 0.25 },
             visit: { seasons: 1.25, newcomer: 2.5, settle: 20, keep: 2, passing: ['spring', 'summer', 'autumn'],
                      draw: { speargrass: 'upland_moa', lancewood: 'little_bush_moa', patotara: 'kea' } } }
+};
+
+// Late Snow (2027-01-01, the user: ease The High Country). Its years met about 40% of their goals, from 80
+// to 90% the year before. Upland moa lay in the first fifth of summer, as the view arrives: the hens had
+// mostly laid at their old nests before the player could found one, so the chick asked for came in 0 to
+// 31% of its years. Its herd, three years alone before the player first sees it, had fallen from six to three,
+// most of them caught by its two Pouākai. And a Rimu Scramble in its mast summer often came to nothing: a
+// kākāpō hen might still be resting from a clutch, or stand too far from a cock, and they walk too slowly to
+// meet. (quad: the last of the tour. Everything else is as in Refugia.)
+// The Tawny Uplands (years 1, 5, 9; the same day, the user: ease them too, by the later laying alone). A nest
+// had to be founded within some ten seconds of the year's start for a hen to lay there; now within thirty.
+ENDLESS_SIM_RULES.latesnow.dial = {
+  highCountry: { quad: 3, lay: { kinds: ['upland_moa'], from: 0.6, into: 0.6, near: 300 },
+                 stands: { kind: 'upland_moa', type: 'speargrass', plants: 24, within: 110 }, hunt: 0.6,
+                 boom: { hear: 600, to: 1 } },
+  tawnyUplands: { quad: 0, lay: { kinds: ['upland_moa'], from: 0.6, into: 0.6, near: 300 } }
 };
 
 // Which rule set is in force, and putting one in force: the dial and the cast as written above,
@@ -406,7 +462,8 @@ function buildEndlessSim() {
 
     // The first level's land, tour, biomes and cast.
     terrain: OLD.terrain,
-    worldGrid: D.lowlandForest ? Object.assign({}, OLD.worldGrid, { lowlandForest: D.lowlandForest }) : OLD.worldGrid,
+    worldGrid: D.lowlandForest || D.steadyLand
+      ? Object.assign({}, OLD.worldGrid, D.lowlandForest ? { lowlandForest: D.lowlandForest } : {}, D.steadyLand ? { steady: D.steadyLand } : {}) : OLD.worldGrid,
     biomes: OLD.biomes,
     species: OLD.species,
     startingSpecies: OLD.startingSpecies,
@@ -460,7 +517,7 @@ function buildEndlessSim() {
       loopYears: 4,
       moaFromLoop: 0,
       years: [
-        { // pos 0: the high north-east. Upland moa and kea.
+        { // pos 0: The Tawny Uplands, the high north-east. Upland moa and kea.
           focus: ['kea'], nestingGoal: true,
           note: D.berryPatch && D.keaOdds
             ? "Year of the Kea. Pātōtara berries draw kea to nest."
@@ -469,13 +526,13 @@ function buildEndlessSim() {
             : "Year of the Kea. Kea raid moa eggs; berries draw them.",
           availablePlaceables: D.berryPatch ? { patotara: {} } : { keaLure: {} }
         },
-        { // pos 1: the north-west, by the sea. Bush moa and kākā; the mast goal.
+        { // pos 1: Kākā Flats, the north-west, by the sea. Bush moa and kākā; the mast goal.
           focus: ['kaka'], nestingGoal: true, mastGoalYear: true,
           note: "Year of the Kākā. Spread the forest to feed them."
             + (D.mastTreeWorth ? " Every tree you sow counts toward it." : ""),
           availablePlaceables: { forestBoost: {} }
         },
-        { // pos 2: the south-west.
+        { // pos 2: Rimu Forest, the south-west.
           branch: {
             reached: {
               focus: ['kakapo'], mast: true, nestingGoal: true,
@@ -489,11 +546,10 @@ function buildEndlessSim() {
             }
           }
         },
-        { // pos 3: the south-east, high and cold.
+        { // pos 3: The High Country, the south-east, high and cold.
           branch: {
             reached: {
               focus: ['kokako'], nestingGoal: true, kokakoStretch: true,
-              note: "Back to the high country.",
               availablePlaceables: { forestBoost: {} }
             },
             missed: {
@@ -509,13 +565,15 @@ function buildEndlessSim() {
     mechanics: Object.assign({}, OM, {
       // ---- Four quadrants that live on (mauri_quadrants.js) ---------------------------------
       livingQuadrants: {
-        cast: ENDLESS_SIM_CAST,
+        cast: ENDLESS_SIM_CAST, names: ENDLESS_SIM_PLACES,
         followers: Object.assign({}, QUADRANTS.DEFAULTS.followers, D.followers, { breedersStay: D.breedersStay }),
         spill: Object.assign({}, QUADRANTS.DEFAULTS.spill, { above: D.crowded, focusAbove: D.herdFull, toFood: D.spillToFood }),
         nests: Object.assign({}, QUADRANTS.DEFAULTS.nests, { settleYears: D.settleYears, newest: D.newestNest }),
         onTop: D.onTop, huntPace: D.awayHunt, recolonise: D.recolonise, awayFood: D.awayFood, mates: D.mates,
-        returns: D.returns, keaDownhill: D.keaDownhill, hardening: D.hardening, keepHerd: D.keepHerd, trueGround: D.trueGround
+        returns: D.returns, keaDownhill: D.keaDownhill, hardening: D.hardening, keepHerd: D.keepHerd, trueGround: D.trueGround,
+        high: D.highCountry || D.tawnyUplands ? [D.tawnyUplands, D.highCountry].filter(Boolean) : null
       },
+      climateDrift: D.climate ? Object.assign({}, OM.climateDrift, D.climate) : OM.climateDrift,   // (Refugia: a steady climb)
       niches: D.niches,                    // (Refugia: what each kind needs to stay. mauri_niches.js)
       // ---- The walk in over the edge, and the year's goals (mauri_crossing.js) ----------------
       yearCrossing: {

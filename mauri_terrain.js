@@ -30,6 +30,7 @@ const TERRAIN_REGION_STEP = 4;
 // The last share of a land's depth, at its north and south edges, where the ground as drawn
 // parts from the ground as played (TerrainGenerator.drawnElevation).
 const LAND_EDGE = 0.02;
+const COAST_LEAST = 0.004;   // (the nearest the land's west edge a steadied shore comes, a share of its width: TerrainGenerator._steady)
 
 // Label the connected stretches of `walk` (a cols x rows grid of 1 = walkable): a 4-way flood
 // fill, so ground that only touches diagonally doesn't count as a way through. Returns { ids
@@ -271,16 +272,94 @@ class TerrainGenerator {
   // how high the high country climbs (the alps→shore slope comes from the island falloff).
   // At the opening the land scales toward the coast (gentler); over the years the scale
   // releases to 1.0 so the alps rise back. Coast/sea (≤ seaLevel) are untouched.
-  _applyGridProfile(e) {
+  _applyGridProfile(e, y = 0) {
     if (!this.hasWorldGrid) return e;
     const sea = this.gridSeaLevel;
     if (e <= sea) return e;
     const advance = this.glacialAdvance || 0;
     const norm = this.gridGlacialFull > 0
       ? Math.min(1, advance / this.gridGlacialFull) : (advance > 0 ? 1 : 0);
-    const scale = this._lerp(this.gridOpenLandScale, 1.0, norm);
+    const F = this._steady();   // (worldGrid.steady: the scale each row of this land wants)
+    const scale = F ? this._rowMix(F.scale, y) : this._lerp(this.gridOpenLandScale, 1.0, norm);
     e = sea + (e - sea) * scale;
     return e < 0 ? 0 : (e > 1 ? 1 : e);
+  }
+
+  // ---- A steadier land (worldGrid.steady) ----------------------------------------------------------
+  // The noise alone gives one seed a high quarter that is a twentieth ice and another one that is
+  // half ice, in the same year (tools/landspread.js). With this, how much of the land the sea and the
+  // ice take follows the year, and the seed still draws where:
+  //   shore  { share, keep, give }     the bare shore and sea in each quarter by the sea, % of it
+  //   ice    { from, to, keep, give }  the scree and ice in each high quarter, % of it: `from` as the
+  //          run opens, `to` once the ice is as far down as it comes, evenly between
+  // Each land is measured as the noise makes it, and brought to that share: `keep` of the difference
+  // stays (a cold seed is still the colder), `give` points of it at most. Two numbers a row of the
+  // grid do it, found here: how far its shore is moved, and how tall its land stands (in place of
+  // openLandScale's climb). Everything else is the noise's own: ranges, valleys, bays.
+  // Found again whenever the ice, the window or the seed is another (so the land being made ahead,
+  // LAND_PREP, and the forecast, NICHES.next, each get their own). Null where a level doesn't ask.
+  _steady() {
+    const S = this._worldGridCfg.steady;
+    if (!S || !this.hasWorldGrid || this._engineLand || this.config.useLakes) return null;
+    if (this._fitting) return this._fitting;   // (being found: with what is known so far)
+    const F = this._steadyFit;
+    if (F && F.advance === this.glacialAdvance && F.w === this.viewW && F.h === this.viewH && F.seed === this.seed) return F;
+    return (this._steadyFit = this._fitSteady(S));
+  }
+
+  // A value given for each row of the grid, at world height y: the row's own but near the line
+  // between two, where it eases from one to the other.
+  _rowMix(v, y) {
+    const u = y / this._pitchY, r = Math.max(0, Math.min(v.length - 1, Math.floor(u - 0.5)));
+    return r + 1 < v.length ? v[r] + (v[r + 1] - v[r]) * this._smoothstep(0.75, 1.25, u - r) : v[r];
+  }
+
+  _fitSteady(S) {
+    const cols = this.worldGridCols, rows = this.worldGridRows, sea = this.gridSeaLevel, N = 30, M = 18;
+    const F = { advance: this.glacialAdvance, w: this.viewW, h: this.viewH, seed: this.seed, shore: new Array(rows).fill(0), scale: [] };
+    const norm = this.gridGlacialFull > 0 ? Math.min(1, (this.glacialAdvance || 0) / this.gridGlacialFull) : 0;
+    const natural = this._lerp(this.gridOpenLandScale, 1.0, norm);
+    F.scale = new Array(rows).fill(natural);
+    // The heights a plant can first grow at, and those above which nothing can walk.
+    const grows = this.biomeList.find(b => b.canHavePlants), top = this.biomeList.find(b => !b.walkable && b.minElevation > (grows ? grows.minElevation : 0));
+    if (!grows || !top) return F;
+    // The quarter at column c, row r, asked point by point (on the whole land: getElevation's lx, ly).
+    const points = (c, r, ask) => {
+      const out = [];
+      for (let j = 0; j < M; j++) for (let i = 0; i < N; i++) {
+        const y = r * this._pitchY + (j + 0.5) / M * this.viewH + this._landOffY;
+        out.push(ask(c * this._pitchX + (i + 0.5) / N * this.viewW + this._landOffX, y));
+      }
+      return out;
+    };
+    const quarters = (c, ask) => F.shore.map((_, r) => points(c, r, ask));
+    const share = (n, of) => n / of * 100;
+    const want = (is, aim, keep = 0.35, give = 5) => aim + Math.max(-give, Math.min(give, (is - aim) * keep));
+    // The number for each row, by halving, that brings its share to what is wanted (`rises`: a bigger
+    // number, a bigger share). Three rounds, as each row's number reaches a little into the next.
+    const solve = (v, lo, hi, wants, shareOf) => {
+      for (let round = 0; round < 3; round++) for (let r = 0; r < rows; r++) {
+        let a = lo, b = hi;
+        for (let k = 0; k < 12; k++) { v[r] = (a + b) / 2; if (shareOf(r) < wants[r]) a = v[r]; else b = v[r]; }
+      }
+    };
+    this._fitting = F;   // (the heights below are asked with what of F is found so far: _steady)
+    if (S.shore) {
+      // (A moved shore changes the ground itself, so each point is kept in the parts its height is made of.)
+      const low = quarters(0, (x, y) => { const at = this._shoreAt(x, y); return { y, raw: this._rawHeight(x, y), nx: at.nx, coast: at.coast, ridge: this._coastRidge(x, y), soft: this._edgeSoftness(at.ny) }; });
+      const height = (p) => p.raw * this._falloffAt(p.nx, Math.max(COAST_LEAST, p.coast + this._rowMix(F.shore, p.y)), p.ridge, p.soft);
+      const bare = (r) => { let n = 0; for (const p of low[r]) if (sea + (height(p) - sea) * natural < grows.minElevation) n++; return share(n, low[r].length); };
+      const wants = F.shore.map((_, r) => want(bare(r), S.shore.share, S.shore.keep, S.shore.give));
+      solve(F.shore, -0.12, 0.12, wants, bare);
+    }
+    if (S.ice) {
+      const high = quarters(cols - 1, (x, y) => ({ y, h: this._rawHeight(x, y) * this.getIslandFalloff(x, y) }));
+      const ice = (r) => { let n = 0; for (const p of high[r]) if (sea + (p.h - sea) * this._rowMix(F.scale, p.y) >= top.minElevation) n++; return share(n, high[r].length); };
+      const aim = this._lerp(S.ice.from, S.ice.to, norm), wants = F.scale.map((_, r) => want(ice(r), aim, S.ice.keep, S.ice.give));
+      solve(F.scale, 0.3, 1.8, wants, ice);
+    }
+    this._fitting = null;
+    return F;
   }
 
   _initBiomeIndex() {
@@ -425,7 +504,9 @@ class TerrainGenerator {
     return 1 - Math.abs(n * 2 - 1);
   }
   
-  getIslandFalloff(x, y, drawn = false) {
+  // How far across the land a point is, warped, and where the shore lies at its height of it: { nx, ny,
+  // coast }, as shares of the land. (One object, used again: read it before the next is asked for.)
+  _shoreAt(x, y) {
     // nx/ny normalise over the FULL land (worldW/worldH). On a classic level worldW ==
     // mapWidth and worldH == mapHeight, so this is unchanged; on a world grid the
     // falloff spans all cols×rows windows, making ONE continuous alps→shore descent
@@ -456,30 +537,54 @@ class TerrainGenerator {
     const wg = this._worldGridCfg || {};
     const coastBase = (wg.coastBase != null) ? wg.coastBase : 0.02;
     const coastRange = (wg.coastRange != null) ? wg.coastRange : 0.4;
-    const coastlinePosition = coastBase + coastNoise * coastRange;
-    
-    let falloff;
-    if (warpedNx < coastlinePosition) {
-      const seaDepth = (coastlinePosition - warpedNx) / coastlinePosition;
-      falloff = (1 - seaDepth) * 0.12;
-    } else {
-      const landProgress = (warpedNx - coastlinePosition) / (1 - coastlinePosition);
-      falloff = 0.13 + Math.pow(landProgress, 0.7) * 0.87;
-      const ridgeNoise = noise(x * 0.012 + this.seed * 4, y * 0.012) * 0.2;
-      falloff += ridgeNoise * landProgress;
-    }
-    
-    // Clamp ny into [0,1] for the edge-softness term: the 3D relief bake samples rows above
-    // the map (ny < 0) where pow(sin(neg),0.3) = NaN. Saturating keeps the over-scan low.
-    // The term also drops off a cliff in its last 2%, right at the land's north and south edges.
-    // The game keeps that ground, but the land as DRAWN (`drawn`: see drawnElevation) holds the
-    // height it had just before, so the ground runs on past the edge with no step in it.
+    const at = this._shorePoint || (this._shorePoint = { nx: 0, ny: 0, coast: 0 });
+    at.nx = warpedNx; at.ny = ny; at.coast = coastBase + coastNoise * coastRange;
+    return at;
+  }
+
+  _coastRidge(x, y) { return noise(x * 0.012 + this.seed * 4, y * 0.012) * 0.2; }
+
+  // Clamp ny into [0,1] for the edge-softness term: the 3D relief bake samples rows above
+  // the map (ny < 0) where pow(sin(neg),0.3) = NaN. Saturating keeps the over-scan low.
+  // The term also drops off a cliff in its last 2%, right at the land's north and south edges.
+  // The game keeps that ground, but the land as DRAWN (`drawn`: see drawnElevation) holds the
+  // height it had just before, so the ground runs on past the edge with no step in it.
+  _edgeSoftness(ny, drawn = false) {
     const e0 = drawn ? LAND_EDGE : 0;
     const nyC = ny < e0 ? e0 : (ny > 1 - e0 ? 1 - e0 : ny);
-    const edgeSoftness = Math.pow(Math.sin(nyC * Math.PI), 0.3);
+    return Math.pow(Math.sin(nyC * Math.PI), 0.3);
+  }
+
+  // The falloff of a point `nx` across the land with the shore at `coast`.
+  _falloffAt(nx, coast, ridge, edgeSoftness) {
+    let falloff;
+    if (nx < coast) {
+      const seaDepth = (coast - nx) / coast;
+      falloff = (1 - seaDepth) * 0.12;
+    } else {
+      const landProgress = (nx - coast) / (1 - coast);
+      falloff = 0.13 + Math.pow(landProgress, 0.7) * 0.87;
+      falloff += ridge * landProgress;
+    }
     falloff *= 0.6 + edgeSoftness * 0.4;
 
     return Math.max(0, Math.min(1, falloff));
+  }
+
+  getIslandFalloff(x, y, drawn = false) {
+    const at = this._shoreAt(x, y), nx = at.nx, ny = at.ny;
+    let coast = at.coast;
+    const F = this._steady();   // (worldGrid.steady: how far each row's shore is moved)
+    if (F) coast = Math.max(COAST_LEAST, coast + this._rowMix(F.shore, y));
+    return this._falloffAt(nx, coast, nx < coast ? 0 : this._coastRidge(x, y), this._edgeSoftness(ny, drawn));
+  }
+
+  // The land's own height at a point of it, before the falloff to the shore and the year's scale.
+  _rawHeight(lx, ly) {
+    const base = this.fractalNoise(lx, ly);
+    const ridge = this.ridgeNoise(lx, ly);
+    const elevation = base * (1 - this.config.ridgeInfluence) + ridge * this.config.ridgeInfluence;
+    return Math.pow(elevation, this.config.elevationPower);
   }
   
   getElevation(x, y, drawn = false) {
@@ -489,10 +594,7 @@ class TerrainGenerator {
     // neighbouring areas flow into each other. A grid that is a window of a larger land
     // (worldGrid.land) reads that land's noise at its own place in it.
     const lx = x + this._landOffX, ly = y + this._landOffY;
-    const base = this.fractalNoise(lx, ly);
-    const ridge = this.ridgeNoise(lx, ly);
-    let elevation = base * (1 - this.config.ridgeInfluence) + ridge * this.config.ridgeInfluence;
-    elevation = Math.pow(elevation, this.config.elevationPower);
+    let elevation = this._rawHeight(lx, ly);
 
     if (this.config.useLakes) {
       // Inland terrain: no coastal falloff; instead depress low areas into lake basins.
@@ -503,7 +605,7 @@ class TerrainGenerator {
       elevation *= falloff;
     }
     // Gentle alps + broad forest at the opening; glacial habitats spread over the years.
-    elevation = this._applyGridProfile(elevation);
+    elevation = this._applyGridProfile(elevation, ly);
     // Per-level window fit (see _fitElevationWindow); null on most levels.
     if (this._elevFit) elevation = this._elevFit.a * elevation + this._elevFit.b;
     if (this.features.length) elevation = this._applyFeatureHeights(x, y, elevation);

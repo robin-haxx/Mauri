@@ -12,6 +12,26 @@ fixed; **[process]** a testing trap, not a bug; **[rule]** a design guardrail, b
 
 ---
 
+## [fixed] The game could freeze as a Pouākai flew in: asked about an eyrie it didn't have yet
+
+- **What happened.** One bench game of 178 stopped with an error (Refugia, seed 409, 2027-01-01): `e.eyrie` undefined in
+  `EAGLE_LIFE.preyPer`. In the browser an error inside a frame ends p5's loop, so a player would have seen the game freeze.
+  Emergent, Hard years (so the journey too), Refugia and Late Snow could all do it.
+- **Root cause.** A Pouākai is given its eyrie by `EAGLE_LIFE.step`, which `HaastsEagle.behave` calls after `breedCheck`. A grown
+  hen who crosses an edge brings her meals with her, and if her check for a mate falls on her first frame, in spring, with a cock there,
+  she is asked how many moa live round an eyrie she hasn't been given. Rare, since all of that has to fall in one frame.
+- **Rule.** What a newcomer is given on its first frame isn't there for whatever runs before it in that frame. Read it with
+  a fallback (here, where she is, as the line below already did for the others), or give it on arrival.
+
+## [process] The bench's good player couldn't plant near a hen until she had laid
+
+- **What happened.** ENDLESS_BENCH.md said a chick at a founded nest was nearly out of reach in year 1, and it was
+  reported so (2027-01-01). With the stand-in put right, good play meets it there in 12 of 16 Refugia runs.
+- **Root cause.** The `nest` skill (`tools/ecobench_players.js`) looked for ground within 99 px of a hen's home, and also asked
+  for 110 px between the new patch and her nest: no spot passes both while she is at home. It also paired a patch with one beside an old
+  nest, where none is founded.
+- **Rule.** When a stand-in never manages something, watch it try before blaming the game: log what it asked for and why it was refused.
+
 ## [process] The bench's best runs were counted as short ones: a win card waits for the player
 
 - **What happened.** Two of a stand-in's eight Refugia runs stopped in year 4, not lost and not played

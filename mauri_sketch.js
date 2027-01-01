@@ -147,7 +147,7 @@ function setPerfMode(on, persist = true) {
 }
 
 // ============================================
-// GRAPHICS: Low, Medium or High (Settings; the pause card steps through them). Each is a preset
+// GRAPHICS: Low, Medium or High (Settings, or the pause card's Graphics Settings). Each is a preset
 // over performance mode (setPerfMode) and the 3D land's look (GLStyle, mauri_glstyles.js):
 //   Low     performance mode, with the Classic look
 //   Medium  the Classic look
@@ -717,10 +717,11 @@ const SPROUT_TAP_MAX_MS = 450;
 const CATCH_CAPTION_MS = 2800;
 // Their colours, by what they say.
 const BIG_WORDS_COL = { catch: [255, 214, 196], gone: [255, 168, 150], compete: [255, 226, 150], hard: [196, 226, 255],
-                        thriving: [150, 245, 150] };
-// A tone said larger, and longer, than the rest (the forest-thriving win's lines: Game._keepPlayingThriving).
-const BIG_WORDS_SIZE = { thriving: 1.35 };
-const BIG_WORDS_MS = { thriving: 4200 };
+                        thriving: [150, 245, 150], place: [244, 240, 220] };
+// Tones said larger, and longer, than the rest (the forest-thriving win's lines:
+// Game._keepPlayingThriving; the name of the place a year is spent in: Game._beginFreeplayYear).
+const BIG_WORDS_SIZE = { thriving: 1.35, place: 2.1 };
+const BIG_WORDS_MS = { thriving: 4200, place: 4600 };
 
 // Terrain resolution options for the splash-screen slider (left to right).
 // Low resolutions coarsen the terrain cells (pixelScale) rather than
@@ -1700,6 +1701,7 @@ class Game {
     if (this.module) this.terrain.featurePlanner = (t) => this.module.planTerrain(t);
     // Quadrants that live on (mauri_quadrants.js): their glades are part of the land.
     SCENERY.reset(); YEAR_VIEW.reset(); LAND_PREP.reset();   // (mauri_landview.js)
+    ALPINE_FLORA.reset();
     if (typeof QUADRANTS !== 'undefined') {
       QUADRANTS.reset();
       if (QUADRANTS.on()) this.terrain.featurePlanner = (t) => QUADRANTS.planGlades(t);
@@ -1851,6 +1853,7 @@ class Game {
     // (removes the ~+100 mauri jump when a level opens above the 10/15 marks).
     this.mauri.primeMilestones(this.simulation.getMoaPopulation());
     this.ui = new GameUI(CONFIG, this.terrain, this.simulation, this.mauri, this, this.seasonManager);
+    if (this.encyclopedia) this.encyclopedia.reset();
     
     this.playTime = 0;
     this.fastForward = false;   // each level starts at normal speed
@@ -2569,9 +2572,11 @@ class Game {
   }
 
   // Say a line large over the play area (the catch's style), for CATCH_CAPTION_MS. One at a time:
-  // a line said while another shows waits its turn. `tone`: a key of BIG_WORDS_COL.
+  // a line said while another shows waits its turn. `tone`: a key of BIG_WORDS_COL. (A place's name
+  // goes before the rest, and waits for the tips that open the year to be read: _renderCatchCaption.)
   sayBig(text, tone = 'catch') {
     if (!this._bigQueue) this._bigQueue = [];
+    if (tone === 'place') { this._bigQueue = this._bigQueue.filter(b => b.tone !== 'place'); this._bigQueue.unshift({ text, tone }); this._placeHeld = frameCount; return; }
     if (this._bigQueue.length < 4) this._bigQueue.push({ text, tone });
     if (typeof QUADRANTS !== 'undefined' && QUADRANTS.note) QUADRANTS.note(text);   // (the second screen's list)
   }
@@ -2589,6 +2594,12 @@ class Game {
     let c = this._catchCaption;
     if (c && millis() - c.t0 > (BIG_WORDS_MS[c.tone] || CATCH_CAPTION_MS)) c = this._catchCaption = null;
     if (!c && this._bigQueue && this._bigQueue.length) {
+      if (this._bigQueue[0].tone === 'place') {
+        // (A tip opens a frame or two into the year: half a second clear of one, first.)
+        const tip = this.tutorial && this.tutorial.currentTip;
+        if (this.state !== GAME_STATE.PLAYING || (tip && !tip.banner)) this._placeHeld = frameCount;
+        if (frameCount - this._placeHeld < 30) return;
+      }
       const n = this._bigQueue.shift();
       c = this._catchCaption = { text: n.text, tone: n.tone, t0: millis() };
     }
@@ -2612,7 +2623,8 @@ class Game {
     fill(col[0], col[1], col[2], a);
     // (Below the Nest Raid panel when it hangs under the season dial: UI.renderFullscreenOverlay.)
     const clear = this._hudTopClear && this._hudTopClear.f >= frameCount - 1 ? this._hudTopClear.y + size : 0;
-    text(c.text, area.x + area.w * 0.5, Math.max(area.y + area.h * 0.17, clear));
+    // (A place's name is larger: lower, clear of the panels.)
+    text(c.text, area.x + area.w * 0.5, Math.max(area.y + area.h * (c.tone === 'place' ? 0.36 : 0.17), clear));
     pop();
   }
 
@@ -3586,6 +3598,7 @@ class Game {
       ? ClimateDrift.stageName(this.coldIndex) : '';
     const rec = {
       year: this.cycle,
+      place: this._placeOfYear(this.cycle),
       focus: [...(this.freeplayFocus || [])],
       focusNames: (this.freeplayFocus || []).map(k => this._freeplaySpeciesName(k)),
       goalNames: (goals || []).map(g => g.name),
@@ -3728,7 +3741,7 @@ class Game {
     const order = ['summer', 'autumn', 'winter', 'spring'];
     const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
     for (const y of data.years) {
-      L.push(`Year ${y.year + 1} (Focus: ${(y.focusNames || []).join(', ')}):`);
+      L.push(`Year ${y.year + 1}${y.place ? ', ' + y.place : ''} (Focus: ${(y.focusNames || []).join(', ')}):`);
       if (y.coldStage) L.push(`  Deepening: ${y.coldStage} (cold index ${(+y.coldIndex).toFixed(2)})`);
       if (y.mastYear) L.push('  Mast year: the rimu bloom');
       if (y.mastGoalYear) L.push(`  Mast goal: ${y.mastGoalResult || 'pending'}`);
@@ -4085,6 +4098,9 @@ class Game {
       this._areaForest[leaveIdx] = sim.countForestTrees ? sim.countForestTrees() : 0;
     }
 
+    // (A year that ended with every goal met: its quadrant's alpine flowers come up twice as thick.)
+    ALPINE_FLORA.yearDone(this);
+
     // 1a) Mast-mauri goal lifecycle. STARTING the mast-goal year arms a fresh objective
     //     (gain `target` mauri this year). Starting any OTHER year closes it: the
     //     _mastGoalReached latch then stands as this loop's outcome for the year-3/4 branch.
@@ -4283,8 +4299,10 @@ class Game {
     //     usage + per-season snapshots fill in as the year plays). See exportFreeplayStats.
     this._beginYearStatRecord(this.goals, entry);
 
-    // 9) Announce the year: the schedule's own note if it has one, else the generic
-    //    "protect X & Y".
+    // 9) Announce the year: its place's name, large (where the quadrants have names), and in the
+    //    log the generic "protect X & Y", and the schedule's own note if it has one.
+    const place = this._placeOfYear(this.cycle);
+    if (place) this.sayBig(place, 'place');
     const stage = (typeof ClimateDrift !== 'undefined' && this._climateCfg)
       ? ClimateDrift.stageName(this.coldIndex) : '';
     const names = this.freeplayFocus.map(k => this._freeplaySpeciesName(k)).join(' & ');
@@ -4329,6 +4347,12 @@ class Game {
     if (this.tutorial) this.tutorial.fireEvent(TUTORIAL_EVENTS.YEAR_START, { cycle: this.cycle });
   }
 
+  // What the place the year `cycle` is spent in is called, or null (QUADRANTS.placeName).
+  _placeOfYear(cycle) {
+    const t = this.terrain;
+    return typeof QUADRANTS !== 'undefined' && t && t._quadIndexForCycle ? QUADRANTS.placeName(t._quadIndexForCycle(cycle)) : null;
+  }
+
   // World grid (endless years): at each year boundary, move to this year's area of the one
   // continuous landmass via a staged transition: fadeOut (the old cast's last moments), pan (it is
   // unloaded), fadeIn (the new area's cast is there). Kicks off the transition here;
@@ -4351,10 +4375,11 @@ class Game {
     if (this.camera) this.camera.tween = null;
     this._yearTransition = { phase: 'fadeOut', timer: 0, col: q[0], row: q[1] };
 
+    const place = QUADRANTS.said({ i: t._quadIndexForCycle(this.cycle) });
     const dir = q[0] < fromCol ? 'downslope to the west'
               : q[0] > fromCol ? 'upslope to the east'
               : 'across the range';
-    this.addNotification(`The kāhui moves ${dir}.`, 'info');
+    this.addNotification(`The kāhui moves ${place ? 'to ' + place : dir}.`, 'info');
   }
 
   // Glacial deepening: once per full loop (returning to the tour's start), reshape the
@@ -5637,6 +5662,7 @@ class Game {
       k.crop = k._cropCapacity || 1;                          // crop-full → breeding-ready (security)
       k.hunger = Math.max(0, k.hunger - (k._feedRelief || 60)); // gorged (food)
       if (!k.isFemale) { k._settled = false; k._territory = null; k._settleTimer = 0; } // re-gather at the glut
+      else if (typeof QUADRANTS !== 'undefined' && QUADRANTS.boom()) k.callToLay(sim);   // (ready now)
       fed++;
     }
 
@@ -5982,6 +6008,7 @@ class Game {
     // bar so the near over-scan continues off-frame instead of ending in a hard
     // cut at the game-area edge; the bar is redrawn opaque over it after the world.
     SCENERY.update(this);       // what stands beyond the window
+    ALPINE_FLORA.update(this);  // the plants of the scree
     const _clip3D = CONFIG.view3D && !CONFIG.fullscreen && this.terrain;
     const _clip = this._worldClip(!!_clip3D);
 
@@ -6280,16 +6307,16 @@ class Game {
 
   // The PAUSED card: a pause the player asked for (see _pauseCardUp).
   _renderPauseCard() {
-    if (VIEW_ANGLE.open) return;   // (stepped aside for the view's sliders, so the land can be seen)
+    if (VIEW_ANGLE.open) return;   // (stepped aside for Graphics Settings, so the land can be seen)
     if (this._thrivingCard) { this._renderThrivingCard(); return; }
+    if (this.encyclopedia && this.encyclopedia.shown) return;   // (nor over a page being read: it comes back as that shuts)
     // Free Play: an "End Run" button ends the run to the final-stats screen (with export).
     const _endless = !!(this.currentLevel && this.currentLevel.endless);
     // Every action is a button (touch has no keyboard); the keys stay as a small hint.
     const _pauseButtons = [
       { label: "Resume", action: () => this.togglePause() },
       ...this._restartButtons(),
-      ...(CONFIG.view3D && Projection.relief ? [{ label: "View Angle", action: () => VIEW_ANGLE.toggle(this, true) }] : []),
-      { label: `Graphics: ${this._graphicsName()}`, action: () => this._cycleGraphics() },
+      { label: "Graphics Settings", action: () => VIEW_ANGLE.toggle(this, true) },
       { label: "Exit to Menu", action: () => this._exitToMenu() }
     ];
     if (_endless) _pauseButtons.splice(_pauseButtons.length - 1, 0, { label: "End Run", action: () => this._endFreeplayRun() });
@@ -7072,7 +7099,7 @@ class Game {
     fill(CACHED_COLORS.btnNormal); stroke(200, 240, 210); strokeWeight(2); ellipse(hx, trackY, hd, hd); noStroke();
 
     // (The 3D view's angle and hill height sliders, VIEW_ANGLE, are no longer here: the pause
-    // card's View Angle keeps them.)
+    // card's Graphics Settings keeps them.)
     const anglesEnd = trackY + 40;
 
     // The Classic-2D / Enhanced-3D graphics toggle was removed: GL is the sole path, renders
@@ -7155,24 +7182,6 @@ class Game {
 
   // Settings' Style row: at High, where the looks can run.
   _styleRowShown() { return CONFIG.graphics === 'high' && graphicsHighOK(); }
-
-  // The level in force, by name (the pause card's button).
-  _graphicsName() {
-    const l = GRAPHICS_LEVELS.find(g => g.id === (CONFIG.graphics || 'medium'));
-    return l ? l.name : 'Medium';
-  }
-
-  // The pause card's Graphics button: the next level (Low, Medium, High, round again; High is
-  // passed over where it can't run), said in a notification.
-  _cycleGraphics() {
-    const ids = GRAPHICS_LEVELS.map(l => l.id).filter(id => id !== 'high' || graphicsHighOK());
-    const was = CONFIG.graphics || 'medium';
-    const now = setGraphics(ids[(ids.indexOf(was) + 1) % ids.length], true);
-    touchSound('tick');
-    const l = GRAPHICS_LEVELS.find(g => g.id === now);
-    // (Performance mode's lighter terrain mesh is built with the land: the next level.)
-    this.addNotification(`Graphics: ${l.name}`, 'info');
-  }
 
   // G in play: High's look, Seasons or Tuhi, turned to the other one.
   _toggleHighStyle() {
@@ -9877,7 +9886,7 @@ function _handlePress() {
   const mx = mouseX / s, my = mouseY / s;
   // A new press: forget any drag whose release never arrived (let go outside the window).
   if (game) { game._toolDrag = null; game._moveDrag = null; game._savePress = null; }
-  // The field guide is docked in the right bar now, not a modal; its clicks route through
+  // The field guide is a page beside the species list, not a modal; its clicks route through
   // GameUI (handleSidebarClick / handleFullscreenClick), so it no longer intercepts clicks
   // here. Non-modal Nest Raid panel: consume only clicks that land ON the panel; anything
   // else falls through to the game so the play area stays interactive.
@@ -9885,14 +9894,14 @@ function _handlePress() {
   game.handleClick(mx, my);
 }
 function keyPressed() {
-  // Gamewide field guide: E toggles it; while open it consumes only Esc/arrows and
-  // lets gameplay keys through (the sim keeps running behind the docked panel).
+  // Gamewide field guide: E toggles it; while open it consumes only Esc and lets gameplay
+  // keys through (the sim keeps running behind it).
   if (game && game.encyclopedia && game.encyclopedia.handleGlobalKey(key, game)) return;
   game.handleKey(key);
 }
 function mouseWheel(e) {
   const s = spriteSS();
-  // Scroll the field-guide list only when the pointer is actually over the panel.
+  // Scroll the field guide's page only when the pointer is actually over it.
   if (game && game.encyclopedia && game.encyclopedia.open &&
       game.encyclopedia.pointerOverPanel(mouseX / s, mouseY / s)) {
     game.encyclopedia.handleWheel(e.delta);
